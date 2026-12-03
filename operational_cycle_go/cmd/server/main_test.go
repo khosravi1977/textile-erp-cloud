@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -868,5 +869,68 @@ func TestNormalizeExpenseTarikhAcceptsJalaliGregorianAndPersianDigits(t *testing
 	}
 	if got, err := normalizeExpenseTarikh("2026-09-01"); err != nil || got != "1405/06/10" {
 		t.Fatalf("gregorian conversion wrong: %q err=%v", got, err)
+	}
+}
+
+func TestLabelHeaderSettingDefaultsAndPersists(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:label-header-settings-test?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	application := &app{db: db, dialect: "sqlite", dbLabel: "test"}
+	if err := application.migrate(); err != nil {
+		t.Fatal(err)
+	}
+
+	call := func(method, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, "/api/label-settings", bytes.NewBufferString(body))
+		response := httptest.NewRecorder()
+		application.labelSettings(response, request)
+		return response
+	}
+	decodeHeader := func(response *httptest.ResponseRecorder) string {
+		t.Helper()
+		var payload struct {
+			Header string `json:"header"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode label settings: %v; body=%s", err, response.Body.String())
+		}
+		return payload.Header
+	}
+
+	if got := decodeHeader(call(http.MethodGet, "")); got != defaultLabelHeader {
+		t.Fatalf("default label header = %q, want %q", got, defaultLabelHeader)
+	}
+
+	saved := call(http.MethodPost, `{"header":"  نساجی اطلس  "}`)
+	if saved.Code != http.StatusOK {
+		t.Fatalf("save label header failed: %d %s", saved.Code, saved.Body.String())
+	}
+	if got := decodeHeader(saved); got != "نساجی اطلس" {
+		t.Fatalf("saved label header = %q, want %q", got, "نساجی اطلس")
+	}
+	if got := decodeHeader(call(http.MethodGet, "")); got != "نساجی اطلس" {
+		t.Fatalf("persisted label header = %q, want %q", got, "نساجی اطلس")
+	}
+
+	cleared := call(http.MethodPost, `{"header":""}`)
+	if cleared.Code != http.StatusOK {
+		t.Fatalf("clear label header failed: %d %s", cleared.Code, cleared.Body.String())
+	}
+	if got := decodeHeader(call(http.MethodGet, "")); got != "" {
+		t.Fatalf("cleared label header = %q, want empty", got)
+	}
+
+	tooLong := call(http.MethodPost, `{"header":"`+strings.Repeat("ا", labelHeaderMaxRunes+1)+`"}`)
+	if tooLong.Code != http.StatusBadRequest {
+		t.Fatalf("overlong label header status = %d, want %d", tooLong.Code, http.StatusBadRequest)
+	}
+	if got := decodeHeader(call(http.MethodGet, "")); got != "" {
+		t.Fatalf("rejected label header must not change stored value, got %q", got)
 	}
 }

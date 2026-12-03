@@ -253,7 +253,7 @@ var operationalTenantTables = []string{
 	"machine_consumption", "machine_formul", "chelle_formul", "machine_formul_archive", "machine_number_normalization_audit", "f_khor", "hazine", "operator_name", "driver_name",
 	"weaver_name", "h_rozmare", "service_type", "spare_part", "spare_parts_inventory",
 	"machinery_service", "users", "menu_items", "user_menu_access", "loading_sessions",
-	"loading_session_items", "loading_reservations", "v_kh_moto", "production_waste",
+	"loading_session_items", "loading_reservations", "v_kh_moto", "production_waste", "app_settings",
 }
 
 func (a *app) setSearchPath(schema string) error {
@@ -466,6 +466,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/users", a.requireMenu("users", a.users))
 	mux.HandleFunc("/api/users/", a.requireMenu("users", a.userByID))
 	mux.HandleFunc("/api/next-salon-id", a.requireMenu("salon", a.nextSalonID))
+	mux.HandleFunc("/api/label-settings", a.requireMenu("salon", a.labelSettings))
 	mux.HandleFunc("/api/consumption/machines", a.requireMenu("consumption", a.consumptionMachines))
 	mux.HandleFunc("/api/production-waste", a.requireMenu("consumption", a.productionWaste))
 	mux.HandleFunc("/api/production-waste/", a.requireMenu("consumption", a.productionWasteByID))
@@ -653,6 +654,7 @@ func (a *app) migrate() error {
 		`CREATE TABLE IF NOT EXISTS loading_reservations (taghe_code TEXT PRIMARY KEY, session_id TEXT NOT NULL, reserved_at TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_loading_sessions_status_expires ON loading_sessions(status, expires_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_loading_items_session ON loading_session_items(session_id)`,
+		`CREATE TABLE IF NOT EXISTS app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT, updated_at TEXT)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := a.exec(ddl(a.dialect, stmt)); err != nil {
@@ -1573,6 +1575,44 @@ func (a *app) dashboard(w http.ResponseWriter, r *http.Request) {
 		"date":              today,
 	}
 	writeJSON(w, out)
+}
+
+const (
+	labelHeaderSettingKey = "label_header"
+	defaultLabelHeader    = "بافندگی پرگل"
+	labelHeaderMaxRunes   = 60
+)
+
+func (a *app) labelSettings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		header := defaultLabelHeader
+		var stored string
+		if err := a.queryRow(`SELECT COALESCE(setting_value,'') FROM app_settings WHERE setting_key=?`, labelHeaderSettingKey).Scan(&stored); err == nil {
+			header = stored
+		}
+		writeJSON(w, record{"success": true, "header": header, "default_header": defaultLabelHeader})
+	case http.MethodPost:
+		var p struct {
+			Header string `json:"header"`
+		}
+		if !decode(w, r, &p) {
+			return
+		}
+		header := strings.TrimSpace(p.Header)
+		if len([]rune(header)) > labelHeaderMaxRunes {
+			fail(w, http.StatusBadRequest, fmt.Sprintf("عنوان هدر لیبل نباید بیشتر از %d نویسه باشد", labelHeaderMaxRunes))
+			return
+		}
+		if _, err := a.exec(`INSERT INTO app_settings (setting_key,setting_value,updated_at) VALUES (?,?,datetime('now','localtime'))
+			ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value, updated_at=excluded.updated_at`, labelHeaderSettingKey, header); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, record{"success": true, "header": header, "default_header": defaultLabelHeader})
+	default:
+		fail(w, http.StatusMethodNotAllowed, "این روش درخواست پشتیبانی نمی‌شود")
+	}
 }
 
 func (a *app) nextSalonID(w http.ResponseWriter, r *http.Request) {
