@@ -466,6 +466,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/users", a.requireMenu("users", a.users))
 	mux.HandleFunc("/api/users/", a.requireMenu("users", a.userByID))
 	mux.HandleFunc("/api/next-salon-id", a.requireMenu("salon", a.nextSalonID))
+	mux.HandleFunc("/api/settings/label-header", a.requireMenu("salon", a.labelHeaderSetting))
 	mux.HandleFunc("/api/consumption/machines", a.requireMenu("consumption", a.consumptionMachines))
 	mux.HandleFunc("/api/production-waste", a.requireMenu("consumption", a.productionWaste))
 	mux.HandleFunc("/api/production-waste/", a.requireMenu("consumption", a.productionWasteByID))
@@ -653,6 +654,7 @@ func (a *app) migrate() error {
 		`CREATE TABLE IF NOT EXISTS loading_reservations (taghe_code TEXT PRIMARY KEY, session_id TEXT NOT NULL, reserved_at TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_loading_sessions_status_expires ON loading_sessions(status, expires_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_loading_items_session ON loading_session_items(session_id)`,
+		`CREATE TABLE IF NOT EXISTS app_settings (key_setting TEXT PRIMARY KEY, value_setting TEXT NOT NULL DEFAULT '')`,
 	}
 	for _, stmt := range stmts {
 		if _, err := a.exec(ddl(a.dialect, stmt)); err != nil {
@@ -1579,6 +1581,43 @@ func (a *app) nextSalonID(w http.ResponseWriter, r *http.Request) {
 	next := int64(1)
 	_ = a.queryRow(`SELECT COALESCE(MAX(id_salon),0)+1 FROM salon`).Scan(&next)
 	writeJSON(w, record{"success": true, "next_id": next})
+}
+
+// labelHeaderSetting exposes and updates the printable label header text.
+// The header lives in app_settings under the "label_header" key so every
+// tenant keeps its own value. Until a tenant stores a value the historical
+// hard-coded default is reported so existing labels print unchanged.
+func (a *app) labelHeaderSetting(w http.ResponseWriter, r *http.Request) {
+	const key = "label_header"
+	const defaultHeader = "بافندگی پرگل"
+	switch r.Method {
+	case http.MethodGet:
+		var value string
+		err := a.queryRow(`SELECT COALESCE(value_setting,'') FROM app_settings WHERE key_setting=?`, key).Scan(&value)
+		if err != nil {
+			value = defaultHeader
+		}
+		writeJSON(w, record{"success": true, "label_header": value})
+	case http.MethodPost:
+		var p struct {
+			Value string `json:"value"`
+		}
+		if !decode(w, r, &p) {
+			return
+		}
+		value := strings.TrimSpace(p.Value)
+		if len(value) > 60 {
+			fail(w, http.StatusBadRequest, "متن هِدِر لیبل بیش از حد بلند است")
+			return
+		}
+		if _, err := a.exec(`INSERT INTO app_settings (key_setting, value_setting) VALUES (?,?) ON CONFLICT(key_setting) DO UPDATE SET value_setting=excluded.value_setting`, key, value); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, record{"success": true, "label_header": value})
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
 }
 
 func (a *app) consumptionMachines(w http.ResponseWriter, r *http.Request) {

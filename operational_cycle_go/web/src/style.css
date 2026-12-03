@@ -576,8 +576,8 @@ th { color: #b7c7df; font-weight: 700; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.label-preview .fake-barcode {
-  display: flex;
+.label-header-edit { grid-column: 2; justify-self: center; margin-top: -10px; padding: 6px 10px; font-size: 13px; }
+.label-preview .fake-barcode {  display: flex;
   grid-template-columns: none;
   border-bottom: 0;
   min-height: 78px;

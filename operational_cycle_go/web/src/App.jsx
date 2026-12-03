@@ -24,6 +24,7 @@ const PORTAL_OPERATIONAL_SESSION = window.ERP_PORTAL_OPERATIONAL_SESSION || (
     ? '/api/portal/operational-session'
     : ''
 );
+const DEFAULT_LABEL_HEADER = 'بافندگی پرگل';
 
 function normalizeMachineNumber(value) {
   const text = String(value ?? '').trim();
@@ -1267,6 +1268,8 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   const [formError, setFormError] = useState('');
 
+  const [labelHeader, setLabelHeader] = useState(DEFAULT_LABEL_HEADER);
+
 
 
   const load = async () => {
@@ -1292,6 +1295,8 @@ function Salon({ lookups, notify, refreshLookups }) {
 
 
   useEffect(() => { load(); }, []);
+
+  useEffect(() => { api('/settings/label-header').then(res => setLabelHeader(String(res.label_header ?? DEFAULT_LABEL_HEADER))).catch(() => {}); }, []);
 
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }));
 
@@ -1647,6 +1652,8 @@ function Salon({ lookups, notify, refreshLookups }) {
 
     id: editing ? form.id : nextId,
 
+    header: labelHeader,
+
     metr: form.metr,
 
     weight: form.weight,
@@ -1660,6 +1667,30 @@ function Salon({ lookups, notify, refreshLookups }) {
     shomChelle: form.shom_chelle
 
   });
+
+  const editLabelHeader = async () => {
+
+    const entered = window.prompt('متن هِدِر لیبل چاپی (خالی بگذارید تا لیبل بدون نام چاپ شود):', labelHeader);
+
+    if (entered === null) return;
+
+    const value = String(entered).trim();
+
+    try {
+
+      const res = await api('/settings/label-header', { method: 'POST', body: { value } });
+
+      setLabelHeader(String(res.label_header ?? value));
+
+      notify(value ? `هِدِر لیبل به «${value}» تغییر کرد` : 'هِدِر لیبل برداشته شد؛ لیبل بدون نام چاپ می‌شود');
+
+    } catch (err) {
+
+      notify(err?.message || 'ذخیره هِدِر لیبل انجام نشد');
+
+    }
+
+  };
 
   const visible = filterRows(items, filters);
 
@@ -1812,6 +1843,8 @@ function Salon({ lookups, notify, refreshLookups }) {
         </div>
 
         <LabelPreview data={labelData()} />
+
+        <button type="button" className="ghost label-header-edit" onClick={editLabelHeader} title="متن بالای لیبل چاپی">✎ تغییر هِدِر لیبل</button>
 
         <div className={`beam-formula-note ${formulaConfigured ? 'configured' : 'needs-confirmation'}`}>
 
@@ -3620,7 +3653,7 @@ function LabelPreview({ data }) {
 
   return <div className="label-preview">
 
-    <h3>بافندگی پرگل</h3>
+    {data.header ? <h3>{data.header}</h3> : null}
 
     <div><span>کد طاقه:</span><b>{data.id || '-'}</b></div>
 
@@ -4274,6 +4307,10 @@ function printLabel(data) {
 
   if (!data.id) { alert('کد طاقه مشخص نیست'); return; }
 
+  const headerText = String(data.header ?? DEFAULT_LABEL_HEADER);
+
+  const headerHtml = headerText ? `<h1>${safe(headerText)}</h1>` : '';
+
   const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>لیبل ${data.id}</title><style>
 
 @page { size: 50mm 80mm; margin: 0; } * { box-sizing: border-box; }
@@ -4292,7 +4329,7 @@ tr.big td.value-cell { font-size: 20px; } .barcode-box { flex: 1; min-height: 19
 
 #barcode { width: 45mm; height: 18mm; } .code { text-align: center; font-size: 12px; font-weight: 900; height: 6mm; line-height: 5mm; }
 
-</style></head><body><div class="label"><h1>بافندگی پرگل</h1><table>
+</style></head><body><div class="label">${headerHtml}<table>
 
 <tr class="big"><td class="label-cell">کد طاقه:</td><td class="value-cell">${safe(data.id)}</td></tr>
 
