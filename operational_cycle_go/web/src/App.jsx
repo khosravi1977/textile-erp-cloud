@@ -25,6 +25,8 @@ const PORTAL_OPERATIONAL_SESSION = window.ERP_PORTAL_OPERATIONAL_SESSION || (
     : ''
 );
 
+const DEFAULT_LABEL_HEADER = 'بافندگی پرگل';
+
 function normalizeMachineNumber(value) {
   const text = String(value ?? '').trim();
   if (!text) return '';
@@ -1267,6 +1269,12 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   const [formError, setFormError] = useState('');
 
+  const [labelHeader, setLabelHeader] = useState(DEFAULT_LABEL_HEADER);
+
+  const [savedLabelHeader, setSavedLabelHeader] = useState(DEFAULT_LABEL_HEADER);
+
+  const [savingLabelHeader, setSavingLabelHeader] = useState(false);
+
 
 
   const load = async () => {
@@ -1292,6 +1300,54 @@ function Salon({ lookups, notify, refreshLookups }) {
 
 
   useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+
+    api('/label-settings')
+
+      .then(data => {
+
+        const header = typeof data.header === 'string' ? data.header : DEFAULT_LABEL_HEADER;
+
+        setLabelHeader(header);
+
+        setSavedLabelHeader(header);
+
+      })
+
+      .catch(() => {});
+
+  }, []);
+
+  const saveLabelHeader = async (value = labelHeader) => {
+
+    if (savingLabelHeader) return;
+
+    setSavingLabelHeader(true);
+
+    try {
+
+      const data = await api('/label-settings', { method: 'POST', body: { header: value } });
+
+      const header = typeof data.header === 'string' ? data.header : '';
+
+      setLabelHeader(header);
+
+      setSavedLabelHeader(header);
+
+      notify(header ? 'عنوان هدر لیبل ذخیره شد' : 'لیبل بدون نام ذخیره شد');
+
+    } catch (err) {
+
+      notify(err?.message || 'ذخیره عنوان هدر لیبل انجام نشد');
+
+    } finally {
+
+      setSavingLabelHeader(false);
+
+    }
+
+  };
 
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }));
 
@@ -1571,7 +1627,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
       notify(editing ? 'طاقه ویرایش شد' : 'طاقه ثبت شد');
 
-      if (!form.skip_print) printLabel(savedLabel);
+      if (!form.skip_print) printLabel(savedLabel, labelHeader);
 
       setForm(salonEmpty());
 
@@ -1811,7 +1867,25 @@ function Salon({ lookups, notify, refreshLookups }) {
 
         </div>
 
-        <LabelPreview data={labelData()} />
+        <div className="label-side">
+
+          <LabelPreview data={labelData()} header={labelHeader} />
+
+          <div className="label-header-editor">
+
+            <Input label="عنوان هدر لیبل" value={labelHeader} onChange={setLabelHeader} hint="فقط عنوان بالای لیبل تغییر می‌کند؛ اندازه، چیدمان و اطلاعات لیبل ثابت می‌ماند. عنوان خالی یعنی چاپ بدون نام." />
+
+            <div className="actions-row">
+
+              <button type="button" onClick={() => saveLabelHeader()} disabled={savingLabelHeader || labelHeader === savedLabelHeader}>{savingLabelHeader ? 'در حال ذخیره...' : 'ذخیره عنوان'}</button>
+
+              <button type="button" className="ghost" onClick={() => saveLabelHeader('')} disabled={savingLabelHeader || savedLabelHeader === ''}>بدون نام</button>
+
+            </div>
+
+          </div>
+
+        </div>
 
         <div className={`beam-formula-note ${formulaConfigured ? 'configured' : 'needs-confirmation'}`}>
 
@@ -1847,7 +1921,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
         <button className="primary" onClick={save} disabled={saving || formulaLoading}>{saving ? 'در حال ثبت...' : editing ? 'ثبت ویرایش طاقه' : formulaConfigured ? 'ثبت طاقه' : 'تأیید درصد و ثبت طاقه'}</button>
 
-        <button onClick={() => printLabel(labelData())}>چاپ لیبل و بارکد</button>
+        <button onClick={() => printLabel(labelData(), labelHeader)}>چاپ لیبل و بارکد</button>
 
         {editing && <button className="ghost" onClick={() => { setEditing(false); setForm(salonEmpty()); setFormulaConfigured(false); setFormulaSource(''); }}>لغو ویرایش</button>}
 
@@ -3616,11 +3690,11 @@ function salonEmpty() {
 
 
 
-function LabelPreview({ data }) {
+function LabelPreview({ data, header = DEFAULT_LABEL_HEADER }) {
 
   return <div className="label-preview">
 
-    <h3>بافندگی پرگل</h3>
+    <h3>{header}</h3>
 
     <div><span>کد طاقه:</span><b>{data.id || '-'}</b></div>
 
@@ -4270,7 +4344,7 @@ function Select({ label, value, onChange, items = [], basicKind = '', basicValue
 
 
 
-function printLabel(data) {
+function printLabel(data, header = DEFAULT_LABEL_HEADER) {
 
   if (!data.id) { alert('کد طاقه مشخص نیست'); return; }
 
@@ -4282,7 +4356,7 @@ html, body { width: 50mm; height: 80mm; margin: 0; background: #fff; color: #000
 
 .label { width: 50mm; height: 80mm; border: 1.1mm solid #000; display: flex; flex-direction: column; }
 
-h1 { margin: 0; height: 9mm; line-height: 8.5mm; text-align: center; font-size: 19px; font-weight: 900; border-bottom: .5mm solid #000; }
+h1 { margin: 0; height: 9mm; line-height: 8.5mm; text-align: center; font-size: 19px; font-weight: 900; border-bottom: .5mm solid #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 table { width: 100%; border-collapse: collapse; table-layout: fixed; } td { border-bottom: .4mm solid #000; padding: 0 1.2mm; height: 7mm; overflow: hidden; white-space: nowrap; }
 
@@ -4292,7 +4366,7 @@ tr.big td.value-cell { font-size: 20px; } .barcode-box { flex: 1; min-height: 19
 
 #barcode { width: 45mm; height: 18mm; } .code { text-align: center; font-size: 12px; font-weight: 900; height: 6mm; line-height: 5mm; }
 
-</style></head><body><div class="label"><h1>بافندگی پرگل</h1><table>
+</style></head><body><div class="label"><h1>${safe(header)}</h1><table>
 
 <tr class="big"><td class="label-cell">کد طاقه:</td><td class="value-cell">${safe(data.id)}</td></tr>
 
