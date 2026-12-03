@@ -568,6 +568,9 @@ th { color: #b7c7df; font-weight: 700; }
   background: #0b1527;
 }
 .label-header-editor button { padding: 8px 12px; font-size: 13px; }
+.label-header-editor .lookup-field { display: grid; gap: 4px; }
+.label-header-editor .lookup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.label-header-editor .lookup-add { padding: 2px 10px; font-size: 15px; line-height: 1.2; border-radius: 6px; }
 .label-preview div {
   display: grid;
   grid-template-columns: 44% 56%;

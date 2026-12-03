@@ -20,6 +20,24 @@ export function LabelPreview({ data, header = DEFAULT_LABEL_HEADER }) {
   </div>;
 }
 
+export function LabelHeaderPicker({ value, options = [], onChange, onAdd, saving = false }) {
+  const known = options.some(item => item.name === value);
+  return <div className="label-header-editor">
+    <label className="lookup-field">
+      <span className="lookup-head">
+        <span>عنوان هدر لیبل</span>
+        <button type="button" className="lookup-add" title="افزودن عنوان جدید" onClick={onAdd} disabled={saving}>+</button>
+      </span>
+      <select value={value ?? ''} onChange={e => onChange(e.target.value)} disabled={saving}>
+        <option value="">بدون نام</option>
+        {!known && value ? <option value={value}>{value}</option> : null}
+        {options.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
+      </select>
+      <small className="field-hint">{saving ? 'در حال ذخیره...' : 'فقط عنوان بالای لیبل تغییر می‌کند؛ اندازه، چیدمان و اطلاعات لیبل ثابت می‌ماند. «بدون نام» یعنی چاپ بدون عنوان.'}</small>
+    </label>
+  </div>;
+}
+
 export function printLabel(data, header = DEFAULT_LABEL_HEADER) {
   if (!data.id) { alert('کد طاقه مشخص نیست'); return; }
 

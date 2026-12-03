@@ -108,6 +108,12 @@ func (a *app) basic(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if kind == "labelHeaders" {
+			if _, err := txExec(a.dialect, tx, `UPDATE app_settings SET setting_value=? WHERE setting_key=? AND setting_value=?`, payload.Name, labelHeaderSettingKey, oldName); err != nil {
+				fail(w, http.StatusInternalServerError, "به‌روزرسانی عنوان لیبل انتخاب‌شده انجام نشد")
+				return
+			}
+		}
 		if err := tx.Commit(); err != nil {
 			fail(w, http.StatusInternalServerError, "ویرایش اطلاعات اولیه انجام نشد")
 			return

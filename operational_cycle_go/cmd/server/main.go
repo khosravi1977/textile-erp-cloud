@@ -253,7 +253,7 @@ var operationalTenantTables = []string{
 	"machine_consumption", "machine_formul", "chelle_formul", "machine_formul_archive", "machine_number_normalization_audit", "f_khor", "hazine", "operator_name", "driver_name",
 	"weaver_name", "h_rozmare", "service_type", "spare_part", "spare_parts_inventory",
 	"machinery_service", "users", "menu_items", "user_menu_access", "loading_sessions",
-	"loading_session_items", "loading_reservations", "v_kh_moto", "production_waste", "app_settings",
+	"loading_session_items", "loading_reservations", "v_kh_moto", "production_waste", "app_settings", "label_header_name",
 }
 
 func (a *app) setSearchPath(schema string) error {
@@ -655,6 +655,8 @@ func (a *app) migrate() error {
 		`CREATE INDEX IF NOT EXISTS idx_loading_sessions_status_expires ON loading_sessions(status, expires_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_loading_items_session ON loading_session_items(session_id)`,
 		`CREATE TABLE IF NOT EXISTS app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT, updated_at TEXT)`,
+		`CREATE TABLE IF NOT EXISTS label_header_name (id_label_header INTEGER PRIMARY KEY AUTOINCREMENT, name_label_header TEXT NOT NULL UNIQUE, is_active INTEGER DEFAULT 1)`,
+		`INSERT INTO label_header_name (name_label_header, is_active) SELECT 'بافندگی پرگل', 1 WHERE NOT EXISTS (SELECT 1 FROM label_header_name)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := a.exec(ddl(a.dialect, stmt)); err != nil {
@@ -1606,6 +1608,7 @@ func (a *app) lookups(w http.ResponseWriter, r *http.Request) {
 		"weavers":      a.lookup("weaver_name", "id_weaver", "name_weaver"),
 		"serviceTypes": a.lookup("service_type", "id_service_type", "name_service_type"),
 		"spareParts":   a.lookup("spare_part", "id_spare_part", "name_spare_part"),
+		"labelHeaders": a.lookup("label_header_name", "id_label_header", "name_label_header"),
 		"hambaftYarn":  distinct(a.db, "SELECT DISTINCT hambaft_nakh_vor FROM nakh_vor WHERE COALESCE(hambaft_nakh_vor,'')<>'' ORDER BY hambaft_nakh_vor"),
 		"hamPod":       distinct(a.db, "SELECT DISTINCT ham_nakh_salon FROM nakh_salon WHERE COALESCE(ham_nakh_salon,'')<>'' ORDER BY ham_nakh_salon"),
 	})
@@ -5536,6 +5539,8 @@ func basicMap(kind string) (string, string, string, bool) {
 		return "service_type", "id_service_type", "name_service_type", true
 	case "spareParts":
 		return "spare_part", "id_spare_part", "name_spare_part", true
+	case "labelHeaders":
+		return "label_header_name", "id_label_header", "name_label_header", true
 	default:
 		return "", "", "", false
 	}
