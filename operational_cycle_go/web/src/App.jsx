@@ -1179,24 +1179,38 @@ function NakhSalon({ lookups, notify, refreshLookups }) {
         const selected = chelles.find(x => Number(x.id) === id);
         set('chelle_id', id);
         if (selected) {
+          const owner = selected.mosh_name || form.mosh_name || '';
           set('machine', normalizeMachineNumber(selected.machine));
-          set('mosh_name', selected.mosh_name || form.mosh_name || '');
-          set('nakh_name', selected.nakh_name || form.nakh_name || '');
+          set('mosh_name', owner);
+          const key = String(form.ham_nakh || '').trim();
+          if (key) {
+            const matches = warehouseRows.filter(x => String(x.hambaft || '').trim() === key);
+            const preferred = matches.find(x => !owner || String(x.mosh || '').trim() === owner) || matches[0];
+            if (preferred?.yarn) set('nakh_name', preferred.yarn);
+          }
         }
       };
       const chooseHambaft = value => {
         const hambaft = String(value || '').trim();
         set('ham_nakh', hambaft);
         const matches = warehouseRows.filter(x => String(x.hambaft || '').trim() === hambaft);
-        const preferred = matches.find(x => (!form.mosh_name || x.mosh === form.mosh_name) && (!form.nakh_name || x.yarn === form.nakh_name)) || matches[0];
-        if (preferred) {
-          if (!form.mosh_name) set('mosh_name', preferred.mosh || '');
-          if (!form.nakh_name) set('nakh_name', preferred.yarn || '');
-        }
+        const preferred = matches.find(x => !form.mosh_name || x.mosh === form.mosh_name) || matches[0];
+        const owner = (preferred && !form.mosh_name && preferred.mosh) ? preferred.mosh : form.mosh_name;
+        const past = movements.find(x => String(x.ham_nakh || '').trim() === hambaft && String(x.nakh_name || '').trim() && (!owner || x.mosh_name === owner));
+        if (preferred && !form.mosh_name) set('mosh_name', preferred.mosh || '');
+        set('nakh_name', String(preferred?.yarn || past?.nakh_name || '').trim());
+      };
+      const chooseOwner = value => {
+        set('mosh_name', value);
+        const key = String(form.ham_nakh || '').trim();
+        if (!key) return;
+        const matches = warehouseRows.filter(x => String(x.hambaft || '').trim() === key);
+        const preferred = matches.find(x => String(x.mosh || '').trim() === value) || matches.find(x => String(x.mosh || '').trim() === String(form.mosh_name || '').trim());
+        if (preferred?.yarn) set('nakh_name', preferred.yarn);
       };
       return <>
 
-      <Input label="شماره ماشین" value={form.machine} onChange={v => set('machine', normalizeMachineNumber(v))} hint="باید با ماشین چله فعال یکسان باشد." />
+      <Input label="شماره ماشین" value={form.machine} onChange={() => {}} disabled hint="از چله فعال روی ماشین پر می‌شود و نیازی به وارد کردن دستی نیست." />
 
       <Select label="هم‌بافت نخ پود" value={form.ham_nakh} onChange={chooseHambaft} items={hambaftOptions} />
 
@@ -1204,9 +1218,9 @@ function NakhSalon({ lookups, notify, refreshLookups }) {
 
       <Select label="شماره چله فعال روی ماشین" value={form.chelle_id} onChange={chooseChelle} items={uniqueOptions(chelles.map(x => ({ id: x.id, name: `${x.shom_chelle} - ماشین ${normalizeMachineNumber(x.machine)}` })), form.chelle_id)} />
 
-      <Select label="مالک نخ / مشتری" value={form.mosh_name} onChange={v => set('mosh_name', v)} items={(lookups.customers || []).map(x => ({ id: x.name, name: x.name }))} basicKind="customers" basicValue="name" refreshLookups={refreshLookups} notify={notify} />
+      <Select label="مالک نخ / مشتری" value={form.mosh_name} onChange={chooseOwner} items={(lookups.customers || []).map(x => ({ id: x.name, name: x.name }))} basicKind="customers" basicValue="name" refreshLookups={refreshLookups} notify={notify} />
 
-      <Select label="نوع نخ پود" value={form.nakh_name} onChange={v => set('nakh_name', v)} items={(lookups.yarns || []).map(x => ({ id: x.name, name: x.name }))} basicKind="yarns" basicValue="name" refreshLookups={refreshLookups} notify={notify} />
+      <Input label="نوع نخ پود" value={form.nakh_name} onChange={() => {}} disabled hint="از هم‌بافت نخ پود و مالک نخ پر می‌شود و قابل انتخاب دستی نیست." />
 
       <Select label="نوع" value={form.vor_khor} onChange={v => set('vor_khor', v)} items={[{id:'vorud',name:'ورود'}, {id:'khoroj',name:'خروج'}]} />
 
