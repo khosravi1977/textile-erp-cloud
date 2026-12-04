@@ -2,7 +2,7 @@
 
 import { createRoot } from 'react-dom/client';
 
-import { DEFAULT_LABEL_HEADER, LabelPreview, printLabel } from './LabelPrint.jsx';
+import { DEFAULT_LABEL_HEADER, LabelHeaderPicker, LabelPreview, printLabel } from './LabelPrint.jsx';
 
 import QRCode from 'qrcode';
 import BasicDataManager from './BasicDataManager.jsx';
@@ -100,7 +100,9 @@ const basicDefs = [
 
   ['serviceTypes', 'انواع خدمات سرویسکاری'],
 
-  ['spareParts', 'قطعات مصرفی']
+  ['spareParts', 'قطعات مصرفی'],
+
+  ['labelHeaders', 'عنوان هدر لیبل']
 
 ];
 
@@ -1270,8 +1272,6 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   const [labelHeader, setLabelHeader] = useState(DEFAULT_LABEL_HEADER);
 
-  const [savedLabelHeader, setSavedLabelHeader] = useState(DEFAULT_LABEL_HEADER);
-
   const [savingLabelHeader, setSavingLabelHeader] = useState(false);
 
 
@@ -1310,8 +1310,6 @@ function Salon({ lookups, notify, refreshLookups }) {
 
         setLabelHeader(header);
 
-        setSavedLabelHeader(header);
-
       })
 
       .catch(() => {});
@@ -1331,8 +1329,6 @@ function Salon({ lookups, notify, refreshLookups }) {
       const header = typeof data.header === 'string' ? data.header : '';
 
       setLabelHeader(header);
-
-      setSavedLabelHeader(header);
 
       notify(header ? 'عنوان هدر لیبل ذخیره شد' : 'لیبل بدون نام ذخیره شد');
 
@@ -1872,15 +1868,19 @@ function Salon({ lookups, notify, refreshLookups }) {
 
           <div className="label-header-editor">
 
-            <Input label="عنوان هدر لیبل" value={labelHeader} onChange={setLabelHeader} hint="فقط عنوان بالای لیبل تغییر می‌کند؛ اندازه، چیدمان و اطلاعات لیبل ثابت می‌ماند. عنوان خالی یعنی چاپ بدون نام." />
+            <LabelHeaderPicker
 
-            <div className="actions-row">
+              value={labelHeader}
 
-              <button type="button" onClick={() => saveLabelHeader()} disabled={savingLabelHeader || labelHeader === savedLabelHeader}>{savingLabelHeader ? 'در حال ذخیره...' : 'ذخیره عنوان'}</button>
+              options={lookups.labelHeaders || []}
 
-              <button type="button" className="ghost" onClick={() => saveLabelHeader('')} disabled={savingLabelHeader || savedLabelHeader === ''}>بدون نام</button>
+              onChange={value => saveLabelHeader(value)}
 
-            </div>
+              onAdd={() => quickAddBasic('labelHeaders', refreshLookups, notify, name => saveLabelHeader(name))}
+
+              saving={savingLabelHeader}
+
+            />
 
           </div>
 
