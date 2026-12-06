@@ -2038,6 +2038,9 @@ function TelegramReportsPage() {
           </div>
           <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300">{recipients.length} از ۵</span>
         </div>
+        <p className="mt-2 text-sm leading-7 text-slate-400">
+          گزارش هر شرکت فقط به گیرندگان همان شرکت ارسال می‌شود. برای روبیکا، هر گیرنده مقصد مستقل خودش را دارد.
+        </p>
         <div className="mt-4 grid gap-3">
           {recipients.length ? recipients.map(recipient => (
             <div key={recipient.id} className="rounded-md border border-slate-700 bg-slate-900 p-4">
@@ -2047,6 +2050,21 @@ function TelegramReportsPage() {
                   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(recipient.enabled)} onChange={e => updateRecipient(recipient, { enabled: e.target.checked })} /> فعال</label>
                   <GhostButton onClick={() => removeRecipient(recipient)} disabled={busy === `recipient-${recipient.id}`}>حذف اتصال</GhostButton>
                 </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <label className="min-w-[16rem] flex-1 text-xs text-slate-400">شناسه چت روبیکا (اختیاری)
+                  <TextInput
+                    className="mt-1 w-full"
+                    dir="ltr"
+                    placeholder="b0e3mA0zPj0a516e261772d83aa9ed4f"
+                    value={recipient.rubika_chat_id || ''}
+                    onChange={e => setRecipients(rows => rows.map(row => (row.id === recipient.id ? { ...row, rubika_chat_id: e.target.value } : row)))}
+                  />
+                </label>
+                <GhostButton
+                  disabled={busy === `recipient-${recipient.id}`}
+                  onClick={() => updateRecipient(recipient, { rubika_chat_id: recipient.rubika_chat_id || '' })}
+                >ذخیره مقصد روبیکا</GhostButton>
               </div>
               <div className="mt-4 flex flex-wrap gap-4 text-sm text-slate-300">
                 <label className="flex items-center gap-2"><input type="checkbox" checked={Boolean(recipient.receive_daily)} onChange={e => updateRecipient(recipient, { receive_daily: e.target.checked })} /> روزانه</label>

@@ -38,6 +38,12 @@ type lowStockState struct {
 	AlertedAt time.Time
 }
 
+// lowStockRecipient is one manager chat that should receive the restock report.
+type lowStockRecipient struct {
+	id     int64
+	chatID string
+}
+
 // lowStockTarget is one company that has alert recipients, together with the
 // operational schema that holds its spare-parts inventory.
 type lowStockTarget struct {
@@ -45,7 +51,7 @@ type lowStockTarget struct {
 	companyName string
 	schema      string
 	timezone    string
-	chats       []string
+	recipients  []lowStockRecipient
 }
 
 // lowStockLoop reports spare parts that need supplying. It lives in the
@@ -95,14 +101,23 @@ func (s *Service) checkLowStock(ctx context.Context) {
 				local = now.In(location)
 			}
 			text := formatLowStockAlert(target.companyName, items, local)
-			for _, chatID := range target.chats {
-				if _, err := s.sendMessage(ctx, chatID, text); err != nil {
+			for _, recipient := range target.recipients {
+				if recipient.chatID == "" {
+					continue
+				}
+				if _, err := s.sendMessage(ctx, recipient.chatID, text); err != nil {
 					log.Printf("low stock telegram send failed: %v", err)
 					continue
 				}
 				reported = true
 			}
-			s.mirrorRubika(ctx, text)
+			for _, recipient := range target.recipients {
+				if ok, err := s.mirrorRubika(ctx, target.companyID, recipient.id, text); err != nil {
+					log.Printf("low stock rubika send failed: %v", err)
+				} else if ok {
+					reported = true
+				}
+			}
 		}
 		if alert && !reported {
 			// Nothing reached the manager, so keep the previous state and let
@@ -119,10 +134,11 @@ func (s *Service) checkLowStock(ctx context.Context) {
 // operational schema that stores that company's parts.
 func (s *Service) lowStockTargets(ctx context.Context) ([]lowStockTarget, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT r.company_id, r.chat_id, COALESCE(c.timezone,'')
+		SELECT r.company_id, r.id, r.chat_id, COALESCE(c.timezone,'')
 		FROM telegram_report_recipients r
 		JOIN telegram_report_configs c ON c.company_id=r.company_id
-		WHERE r.enabled=TRUE AND r.receive_alerts=TRUE AND r.chat_id<>''
+		WHERE r.enabled=TRUE AND r.receive_alerts=TRUE
+		  AND (r.chat_id<>'' OR COALESCE(r.rubika_chat_id,'')<>'')
 		ORDER BY r.company_id, r.id
 	`)
 	if err != nil {
@@ -133,8 +149,9 @@ func (s *Service) lowStockTargets(ctx context.Context) ([]lowStockTarget, error)
 	index := map[int64]int{}
 	for rows.Next() {
 		var companyID int64
+		var recipientID int64
 		var chatID, timezone string
-		if err := rows.Scan(&companyID, &chatID, &timezone); err != nil {
+		if err := rows.Scan(&companyID, &recipientID, &chatID, &timezone); err != nil {
 			return nil, err
 		}
 		position, ok := index[companyID]
@@ -143,7 +160,8 @@ func (s *Service) lowStockTargets(ctx context.Context) ([]lowStockTarget, error)
 			index[companyID] = position
 			targets = append(targets, lowStockTarget{companyID: companyID, timezone: timezone})
 		}
-		targets[position].chats = append(targets[position].chats, chatID)
+		targets[position].recipients = append(targets[position].recipients,
+			lowStockRecipient{id: recipientID, chatID: chatID})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -34,28 +34,28 @@ const (
 )
 
 type Config struct {
-	Enabled     bool
-	BotToken    string
-	BotUsername string
-	APIBase     string
-	RelayURL    string
-	RelayToken  string
-	RelayMode   string
-	RubikaToken string
-	RubikaChat  string
+	Enabled       bool
+	BotToken      string
+	BotUsername   string
+	APIBase       string
+	RelayURL      string
+	RelayToken    string
+	RelayMode     string
+	RubikaToken   string
+	RubikaAPIBase string
 }
 
 func ConfigFromEnv() Config {
 	return Config{
-		Enabled:     strings.EqualFold(strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_ENABLED")), "true"),
-		BotToken:    strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_BOT_TOKEN")),
-		BotUsername: strings.TrimPrefix(strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_BOT_USERNAME")), "@"),
-		APIBase:     "https://api.telegram.org",
-		RelayURL:    strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_RELAY_URL")),
-		RelayToken:  strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_RELAY_TOKEN")),
-		RelayMode:   strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_RELAY_MODE")),
-		RubikaToken: strings.TrimSpace(os.Getenv("TEXTILE_RUBIKA_BOT_TOKEN")),
-		RubikaChat:  strings.TrimSpace(os.Getenv("TEXTILE_RUBIKA_CHAT_ID")),
+		Enabled:       strings.EqualFold(strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_ENABLED")), "true"),
+		BotToken:      strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_BOT_TOKEN")),
+		BotUsername:   strings.TrimPrefix(strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_BOT_USERNAME")), "@"),
+		APIBase:       "https://api.telegram.org",
+		RelayURL:      strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_RELAY_URL")),
+		RelayToken:    strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_RELAY_TOKEN")),
+		RelayMode:     strings.TrimSpace(os.Getenv("TEXTILE_TELEGRAM_RELAY_MODE")),
+		RubikaToken:   strings.TrimSpace(os.Getenv("TEXTILE_RUBIKA_BOT_TOKEN")),
+		RubikaAPIBase: strings.TrimSpace(os.Getenv("TEXTILE_RUBIKA_API_BASE")),
 	}
 }
 
@@ -68,35 +68,40 @@ type Service struct {
 	offsetMu   sync.Mutex
 	nextOffset int64
 	startOnce  sync.Once
+	// rubikaDest resolves the Rubika destination of one recipient (test seam).
+	rubikaDest func(ctx context.Context, companyID, recipientID int64) (string, error)
 }
 
 type Settings struct {
-	Available         bool       `json:"available"`
-	Configured        bool       `json:"configured"`
-	BotUsername       string     `json:"bot_username"`
-	ChatID            string     `json:"-"`
-	ChatTitle         string     `json:"chat_title"`
-	Connected         bool       `json:"connected"`
-	RecipientCount    int        `json:"recipient_count"`
-	Enabled           bool       `json:"enabled"`
-	AlertsEnabled     bool       `json:"alerts_enabled"`
-	DailyTime         string     `json:"daily_time"`
-	WeeklyEnabled     bool       `json:"weekly_enabled"`
-	WeeklyDay         int        `json:"weekly_day"`
-	WeeklyTime        string     `json:"weekly_time"`
-	MonthlyEnabled    bool       `json:"monthly_enabled"`
-	MonthlyDay        int        `json:"monthly_day"`
-	MonthlyTime       string     `json:"monthly_time"`
-	AccountingSLADays int        `json:"accounting_sla_days"`
-	Timezone          string     `json:"timezone"`
-	LastDailyOn       *time.Time `json:"last_daily_on,omitempty"`
-	LastWeeklyOn      *time.Time `json:"last_weekly_on,omitempty"`
-	LastMonthlyOn     *time.Time `json:"last_monthly_on,omitempty"`
+	Available            bool       `json:"available"`
+	Configured           bool       `json:"configured"`
+	BotUsername          string     `json:"bot_username"`
+	ChatID               string     `json:"-"`
+	ChatTitle            string     `json:"chat_title"`
+	Connected            bool       `json:"connected"`
+	RecipientCount       int        `json:"recipient_count"`
+	RubikaAvailable      bool       `json:"rubika_available"`
+	RubikaRecipientCount int        `json:"rubika_recipient_count"`
+	Enabled              bool       `json:"enabled"`
+	AlertsEnabled        bool       `json:"alerts_enabled"`
+	DailyTime            string     `json:"daily_time"`
+	WeeklyEnabled        bool       `json:"weekly_enabled"`
+	WeeklyDay            int        `json:"weekly_day"`
+	WeeklyTime           string     `json:"weekly_time"`
+	MonthlyEnabled       bool       `json:"monthly_enabled"`
+	MonthlyDay           int        `json:"monthly_day"`
+	MonthlyTime          string     `json:"monthly_time"`
+	AccountingSLADays    int        `json:"accounting_sla_days"`
+	Timezone             string     `json:"timezone"`
+	LastDailyOn          *time.Time `json:"last_daily_on,omitempty"`
+	LastWeeklyOn         *time.Time `json:"last_weekly_on,omitempty"`
+	LastMonthlyOn        *time.Time `json:"last_monthly_on,omitempty"`
 }
 
 type Recipient struct {
 	ID             int64     `json:"id"`
 	ChatTitle      string    `json:"chat_title"`
+	RubikaChatID   string    `json:"rubika_chat_id"`
 	Enabled        bool      `json:"enabled"`
 	ReceiveDaily   bool      `json:"receive_daily"`
 	ReceiveWeekly  bool      `json:"receive_weekly"`
@@ -355,6 +360,7 @@ func (s *Service) GetSettings(ctx context.Context, companyID int64) (Settings, e
 		Available:         s.Available(),
 		Configured:        s.Configured(),
 		BotUsername:       s.cfg.BotUsername,
+		RubikaAvailable:   strings.TrimSpace(s.cfg.RubikaToken) != "",
 		AlertsEnabled:     true,
 		DailyTime:         "20:00",
 		WeeklyEnabled:     true,
@@ -401,10 +407,11 @@ func (s *Service) GetSettings(ctx context.Context, companyID int64) (Settings, e
 			result.LastMonthlyOn = &lastMonthly.Time
 		}
 		return struct{}{}, q.QueryRowContext(ctx, `
-			SELECT COUNT(*), COALESCE(MIN(chat_title), '')
+			SELECT COUNT(*), COALESCE(MIN(chat_title), ''),
+			       COUNT(*) FILTER (WHERE COALESCE(rubika_chat_id, '') <> '')
 			FROM telegram_report_recipients
 			WHERE company_id=$1 AND enabled=TRUE
-		`, companyID).Scan(&result.RecipientCount, &result.ChatTitle)
+		`, companyID).Scan(&result.RecipientCount, &result.ChatTitle, &result.RubikaRecipientCount)
 	})
 	result.Connected = result.RecipientCount > 0
 	return result, err
@@ -514,7 +521,8 @@ func (s *Service) Recipients(ctx context.Context, companyID int64) ([]Recipient,
 	return postgres.WithCompanySession(ctx, s.db, companyID, func(q postgres.SessionQueryable) ([]Recipient, error) {
 		rows, err := q.QueryContext(ctx, `
 			SELECT id, chat_title, enabled, receive_daily, receive_weekly,
-			       receive_monthly, receive_alerts, created_at
+			       receive_monthly, receive_alerts, created_at,
+			       COALESCE(rubika_chat_id, '')
 			FROM telegram_report_recipients
 			WHERE company_id=$1
 			ORDER BY created_at
@@ -530,6 +538,7 @@ func (s *Service) Recipients(ctx context.Context, companyID int64) ([]Recipient,
 				&item.ID, &item.ChatTitle, &item.Enabled,
 				&item.ReceiveDaily, &item.ReceiveWeekly,
 				&item.ReceiveMonthly, &item.ReceiveAlerts, &item.CreatedAt,
+				&item.RubikaChatID,
 			); err != nil {
 				return nil, err
 			}
@@ -540,15 +549,20 @@ func (s *Service) Recipients(ctx context.Context, companyID int64) ([]Recipient,
 }
 
 func (s *Service) UpdateRecipient(ctx context.Context, companyID, recipientID int64, input Recipient) error {
+	if trimmed := strings.TrimSpace(input.RubikaChatID); trimmed != "" && !validRubikaChatID(trimmed) {
+		return errors.New("شناسه چت روبیکا معتبر نیست")
+	}
 	_, err := postgres.WithCompanySession(ctx, s.db, companyID, func(q postgres.SessionQueryable) (struct{}, error) {
 		result, err := q.ExecContext(ctx, `
 			UPDATE telegram_report_recipients
 			SET enabled=$3, receive_daily=$4, receive_weekly=$5,
 			    receive_monthly=$6, receive_alerts=$7,
+			    rubika_chat_id=$8,
 			    updated_at=CURRENT_TIMESTAMP
 			WHERE company_id=$1 AND id=$2
 		`, companyID, recipientID, input.Enabled, input.ReceiveDaily,
-			input.ReceiveWeekly, input.ReceiveMonthly, input.ReceiveAlerts)
+			input.ReceiveWeekly, input.ReceiveMonthly, input.ReceiveAlerts,
+			strings.TrimSpace(input.RubikaChatID))
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -586,19 +600,20 @@ func (s *Service) DeleteRecipient(ctx context.Context, companyID, recipientID in
 }
 
 func (s *Service) SendTest(ctx context.Context, companyID int64) error {
-	if !s.Available() {
-		return errors.New("بات تلگرام هنوز توسط مدیر سرور فعال نشده است")
+	settings, err := s.GetSettings(ctx, companyID)
+	if err != nil {
+		return err
 	}
 	recipients, err := s.Recipients(ctx, companyID)
 	if err != nil {
 		return err
 	}
-	if len(recipients) == 0 {
-		return errors.New("ابتدا تلگرام را با کد QR متصل کنید")
+	rubikaReady := settings.RubikaAvailable && settings.RubikaRecipientCount > 0
+	if !s.Available() && !rubikaReady {
+		return errors.New("بات تلگرام هنوز توسط مدیر سرور فعال نشده است")
 	}
-	settings, err := s.GetSettings(ctx, companyID)
-	if err != nil {
-		return err
+	if len(recipients) == 0 && !rubikaReady {
+		return errors.New("ابتدا تلگرام را با کد QR متصل کنید")
 	}
 	now := time.Now()
 	snapshot, err := s.collectPeriod(
@@ -611,30 +626,31 @@ func (s *Service) SendTest(ctx context.Context, companyID int64) error {
 	if err != nil {
 		return err
 	}
+	textileText := formatTextileReport(snapshot, "test")
+	accountingText := formatAccountingReport(snapshot, "test")
 	sent := 0
 	var lastErr error
 	for _, recipient := range recipients {
 		if !recipient.Enabled {
 			continue
 		}
-		chatID, err := s.recipientChatID(ctx, companyID, recipient.ID)
-		if err != nil {
-			lastErr = err
-			continue
+		if s.Available() {
+			chatID, err := s.recipientChatID(ctx, companyID, recipient.ID)
+			if err != nil {
+				lastErr = err
+			} else if _, err = s.sendMessage(ctx, chatID, textileText); err != nil {
+				lastErr = err
+			} else if _, err = s.sendMessage(ctx, chatID, accountingText); err != nil {
+				lastErr = err
+			} else {
+				sent++
+			}
 		}
-		textileText := formatTextileReport(snapshot, "test")
-		if _, err := s.sendMessage(ctx, chatID, textileText); err != nil {
+		if count, err := s.mirrorTestRubika(ctx, companyID, recipient.ID, textileText, accountingText); err != nil {
 			lastErr = err
-			continue
+		} else {
+			sent += count
 		}
-		s.mirrorRubika(ctx, textileText)
-		accountingText := formatAccountingReport(snapshot, "test")
-		if _, err := s.sendMessage(ctx, chatID, accountingText); err != nil {
-			lastErr = err
-			continue
-		}
-		s.mirrorRubika(ctx, accountingText)
-		sent++
 	}
 	if sent == 0 {
 		if lastErr != nil {
@@ -969,7 +985,7 @@ func (s *Service) sendAccountingAlert(
 	alertText := formatAccountingOverdueAlert(snapshot)
 	messageID, sendErr := s.sendMessage(ctx, chatID, alertText)
 	if sendErr == nil {
-		s.mirrorRubika(ctx, alertText)
+		_, _ = s.mirrorRubika(ctx, companyID, recipientID, alertText)
 	}
 	status, errorText := "sent", ""
 	if sendErr != nil {
@@ -1005,14 +1021,14 @@ func (s *Service) sendPeriodic(ctx context.Context, companyID, recipientID int64
 		messageID, reportErr = s.sendMessage(ctx, chatID, textileText)
 	}
 	if reportErr == nil {
-		s.mirrorRubika(ctx, textileText)
+		_, _ = s.mirrorRubika(ctx, companyID, recipientID, textileText)
 	}
 	accountingText := formatAccountingReport(snapshot, reportType)
 	if reportErr == nil {
 		_, reportErr = s.sendMessage(ctx, chatID, accountingText)
 	}
 	if reportErr == nil {
-		s.mirrorRubika(ctx, accountingText)
+		_, _ = s.mirrorRubika(ctx, companyID, recipientID, accountingText)
 	}
 	status, errText := "sent", ""
 	if reportErr != nil {
