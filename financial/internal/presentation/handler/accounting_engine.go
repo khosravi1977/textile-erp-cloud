@@ -266,7 +266,7 @@ func validateWorkspaceAccountingChanges(oldState, newState map[string]any) error
 			changed[key] = rows
 		}
 	}
-	if err := validateAccountingUniqueness(newState); err != nil {
+	if err := validateAccountingUniqueness(oldState, newState); err != nil {
 		return err
 	}
 	return validateWorkspaceAccounting(changed)
@@ -280,28 +280,42 @@ func accountingRowIdentity(key string, row map[string]any, index int) string {
 	return key + ":" + identity
 }
 
-func validateAccountingUniqueness(state map[string]any) error {
+// validateAccountingUniqueness blocks a change only when it introduces a new
+// duplicate identity. Duplicates that already exist in the stored workspace
+// must not freeze the whole document — the accountant still needs working
+// saves while the legacy rows are being cleaned up. This mirrors how the
+// supervisor findings guard compares old and new evidence.
+func validateAccountingUniqueness(oldState, newState map[string]any) error {
 	for _, key := range []string{"invoices", "incomingInvoices", "yarnOutInvoices"} {
-		seen := map[string]bool{}
-		for index, row := range rowsFrom(state, key) {
-			identity := accountingRowIdentity(key, row, index)
-			if seen[identity] {
+		counts := func(state map[string]any) map[string]int {
+			result := map[string]int{}
+			for index, row := range rowsFrom(state, key) {
+				result[accountingRowIdentity(key, row, index)]++
+			}
+			return result
+		}
+		oldCounts, newCounts := counts(oldState), counts(newState)
+		for identity, count := range newCounts {
+			if count > 1 && count > oldCounts[identity] {
 				return fmt.Errorf("شناسه تکراری در %s: %s", key, identity)
 			}
-			seen[identity] = true
 		}
 	}
 	for _, key := range []string{"receivableDocs", "payableDocs"} {
-		seen := map[string]bool{}
-		for _, row := range rowsFrom(state, key) {
-			checkNo := strings.TrimSpace(stringValue(row["checkNo"]))
-			if checkNo == "" {
-				continue
+		counts := func(state map[string]any) map[string]int {
+			result := map[string]int{}
+			for _, row := range rowsFrom(state, key) {
+				if checkNo := strings.TrimSpace(stringValue(row["checkNo"])); checkNo != "" {
+					result[checkNo]++
+				}
 			}
-			if seen[checkNo] {
+			return result
+		}
+		oldCounts, newCounts := counts(oldState), counts(newState)
+		for checkNo, count := range newCounts {
+			if count > 1 && count > oldCounts[checkNo] {
 				return fmt.Errorf("شماره چک %s در یک دفتر تکراری است", checkNo)
 			}
-			seen[checkNo] = true
 		}
 	}
 	return nil

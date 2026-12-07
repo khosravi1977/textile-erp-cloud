@@ -14,6 +14,7 @@ import { isMonetaryColumn, monetaryColumnTotals, parseLocalizedNumber } from './
 import { rialColumnLabel } from './currency.js';
 import { buildCustomerStatement } from './customerStatement.js';
 import { customerFinance as customerFinanceCore } from './customerFinance.js';
+import { mergeWorkspace3Way } from './workspaceMerge.js';
 import CustomerStatement from './CustomerStatement.jsx';
 
 const FINANCIAL_DEV_ORIGIN = `${window.location.protocol}//${window.location.hostname}:5173`;
@@ -695,106 +696,48 @@ async function apiJSON(path, options = {}) {
   return data;
 }
 
-function workspaceRowKey(row) {
+// Last-resort local copy of unsaved workspace changes, written when the page
+// is being closed/refreshed. The PUT is a full-document save; if it is lost
+// (refresh cancels the in-flight request, keepalive bodies over 64KB are
+// rejected by the browser) the snapshot lets the next session offer an
+// explicit recovery instead of silently dropping the accountant's work.
+const PENDING_SNAPSHOT_KEY = 'textile-finance-pending-v1';
+const PENDING_SNAPSHOT_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 
-  const r = row && typeof row === 'object' ? row : {};
-
-  const id = r.id ?? r.number ?? r.sourceId ?? r.checkNo ?? r.trackingNo;
-
-  return id !== undefined && String(id).trim() !== '' ? String(id) : 'json:' + JSON.stringify(r);
-
-}
-
-function mergeWorkspace3Way(base, server, local) {
-
-  const out = { ...(server || {}) };
-
-  const keys = new Set([...Object.keys(local || {}), ...Object.keys(server || {})]);
-
-  keys.forEach(key => {
-
-    const lv = local ? local[key] : undefined;
-
-    const sv = server ? server[key] : undefined;
-
-    const bv = base ? base[key] : undefined;
-
-    if (Array.isArray(lv) || Array.isArray(sv)) {
-
-      const localRows = Array.isArray(lv) ? lv : [];
-
-      const serverRows = Array.isArray(sv) ? sv : [];
-
-      const baseMap = new Map((Array.isArray(bv) ? bv : []).map(r => [workspaceRowKey(r), r]));
-
-      const localMap = new Map(localRows.map(r => [workspaceRowKey(r), r]));
-
-      const seen = new Set();
-
-      const merged = [];
-
-      serverRows.forEach(r => {
-
-        const k = workspaceRowKey(r);
-
-        seen.add(k);
-
-        const lr = localMap.get(k);
-
-        if (lr !== undefined && JSON.stringify(lr) !== JSON.stringify(baseMap.get(k))) merged.push(lr);
-
-        else merged.push(r);
-
-      });
-
-      localRows.forEach(r => {
-
-        const k = workspaceRowKey(r);
-
-        if (!seen.has(k)) merged.push(r);
-
-      });
-
-      out[key] = merged;
-
-      return;
-
-    }
-
-    if (JSON.stringify(lv) !== JSON.stringify(bv)) { out[key] = lv; return; }
-
-    if (JSON.stringify(sv) !== JSON.stringify(bv)) { out[key] = sv; return; }
-
-    out[key] = lv !== undefined ? lv : sv;
-
-  });
-
-  return out;
-
-}
+const transientSaveError = error => {
+  if (!error.status) return true;        // network failure / aborted request
+  if (error.status === 401) return true; // token refresh keeps retrying while the portal session lives
+  return error.status >= 500;
+};
 
 function useServerWorkspace(initialValue, enabled, writable = true) {
 
   const [value, setValue] = useState(initialValue);
 
-  const [status, setStatus] = useState({ ready: false, saving: false, error: '', revision: 0 });
+  const [status, setStatus] = useState({ ready: false, saving: false, error: '', errorKind: '', revision: 0 });
+
+  const [recovery, setRecovery] = useState(null);
 
   const loadedRef = useRef(false);
 
   const revisionRef = useRef(0);
 
-  const skipSaveRef = useRef(false);
-
   const valueRef = useRef(value);
   const dirtyRef = useRef(false);
   const committingRef = useRef(false);
-  const conflictRef = useRef(false);  valueRef.current = value;
+  valueRef.current = value;
 
   const savingRef = useRef(false);
 
   const baseDocRef = useRef(null);
 
   const conflictAttemptsRef = useRef(0);
+
+  const recoveryRef = useRef(null);
+  const setTrackedRecovery = next => {
+    recoveryRef.current = next;
+    setRecovery(next);
+  };
 
   const hasUnsavedChanges = () => loadedRef.current && JSON.stringify(valueRef.current) !== JSON.stringify(baseDocRef.current);
 
@@ -804,24 +747,65 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
 
     conflictAttemptsRef.current = 0;
 
-    skipSaveRef.current = true;
-
     setValue(next);
 
   };
 
+  const writePendingSnapshot = () => {
+    try {
+      if (!loadedRef.current || !hasUnsavedChanges()) { localStorage.removeItem(PENDING_SNAPSHOT_KEY); return; }
+      localStorage.setItem(PENDING_SNAPSHOT_KEY, JSON.stringify({ state: valueRef.current, base: baseDocRef.current, revision: revisionRef.current, savedAt: Date.now() }));
+    } catch {}
+  };
+
+  const detectPendingSnapshotRecovery = serverValue => {
+    try {
+      const raw = localStorage.getItem(PENDING_SNAPSHOT_KEY);
+      if (!raw) return;
+      const snapshot = JSON.parse(raw);
+      if (!snapshot || !snapshot.state || typeof snapshot.state !== 'object') { localStorage.removeItem(PENDING_SNAPSHOT_KEY); return; }
+      if (Date.now() - Number(snapshot.savedAt || 0) > PENDING_SNAPSHOT_MAX_AGE_MS) { localStorage.removeItem(PENDING_SNAPSHOT_KEY); return; }
+      const base = snapshot.base && typeof snapshot.base === 'object' ? snapshot.base : serverValue;
+      const merged = mergeWorkspace3Way(base, serverValue, snapshot.state);
+      if (JSON.stringify(merged) === JSON.stringify(serverValue)) { localStorage.removeItem(PENDING_SNAPSHOT_KEY); return; }
+      setTrackedRecovery({ state: merged, savedAt: Number(snapshot.savedAt || Date.now()) });
+    } catch {
+      localStorage.removeItem(PENDING_SNAPSHOT_KEY);
+    }
+  };
+
+  const acceptRecovery = useCallback(() => {
+    const current = recoveryRef.current;
+    if (!current) return;
+    setTrackedRecovery(null);
+    // The user's live edits (if any) win over the recovered snapshot; on fields
+    // they never touched, the recovered changes are applied.
+    const merged = JSON.stringify(valueRef.current) === JSON.stringify(baseDocRef.current)
+      ? current.state
+      : mergeWorkspace3Way(baseDocRef.current, current.state, valueRef.current);
+    setValue(merged);
+  }, []);
+
+  const discardRecovery = useCallback(() => {
+    localStorage.removeItem(PENDING_SNAPSHOT_KEY);
+    setTrackedRecovery(null);
+  }, []);
+
   useEffect(() => {
 
     if (!enabled) {
+      // Logout/teardown wipes the in-memory document; snapshot any unsaved
+      // edits first so the next session can offer them for recovery.
+      writePendingSnapshot();
       dirtyRef.current = false;
-      conflictRef.current = false;
       loadedRef.current = false;
 
       revisionRef.current = 0;
 
       adoptServerState(initialValue);
+      setTrackedRecovery(null);
 
-      setStatus({ ready: false, saving: false, error: '', revision: 0 });
+      setStatus({ ready: false, saving: false, error: '', errorKind: '', revision: 0 });
 
       return;
 
@@ -829,7 +813,7 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
 
     let cancelled = false;
 
-    setStatus(current => ({ ...current, ready: false, error: '' }));
+    setStatus(current => ({ ...current, ready: false, error: '', errorKind: '' }));
 
     apiJSON('/workspace')
 
@@ -859,13 +843,15 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
 
         loadedRef.current = true;
 
-        setStatus({ ready: true, saving: false, error: '', revision: revisionRef.current });
+        setStatus({ ready: true, saving: false, error: '', errorKind: '', revision: revisionRef.current });
+
+        detectPendingSnapshotRecovery(next);
 
       })
 
       .catch(error => {
 
-        if (!cancelled) setStatus({ ready: false, saving: false, error: error.message || 'خطا در دریافت اطلاعات مالی', revision: 0 });
+        if (!cancelled) setStatus({ ready: false, saving: false, error: error.message || 'خطا در دریافت اطلاعات مالی', errorKind: 'transient', revision: 0 });
 
       });
 
@@ -895,11 +881,13 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
 
           revisionRef.current = revision;
 
-          adoptServerState(merged);
+          // Base on the fresh server state, keep the local delta unsaved: the
+          // auto-save effect then persists it instead of treating it as saved.
+          baseDocRef.current = serverState;
+          conflictAttemptsRef.current = 0;
+          setValue(merged);
 
-          skipSaveRef.current = false;
-
-          setStatus(current => ({ ...current, ready: true, error: '', revision }));
+          setStatus(current => ({ ...current, ready: true, error: '', errorKind: '', revision }));
 
           return;
 
@@ -909,7 +897,7 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
 
         adoptServerState(serverState);
 
-        setStatus({ ready: true, saving: false, error: '', revision });
+        setStatus({ ready: true, saving: false, error: '', errorKind: '', revision });
 
       } catch {}
 
@@ -923,21 +911,22 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
   const retryTimerRef = useRef(null);
   const performSaveRef = useRef(() => {});
   const flushPendingSaveRef = useRef(() => {});
+  const writePendingSnapshotRef = useRef(() => {});
 
-  const scheduleRetry = () => {
+  const scheduleRetry = (delay = 3000) => {
     if (retryTimerRef.current) return;
     retryTimerRef.current = setTimeout(() => {
       retryTimerRef.current = null;
       performSaveRef.current();
-    }, 3000);
+    }, delay);
   };
 
   const performSave = async ({ keepalive = false } = {}) => {
-    if (!loadedRef.current || committingRef.current || conflictRef.current) return;
+    if (!loadedRef.current || committingRef.current) return;
     while (savingRef.current) await new Promise(resolve => setTimeout(resolve, 100));
     if (!hasUnsavedChanges()) { dirtyRef.current = false; return; }
     savingRef.current = true;
-    setStatus(current => ({ ...current, saving: true, error: '' }));
+    setStatus(current => ({ ...current, saving: true, error: '', errorKind: '' }));
     try {
       do {
         const sentValue = valueRef.current;
@@ -950,9 +939,10 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
         if (valueRef.current === sentValue) dirtyRef.current = false;
       } while (dirtyRef.current);
       localStorage.removeItem('textile-finance-v3');
+      localStorage.removeItem(PENDING_SNAPSHOT_KEY);
       conflictAttemptsRef.current = 0;
       baseDocRef.current = valueRef.current;
-      setStatus({ ready: true, saving: false, error: '', revision: revisionRef.current });
+      setStatus({ ready: true, saving: false, error: '', errorKind: '', revision: revisionRef.current });
     } catch (error) {
       if (error.status === 409 && error.data?.current) {
         const current = error.data.current;
@@ -962,23 +952,23 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
         baseDocRef.current = serverState;
         conflictAttemptsRef.current += 1;
         if (conflictAttemptsRef.current <= 5) {
-          skipSaveRef.current = false;
           setValue(merged);
-          setStatus({ ready: true, saving: false, error: '', revision: revisionRef.current });
+          setStatus({ ready: true, saving: false, error: '', errorKind: '', revision: revisionRef.current });
         } else {
-          skipSaveRef.current = true;
-          setValue(valueRef.current);
-          setStatus(current => ({ ...current, saving: false, error: 'ذخیره چند بار با تضاد نسخه مواجه شد؛ اطلاعات شما حفظ شده و چند لحظه بعد دوباره ذخیره می‌شود.', revision: revisionRef.current }));
-          setTimeout(() => {
-            conflictAttemptsRef.current = 0;
-            skipSaveRef.current = false;
-            setValue({ ...valueRef.current });
-          }, 5000);
+          setStatus(current => ({ ...current, ready: true, saving: false, error: 'ذخیره چند بار با تضاد نسخه مواجه شد؛ چند لحظه دیگر دوباره تلاش می‌شود.', errorKind: 'transient', revision: revisionRef.current }));
+          scheduleRetry(5000);
         }
         return;
       }
-      setStatus(current => ({ ...current, saving: false, error: error.message || 'ذخیره اطلاعات مالی ناموفق بود؛ به‌صورت خودکار دوباره تلاش می‌شود.' }));
-      scheduleRetry();
+      if (transientSaveError(error)) {
+        setStatus(current => ({ ...current, ready: true, saving: false, error: error.message || 'ذخیره اطلاعات مالی ناموفق بود؛ به‌صورت خودکار دوباره تلاش می‌شود.', errorKind: 'transient' }));
+        scheduleRetry(3000);
+        return;
+      }
+      // The server rejected this document (validation, permissions, payload).
+      // Retrying the exact same bytes cannot succeed, so stop the loop and
+      // keep the work visibly unsaved — it must never look persisted.
+      setStatus(current => ({ ...current, ready: true, saving: false, error: error.message || 'ذخیره اطلاعات مالی توسط سرور رد شد.', errorKind: 'permanent', revision: revisionRef.current }));
     } finally {
       savingRef.current = false;
     }
@@ -986,23 +976,21 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
 
   const flushPendingSave = ({ keepalive = false } = {}) => {
     if (debounceTimerRef.current) { clearTimeout(debounceTimerRef.current); debounceTimerRef.current = null; }
-    performSaveRef.current({ keepalive });
+    return performSaveRef.current({ keepalive });
   };
 
   performSaveRef.current = performSave;
   flushPendingSaveRef.current = flushPendingSave;
+  writePendingSnapshotRef.current = writePendingSnapshot;
 
   useEffect(() => {
 
     if (!enabled || !writable || !loadedRef.current) return;
 
-    if (skipSaveRef.current) {
-
-      skipSaveRef.current = false;
-
-      return;
-
-    }
+    // Gate on a real diff against the last server-agreed state. Adopting
+    // server state re-renders with a fresh object; the old skipSaveRef flag
+    // could be left unconsumed and silently swallow the next user edit.
+    if (!hasUnsavedChanges()) return;
 
     debounceTimerRef.current = setTimeout(() => {
 
@@ -1026,32 +1014,41 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
 
     const onVisibility = () => {
 
-      if (document.visibilityState === 'hidden') flushPendingSaveRef.current();
+      if (document.visibilityState === 'hidden') {
+        writePendingSnapshotRef.current();
+        flushPendingSaveRef.current();
+      }
 
+    };
+
+    const onPageHide = () => {
+      writePendingSnapshotRef.current();
+      flushPendingSaveRef.current({ keepalive: true });
     };
 
     const onUnload = event => {
 
-      if (hasUnsavedChanges()) {
+      if (!hasUnsavedChanges()) return;
 
-        flushPendingSaveRef.current({ keepalive: true });
+      writePendingSnapshotRef.current();
+      flushPendingSaveRef.current({ keepalive: true });
 
-        event.preventDefault();
+      event.preventDefault();
 
-        event.returnValue = '';
-
-      }
+      event.returnValue = '';
 
     };
 
     document.addEventListener('visibilitychange', onVisibility);
 
+    window.addEventListener('pagehide', onPageHide);
     window.addEventListener('beforeunload', onUnload);
 
     return () => {
 
       document.removeEventListener('visibilitychange', onVisibility);
 
+      window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onUnload);
 
     };
@@ -1059,7 +1056,6 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
   }, [enabled]);
 
   const updateValue = useCallback(next => {
-    if (committingRef.current) return;
     setValue(current => {
       const updated = typeof next === 'function' ? next(current) : next;
       if (updated !== current) dirtyRef.current = true;
@@ -1067,7 +1063,7 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
     });
   }, []);
   const reviewedSave = async (state, review = null) => {
-    if (!loadedRef.current || !writable || dirtyRef.current || committingRef.current || savingRef.current || conflictRef.current || status.error) throw new Error('ابتدا ذخیره تغییرات جاری و تازه‌سازی اطلاعات را تکمیل کنید.');
+    if (!loadedRef.current || !writable || dirtyRef.current || committingRef.current || savingRef.current || status.error) throw new Error('ابتدا ذخیره تغییرات جاری و تازه‌سازی اطلاعات را تکمیل کنید.');
     if (!review) return apiJSON('/supervisor/preview', { method: 'POST', body: { state, revision: revisionRef.current } });
     if (review.revision !== revisionRef.current) throw new Error('اطلاعات تغییر کرده است؛ بررسی دوباره لازم است.');
     committingRef.current = true;
@@ -1075,16 +1071,22 @@ function useServerWorkspace(initialValue, enabled, writable = true) {
     try {
       const document = await apiJSON('/supervisor/commit', { method: 'POST', body: { state, revision: review.revision, approval: review.approval } });
       revisionRef.current = Number(document.revision);
-      skipSaveRef.current = true;
-      setValue({ ...initialValue, ...(document.state || {}) });
-      setStatus({ ready: true, saving: false, error: '', revision: revisionRef.current });
+      const serverValue = { ...initialValue, ...(document.state || {}) };
+      // Edits made while the commit was in flight are merged on top of the
+      // committed state (never dropped); the auto-save effect persists the
+      // delta right after. The base must follow the committed state so the
+      // workspace is not permanently "unsaved" after every commit.
+      const nextValue = hasUnsavedChanges() ? mergeWorkspace3Way(baseDocRef.current, serverValue, valueRef.current) : serverValue;
+      baseDocRef.current = serverValue;
+      setValue(nextValue);
+      setStatus({ ready: true, saving: false, error: '', errorKind: '', revision: revisionRef.current });
       return document;
     } catch (error) {
       setStatus(current => ({ ...current, saving: false }));
       throw error;
     } finally { committingRef.current = false; }
   };
-  return [value, updateValue, status, reviewedSave, flushPendingSave];
+  return [value, updateValue, status, reviewedSave, flushPendingSave, { recovery, acceptRecovery, discardRecovery }];
 }
 
 
@@ -1468,7 +1470,7 @@ export default function App() {
   const workspaceWritable = !sessionProfile?.portalLinked || (
     sessionProfile?.portalRole !== 'viewer' && (sessionProfile?.permissions || []).some(permission => writablePermissions.has(permission))
   );
-  const [finance, setFinance, workspaceStatus, reviewedSave, flushSave] = useServerWorkspace(emptyFinance(), isLoggedIn && !authBooting, workspaceWritable);
+  const [finance, setFinance, workspaceStatus, reviewedSave, flushSave, workspaceRecovery] = useServerWorkspace(emptyFinance(), isLoggedIn && !authBooting, workspaceWritable);
 
   const safeFinance = { ...emptyFinance(), ...finance };
   const updateFinance = updater => setFinance(prev => updater({ ...emptyFinance(), ...prev }));
@@ -1647,7 +1649,10 @@ export default function App() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // Leaving the page discards in-memory edits: persist them first, and keep
+    // a local snapshot as a safety net if the save cannot complete.
+    try { await flushSave(); } catch {}
     localStorage.removeItem('financial-auth-token');
     localStorage.removeItem('financial-auth-profile');
     setSessionProfile(null);
@@ -1722,14 +1727,46 @@ export default function App() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-emerald-700 bg-emerald-950 px-4 py-2 text-sm text-emerald-200">اتصال Go فعال</span>
-            <span className={`rounded-full border px-4 py-2 text-sm ${workspaceStatus.error ? 'border-red-700 bg-red-950 text-red-200' : workspaceStatus.saving ? 'border-amber-700 bg-amber-950 text-amber-200' : 'border-emerald-700 bg-emerald-950 text-emerald-200'}`}>
-              {workspaceStatus.error ? 'خطا در همگام‌سازی' : workspaceStatus.saving ? 'در حال ذخیره...' : `ذخیره شد | نسخه ${workspaceStatus.revision}`}
+            <span title={workspaceStatus.error || ''} className={`rounded-full border px-4 py-2 text-sm ${workspaceStatus.errorKind === 'permanent' ? 'border-red-700 bg-red-950 text-red-200' : workspaceStatus.error ? 'border-amber-700 bg-amber-950 text-amber-200' : workspaceStatus.saving ? 'border-amber-700 bg-amber-950 text-amber-200' : 'border-emerald-700 bg-emerald-950 text-emerald-200'}`}>
+              {workspaceStatus.errorKind === 'permanent' ? 'ذخیره نشده — نیازمند رسیدگی' : workspaceStatus.error ? 'در حال تلاش مجدد ذخیره...' : workspaceStatus.saving ? 'در حال ذخیره...' : `ذخیره شد | نسخه ${workspaceStatus.revision}`}
             </span>
             {workspaceStatus.error && <button type="button" title="ذخیره فوری تغییرات بدون رفرش صفحه" className="rounded-full border border-amber-600 bg-amber-950 px-4 py-2 text-sm font-bold text-amber-200 hover:border-amber-400" onClick={() => flushSave()}>ذخیره دوباره</button>}
           </div>
         </div>
 
         <OperationalNotification counts={pendingCounts} loading={operationalState.loading} onGo={setCurrentPage} />
+
+        {workspaceStatus.error && (
+          <div className={`mb-5 rounded-lg border p-4 ${workspaceStatus.errorKind === 'permanent' ? 'border-red-700 bg-red-950/80' : 'border-amber-700 bg-amber-950/80'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <strong className={workspaceStatus.errorKind === 'permanent' ? 'text-red-200' : 'text-amber-200'}>
+                  {workspaceStatus.errorKind === 'permanent' ? 'ذخیره اطلاعات مالی ناموفق است — تغییرات شما فعلاً فقط در همین صفحه حفظ شده است.' : 'در حال تلاش خودکار برای ذخیره اطلاعات مالی...'}
+                </strong>
+                <p className="mt-1 text-sm text-slate-300">{workspaceStatus.error}</p>
+                {workspaceStatus.errorKind === 'permanent' && (
+                  <p className="mt-1 text-xs text-red-300">تا رفع این خطا صفحه را رفرش نکنید و نگذارید؛ در غیر این صورت تغییرات از آخرین ذخیره موفق به بعد از دست می‌رود.</p>
+                )}
+              </div>
+              <button type="button" className="rounded-md bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-500" onClick={() => flushSave()}>تلاش مجدد ذخیره</button>
+            </div>
+          </div>
+        )}
+
+        {workspaceRecovery.recovery && (
+          <div className="mb-5 rounded-lg border border-blue-700 bg-blue-950/80 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <strong className="text-blue-100">تغییرات ذخیره‌نشده از جلسه قبل این کامپیوتر پیدا شد.</strong>
+                <p className="mt-1 text-sm text-slate-300">این تغییرات هنگام بستن صفحه به سرور نرسیده‌اند. می‌توانید همین حالا بازیابی و ذخیره‌شان کنید یا دور بیندازید.</p>
+              </div>
+              <div className="flex gap-2">
+                <button type="button" className="rounded-md bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-500" onClick={workspaceRecovery.acceptRecovery}>بازیابی و ذخیره</button>
+                <button type="button" className="rounded-md border border-slate-600 px-4 py-2 text-sm font-bold text-slate-200 hover:bg-slate-800" onClick={workspaceRecovery.discardRecovery}>دور انداختن</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {financialAlerts.length > 0 && (
           <div className="mb-5 rounded-lg border border-red-800 bg-red-950/70 p-4">
@@ -5481,9 +5518,15 @@ function DocsPage({ kind, finance, setFinance }) {
 
     if (!isReceivable && form.checkNo && !matchingCheckbook && !editingId) { alert('شماره چک در محدوده دسته چک تعريف شده براي اين بانک نيست.'); return; }
 
-    const duplicate = rows.some(row => row.id !== editingId && String(row.checkNo || '').trim() === String(form.checkNo || '').trim() && String(row.bank || '').trim() === String(form.bank || '').trim());
+    // The server rejects any duplicate check number inside one ledger, so the
+    // UI must block it too — offering a "register anyway" escape hatch here
+    // used to send the workspace into a permanent save-failure loop.
+    const duplicate = rows.some(row => row.id !== editingId && String(row.checkNo || '').trim() === String(form.checkNo || '').trim());
 
-    if (duplicate && !window.confirm('چکی با همین شماره و بانک وجود دارد. از ثبت تکراری مطمئن هستید؟')) return;
+    if (duplicate) {
+      window.alert('چکی با همین شماره در همین دفتر ثبت شده است. ثبت شماره چک تکراری مجاز نیست؛ اگر این چک واقعی و متفاوت است، ابتدا شماره رکورد قبلی را اصلاح یا آن را حذف کنید.');
+      return;
+    }
 
     const linkedDocument = editingId ? rows.find(row => row.id === editingId) : null;
 
