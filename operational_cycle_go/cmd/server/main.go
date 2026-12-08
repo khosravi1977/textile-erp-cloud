@@ -4518,19 +4518,7 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(rest, "/")
 		if len(parts) >= 2 {
 			chelleID, _ := strconv.ParseInt(parts[1], 10, 64)
-			rollID, _ := strconv.ParseInt(r.URL.Query().Get("roll_id"), 10, 64)
-			if rollID > 0 {
-				beam, err := a.readSalonRecordedBeam(rollID)
-				if err != nil {
-					writeSalonRecordedBeamError(w, err)
-					return
-				}
-				if chelleID > 0 && beam.belongsTo(normalizeStoredMachine(parts[0]), chelleID) {
-					a.writeSalonPodOptions(w, normalizeStoredMachine(parts[0]), chelleID, beam.shom)
-					return
-				}
-			}
-			a.salonPodOptions(w, parts[0], chelleID)
+			a.salonPodOptionsForRoll(w, r, parts[0], chelleID)
 			return
 		}
 	}

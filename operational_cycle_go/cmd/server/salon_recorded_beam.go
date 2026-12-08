@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strconv"
 )
 
 type salonRecordedBeam struct {
@@ -34,4 +35,21 @@ func writeSalonRecordedBeamError(w http.ResponseWriter, err error) {
 		return
 	}
 	fail(w, http.StatusInternalServerError, "خواندن اطلاعات طاقه انجام نشد")
+}
+
+func (a *app) salonPodOptionsForRoll(w http.ResponseWriter, r *http.Request, machine string, chelleID int64) {
+	machine = normalizeStoredMachine(machine)
+	rollID, _ := strconv.ParseInt(r.URL.Query().Get("roll_id"), 10, 64)
+	if rollID > 0 {
+		beam, err := a.readSalonRecordedBeam(rollID)
+		if err != nil {
+			writeSalonRecordedBeamError(w, err)
+			return
+		}
+		if chelleID > 0 && beam.belongsTo(machine, chelleID) {
+			a.writeSalonPodOptions(w, machine, chelleID, beam.shom)
+			return
+		}
+	}
+	a.salonPodOptions(w, machine, chelleID)
 }

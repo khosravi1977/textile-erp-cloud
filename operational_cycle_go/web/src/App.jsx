@@ -6,6 +6,7 @@ import { DEFAULT_LABEL_HEADER, LabelHeaderPicker, LabelPreview, printLabel } fro
 
 import QRCode from 'qrcode';
 import BasicDataManager from './BasicDataManager.jsx';
+import SalonRollSearch from './SalonRollSearch.jsx';
 import { monetaryColumnTotals } from './reportTotals.js';
 
 import { BrowserMultiFormatReader } from '@zxing/browser';
@@ -1253,9 +1254,6 @@ function Salon({ lookups, notify, refreshLookups }) {
   const [form, setForm] = useState(salonEmpty());
 
   const [items, setItems] = useState([]);
-  const [rollCode, setRollCode] = useState('');
-  const [rollSearch, setRollSearch] = useState(null);
-  const [rollResult, setRollResult] = useState(null);
   const salonFormRef = useRef(null);
 
   const [filters, setFilters] = useState({});
@@ -1347,15 +1345,6 @@ function Salon({ lookups, notify, refreshLookups }) {
     }
 
   };
-
-  useEffect(() => {
-    if (!rollSearch) return;
-    let active = true;
-    api(`/salon?${new URLSearchParams({ roll_code: rollSearch.code })}`)
-      .then(rows => { if (active) setRollResult({ search: rollSearch, items, rows }); })
-      .catch(err => { if (active) setRollResult({ search: rollSearch, items, error: err.message }); });
-    return () => { active = false; };
-  }, [rollSearch, items]);
 
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }));
 
@@ -1726,20 +1715,14 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   });
 
-  const result = rollResult?.search === rollSearch && rollResult.items === items ? rollResult : null;
-  const visible = rollSearch ? (result?.rows || []) : filterRows(items, filters);
+  const visible = filterRows(items, filters);
 
   const filterDefs = [['machine','ماشین'],['kala','کالا'],['shom_chelle','چله'],['ham_chelle','همبافت تار/چله'],['ham_pod','همبافت پود']];
   const salonColumns = [['tarikh','تاریخ'],['id','کد طاقه'],['machine','ماشین'],['kala','کالا'],['metr','متراژ'],['weight','وزن'],['shom_chelle','چله'],['tar_percent','درصد تار'],['pod_percent','درصد پود'],['ham_chelle','همبافت تار/چله'],['ham_pod','همبافت پود']];
   const salonListTitle = 'لیست سالن تولید';
-  const exportSalonList = async () => {
-    try {
-      const rows = rollSearch ? visible : filterRows(await api('/salon?all=1'), filters);
-      exportExcel(salonListTitle, rows, salonColumns);
-    } catch (err) {
-      notify(err?.message || 'دریافت اطلاعات برای خروجی اکسل انجام نشد');
-    }
-  };
+  const exportSalonList = () => api('/salon?all=1')
+    .then(rows => exportExcel(salonListTitle, filterRows(rows, filters), salonColumns))
+    .catch(err => notify(err?.message || 'دریافت اطلاعات برای خروجی اکسل انجام نشد'));
 
 
 
@@ -1961,22 +1944,13 @@ function Salon({ lookups, notify, refreshLookups }) {
 
       <h2>{salonListTitle}</h2>
 
-      <form className="filters" onSubmit={event => {
-        event.preventDefault();
-        if (rollCode.trim()) setRollSearch({ code: rollCode.trim() });
-      }}>
-        <label><span>کد طاقه (جست‌وجو در همه ثبت‌ها)</span><input inputMode="numeric" value={rollCode} onChange={event => setRollCode(event.target.value)} placeholder="مثلاً ۱۶۰" /></label>
-        <button type="submit" disabled={!rollCode.trim()}>جست‌وجوی طاقه</button>
-        {rollSearch && <button type="button" onClick={() => { setRollCode(''); setRollSearch(null); }}>بازگشت به فهرست اخیر</button>}
-      </form>
-      {(!rollSearch || visible.length > 0) && <Filters filters={rollSearch ? [] : filterDefs} rows={items} values={filters} setValues={setFilters} onPrint={() => printReport(salonListTitle, visible, salonColumns)} onExcel={exportSalonList} />}
-
-      {rollSearch ? <>
-        {!result ? <div className="empty" role="status">در حال جست‌وجوی طاقه {rollSearch.code}...</div>
-          : result.error ? <div className="empty" role="alert">{result.error}</div>
-            : visible.length === 0 ? <div className="empty" role="status">طاقه‌ای با کد {rollSearch.code} پیدا نشد.</div>
-              : <Table rows={visible} columns={salonColumns} onEdit={edit} onDelete={del} />}
-      </> : loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={salonColumns} onEdit={edit} onDelete={del} />}
+      <SalonRollSearch api={api} refreshKey={items} renderRows={rows => <>
+        <Filters onPrint={() => printReport(salonListTitle, rows, salonColumns)} onExcel={() => exportExcel(salonListTitle, rows, salonColumns)} />
+        <Table rows={rows} columns={salonColumns} onEdit={edit} onDelete={del} />
+      </>}>
+        <Filters filters={filterDefs} rows={items} values={filters} setValues={setFilters} onPrint={() => printReport(salonListTitle, visible, salonColumns)} onExcel={exportSalonList} />
+        {loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={salonColumns} onEdit={edit} onDelete={del} />}
+      </SalonRollSearch>
 
     </section>
 
