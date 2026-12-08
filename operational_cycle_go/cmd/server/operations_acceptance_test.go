@@ -266,6 +266,10 @@ func TestAcceptanceProductionEditDeleteRebuildsConsumptionAndUsesSession(t *test
 	seedWarperExit(t, f, "نخ A", 100)
 	chelleID := seedChelle(t, f, "CH-1", 80, f.beamID)
 	assignChelle(t, f, chelleID, "M-1")
+	requireStatus(t, callOperationalJSON(t, f.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+		"machine": "M-1", "ham_nakh": "HB-1", "weight": 20, "chelle_id": chelleID,
+		"mosh_name": "مالک الف", "nakh_name": "نخ A", "vor_khor": "vorud",
+	}), http.StatusOK)
 	requireStatus(t, callOperationalJSON(t, f.app.formulas, http.MethodPost, "/api/formulas", map[string]any{"machine": "M-1", "tar_percent": 60, "pod_percent": 40}), http.StatusOK)
 
 	sessionResponse := httptest.NewRecorder()

@@ -213,6 +213,11 @@ func TestSalonRequiresConfirmationOnlyForNewHambaftCombination(t *testing.T) {
 		(2,'1405/05/02','2951',210,'همبافت تار الف','1')`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := application.exec(`INSERT INTO nakh_salon
+		(shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,chelle_id_nakh_salon)
+		VALUES ('1','همبافت پود الف',100,1),('1','همبافت پود الف',100,2)`); err != nil {
+		t.Fatal(err)
+	}
 
 	newCombination := `{
 		"metr":300,"weight":100,"machine":"1","kala_id":1,

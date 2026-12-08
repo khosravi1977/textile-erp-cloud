@@ -1409,10 +1409,9 @@ function Salon({ lookups, notify, refreshLookups }) {
     set('machine', machine);
 
     setFormError('');
+    setPodOptions([]);
 
     if (!machine) {
-
-      setPodOptions([]);
 
       return setRecent([]);
     }
@@ -1427,11 +1426,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
     const recentItems = recentData.items || [];
 
-    const recentPods = uniqueInOrder(defaults.pod_hambafts || []);
-
     setRecent(recentItems);
-
-    setPodOptions(recentPods);
 
     const latest = recentItems[0];
 
@@ -1784,13 +1779,15 @@ function Salon({ lookups, notify, refreshLookups }) {
             set('ham_pod', v);
             setFormulaConfigured(false);
             setFormulaSource('');
-          }} items={uniqueOptions(podOptions.map(x => ({ id: x.hambaft, name: x.recorded ? `${x.hambaft} - ثبت‌شده روی طاقه` : `${x.hambaft}${x.yarn ? ` - ${x.yarn}` : ''} - مانده ${fmt(x.balance)} کیلو` })), form.ham_pod)} hint="فقط از نخ پود تخصیص‌یافته به همین ماشین و همین چله انتخاب می‌شود." />
+          }} items={podOptions.map(x => ({ id: x.hambaft, name: x.recorded ? `${x.hambaft} - ثبت‌شده روی طاقه` : `${x.hambaft}${x.yarn ? ` - ${x.yarn}` : ''} - مانده ${fmt(x.balance)} کیلو` }))} />
 
           <Select label={editing ? 'چله تولید (چله ثبت‌شده یا چله‌های اخیر)' : 'چله تولید (یکی از دو چله آخر ماشین)'} value={form.chelle_id} onChange={async v => {
 
             const chelleID = Number(v);
 
             setFormError('');
+            setPodOptions([]);
+            set('ham_pod', '');
 
             const row = recent.find(x => Number(x.chelle_id) === chelleID);
             const selectedHambaft = row?.hambaft || '';
@@ -4575,12 +4572,6 @@ async function quickAddBasic(kind, refreshLookups, notify, applyValue, valueMode
   } catch (err) {
     if (notify) notify(err.message || `ثبت ${title} انجام نشد`);
   }
-}
-
-function uniqueInOrder(items) {
-
-  return [...new Set((items || []).filter(v => String(v ?? '').trim() !== '').map(v => String(v).trim()))];
-
 }
 
 function fmt(n) { return Number(n || 0).toLocaleString('fa-IR'); }

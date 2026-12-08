@@ -2435,6 +2435,7 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Machine = machine
 		kala, err := a.nameByID("kala_name", "id_kala_name", "name_kala_name", p.KalaID)
+		p.HamPod = strings.TrimSpace(p.HamPod)
 		if err != nil || p.Metr <= 0 || p.Weight <= 0 || p.Machine == "" || p.HamPod == "" || p.HamChelle == "" || p.ShomChelle == "" {
 			fail(w, 400, "اطلاعات تولید کامل نیست")
 			return
@@ -2498,6 +2499,15 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
+		allowed, available, stockErr := a.checkSalonWeftTx(tx, p.Machine, p.ChelleID, p.ShomChelle, p.HamPod, p.ID, p.Weight*p.PodPercent/100)
+		if stockErr != nil {
+			fail(w, http.StatusInternalServerError, "بررسی مانده هم‌بافت پود انجام نشد")
+			return
+		}
+		if !allowed {
+			fail(w, http.StatusConflict, fmt.Sprintf("مانده هم‌بافت پود روی این ماشین و چله کافی نیست؛ مانده قابل استفاده %.3f کیلوگرم", available))
+			return
+		}
 		if p.ID > 0 {
 			result, err := txExec(a.dialect, tx, `UPDATE salon SET metr_salon=?, w_salon=?, machin_salon=?, user_salon=?, kala_salon=?, ham_pod_salon=?, ham_chelle_salon=?, shom_chelle_salon=?, chelle_id_salon=NULLIF(?,CAST(0 AS BIGINT)), tar_percent_salon=?, pod_percent_salon=? WHERE id_salon=?`, p.Metr, p.Weight, p.Machine, p.User, kala, p.HamPod, p.HamChelle, p.ShomChelle, p.ChelleID, p.TarPercent, p.PodPercent, p.ID)
 			if err == nil {
@@ -4681,36 +4691,6 @@ func (a *app) salonPodOptions(w http.ResponseWriter, machine string, chelleID in
 		return
 	}
 	a.writeSalonPodOptions(w, machine, resolvedID, shom)
-}
-
-func (a *app) writeSalonPodOptions(w http.ResponseWriter, machine string, resolvedID int64, shom string) {
-	whereMachine, args := machineWhere("ns.shom_machin_nakh_salon", machine)
-	args = append(args, resolvedID, shom)
-	rows, err := a.query(`SELECT TRIM(ns.ham_nakh_salon), COALESCE(MAX(ns.nakh_name_nakh_salon),''), COALESCE(MAX(ns.mosh_name_nakh_salon),''), COALESCE(SUM(ns.w_nakh_salon),0)
-		FROM nakh_salon ns
-		WHERE `+whereMachine+`
-		  AND (chelle_id_nakh_salon=? OR (COALESCE(chelle_id_nakh_salon,0)=0 AND shom_chelle_nakh_salon=?))
-		  AND TRIM(COALESCE(ns.ham_nakh_salon,''))<>''
-		GROUP BY TRIM(ns.ham_nakh_salon)
-		HAVING COALESCE(SUM(ns.w_nakh_salon),0)>0.001
-		ORDER BY MAX(ns.id_nakh_salon) DESC
-		LIMIT 2`, args...)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	defer rows.Close()
-	items := []record{}
-	for rows.Next() {
-		var hambaft, yarn, owner string
-		var balance float64
-		if err := rows.Scan(&hambaft, &yarn, &owner, &balance); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		items = append(items, record{"hambaft": hambaft, "yarn": yarn, "owner": owner, "balance": balance})
-	}
-	writeJSON(w, record{"success": true, "items": items})
 }
 
 func (a *app) recentChelles(w http.ResponseWriter, machine string) {
