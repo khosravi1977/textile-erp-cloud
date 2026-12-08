@@ -1253,6 +1253,10 @@ function Salon({ lookups, notify, refreshLookups }) {
   const [form, setForm] = useState(salonEmpty());
 
   const [items, setItems] = useState([]);
+  const [rollCode, setRollCode] = useState('');
+  const [rollSearch, setRollSearch] = useState(null);
+  const [rollResult, setRollResult] = useState(null);
+  const salonFormRef = useRef(null);
 
   const [filters, setFilters] = useState({});
 
@@ -1343,6 +1347,15 @@ function Salon({ lookups, notify, refreshLookups }) {
     }
 
   };
+
+  useEffect(() => {
+    if (!rollSearch) return;
+    let active = true;
+    api(`/salon?${new URLSearchParams({ roll_code: rollSearch.code })}`)
+      .then(rows => { if (active) setRollResult({ search: rollSearch, items, rows }); })
+      .catch(err => { if (active) setRollResult({ search: rollSearch, items, error: err.message }); });
+    return () => { active = false; };
+  }, [rollSearch, items]);
 
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }));
 
@@ -1579,7 +1592,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
       [form.machine, 'شماره ماشین'], [form.kala_id, 'نام کالا'], [Number(form.metr) > 0, 'متراژ'],
 
-      [Number(form.weight) > 0, 'وزن'], [form.chelle_id, 'شماره چله فعال'],
+      [Number(form.weight) > 0, 'وزن'], [editing ? form.shom_chelle : form.chelle_id, 'شماره چله'],
 
       [form.ham_chelle, 'هم‌بافت تار'], [form.ham_pod, 'هم‌بافت نخ پود']
 
@@ -1618,7 +1631,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
     try {
 
-      await api('/salon', { method: 'POST', body: { ...form, formula_confirmed: true } });
+      await api('/salon', { method: 'POST', body: { ...form, chelle_id: Number(form.chelle_id || 0), formula_confirmed: true } });
 
       notify(editing ? 'طاقه ویرایش شد' : 'طاقه ثبت شد');
 
@@ -1658,35 +1671,36 @@ function Salon({ lookups, notify, refreshLookups }) {
   const edit = async (row) => {
 
     setEditing(true);
+    setFormError('');
 
     setForm({ id: row.id, metr: Number(row.metr || 0), weight: Number(row.weight || 0), machine: row.machine || '', kala_id: row.kala_id || '', ham_pod: row.ham_pod || '', ham_chelle: row.ham_chelle || '', shom_chelle: row.shom_chelle || '', chelle_id: row.chelle_id || '', user: row.user || 'admin', tar_percent: Number(row.tar_percent ?? 50), pod_percent: Number(row.pod_percent ?? 50), skip_print: true });
 
     setFormulaConfigured(true);
     setFormulaSource('beam');
+    const chelleID = Number(row.chelle_id || 0);
+    const savedChelle = chelleID > 0 ? [{ chelle_id: chelleID, shom_chelle: row.shom_chelle, hambaft: row.ham_chelle, recorded: true }] : [];
+    const savedPod = row.ham_pod ? [{ hambaft: row.ham_pod, recorded: true }] : [];
+    setRecent(savedChelle);
+    setPodOptions(savedPod);
+    salonFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     if (row.machine) {
 
       try {
         const data = await api(`/salon/recent-chelles/${encodeURIComponent(row.machine)}`);
-        setRecent(data.items || []);
-        const chelleID = Number(row.chelle_id || 0);
+        setRecent([...savedChelle, ...(data.items || []).filter(item => Number(item.chelle_id) !== chelleID)]);
         if (chelleID > 0) {
-          const podData = await api(`/salon/pod-options/${encodeURIComponent(row.machine)}/${encodeURIComponent(chelleID)}`);
+          const podData = await api(`/salon/pod-options/${encodeURIComponent(row.machine)}/${encodeURIComponent(chelleID)}?roll_id=${row.id}`);
           const options = podData.items || [];
           setPodOptions(options.some(x => x.hambaft === row.ham_pod)
             ? options
-            : [{ hambaft: row.ham_pod, yarn: '', owner: '', balance: 0 }, ...options].filter(x => x.hambaft));
-        } else {
-          setPodOptions(row.ham_pod ? [{ hambaft: row.ham_pod, yarn: '', owner: '', balance: 0 }] : []);
+            : [...savedPod, ...options]);
         }
       } catch (err) {
-        setPodOptions(row.ham_pod ? [{ hambaft: row.ham_pod, yarn: '', owner: '', balance: 0 }] : []);
-        setFormError(err?.message || 'اطلاعات هم‌بافت‌های پود این ماشین خوانده نشد');
+        notify(err?.message || 'گزینه‌های چله و هم‌بافت پود خوانده نشد');
       }
 
     }
-
-    window.scrollTo({ top: 0, behavior: 'smooth' });
 
   };
 
@@ -1712,15 +1726,26 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   });
 
-  const visible = filterRows(items, filters);
+  const result = rollResult?.search === rollSearch && rollResult.items === items ? rollResult : null;
+  const visible = rollSearch ? (result?.rows || []) : filterRows(items, filters);
 
   const filterDefs = [['machine','ماشین'],['kala','کالا'],['shom_chelle','چله'],['ham_chelle','همبافت تار/چله'],['ham_pod','همبافت پود']];
+  const salonColumns = [['tarikh','تاریخ'],['id','کد طاقه'],['machine','ماشین'],['kala','کالا'],['metr','متراژ'],['weight','وزن'],['shom_chelle','چله'],['tar_percent','درصد تار'],['pod_percent','درصد پود'],['ham_chelle','همبافت تار/چله'],['ham_pod','همبافت پود']];
+  const salonListTitle = 'لیست سالن تولید';
+  const exportSalonList = async () => {
+    try {
+      const rows = rollSearch ? visible : filterRows(await api('/salon?all=1'), filters);
+      exportExcel(salonListTitle, rows, salonColumns);
+    } catch (err) {
+      notify(err?.message || 'دریافت اطلاعات برای خروجی اکسل انجام نشد');
+    }
+  };
 
 
 
   return <Page title="سالن تولید">
 
-    <section className="panel salon-panel">
+    <section className="panel salon-panel" ref={salonFormRef}>
 
       <div className="taghe-card"><span>{editing ? 'ویرایش کد طاقه' : 'کد طاقه بعدی'}</span><strong>{labelData().id || '-'}</strong></div>
 
@@ -1776,9 +1801,9 @@ function Salon({ lookups, notify, refreshLookups }) {
             set('ham_pod', v);
             setFormulaConfigured(false);
             setFormulaSource('');
-          }} items={uniqueOptions(podOptions.map(x => ({ id: x.hambaft, name: `${x.hambaft}${x.yarn ? ` - ${x.yarn}` : ''} - مانده ${fmt(x.balance)} کیلو` })), form.ham_pod)} hint="فقط از نخ پود تخصیص‌یافته به همین ماشین و همین چله انتخاب می‌شود." />
+          }} items={uniqueOptions(podOptions.map(x => ({ id: x.hambaft, name: x.recorded ? `${x.hambaft} - ثبت‌شده روی طاقه` : `${x.hambaft}${x.yarn ? ` - ${x.yarn}` : ''} - مانده ${fmt(x.balance)} کیلو` })), form.ham_pod)} hint="فقط از نخ پود تخصیص‌یافته به همین ماشین و همین چله انتخاب می‌شود." />
 
-          <Select label="چله تولید (یکی از دو چله آخر ماشین)" value={form.chelle_id} onChange={async v => {
+          <Select label={editing ? 'چله تولید (چله ثبت‌شده یا چله‌های اخیر)' : 'چله تولید (یکی از دو چله آخر ماشین)'} value={form.chelle_id} onChange={async v => {
 
             const chelleID = Number(v);
 
@@ -1843,7 +1868,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
             }
 
-          }} items={recent.map(x => ({ id: x.chelle_id, name: `${x.shom_chelle} - ${x.hambaft || 'بدون همبافت'} - ${fmt(x.weight)} کیلو` }))} />
+          }} items={recent.map(x => ({ id: x.chelle_id, name: x.recorded ? `${x.shom_chelle} - چله ثبت‌شده روی طاقه` : `${x.shom_chelle} - ${x.hambaft || 'بدون همبافت'} - ${fmt(x.weight)} کیلو` }))} />
 
           <Input label="همبافت تار / چله" value={form.ham_chelle} onChange={v => {
             set('ham_chelle', v);
@@ -1934,11 +1959,24 @@ function Salon({ lookups, notify, refreshLookups }) {
 
     <section className="panel">
 
-      <h2>لیست سالن تولید</h2>
+      <h2>{salonListTitle}</h2>
 
-      <Filters filters={filterDefs} rows={items} values={filters} setValues={setFilters} onPrint={() => printReport('لیست سالن تولید', visible, [['tarikh','تاریخ'],['id','کد طاقه'],['machine','ماشین'],['kala','کالا'],['metr','متراژ'],['weight','وزن'],['shom_chelle','چله'],['tar_percent','درصد تار'],['pod_percent','درصد پود'],['ham_chelle','همبافت تار/چله'],['ham_pod','همبافت پود']])} onExcel={async () => { try { const rows = await api('/salon?all=1'); exportExcel('لیست سالن تولید', filterRows(rows, filters), [['tarikh','تاریخ'],['id','کد طاقه'],['machine','ماشین'],['kala','کالا'],['metr','متراژ'],['weight','وزن'],['shom_chelle','چله'],['tar_percent','درصد تار'],['pod_percent','درصد پود'],['ham_chelle','همبافت تار/چله'],['ham_pod','همبافت پود']]); } catch (err) { notify(err?.message || 'دریافت اطلاعات کامل برای خروجی اکسل انجام نشد'); } }} />
+      <form className="filters" onSubmit={event => {
+        event.preventDefault();
+        if (rollCode.trim()) setRollSearch({ code: rollCode.trim() });
+      }}>
+        <label><span>کد طاقه (جست‌وجو در همه ثبت‌ها)</span><input inputMode="numeric" value={rollCode} onChange={event => setRollCode(event.target.value)} placeholder="مثلاً ۱۶۰" /></label>
+        <button type="submit" disabled={!rollCode.trim()}>جست‌وجوی طاقه</button>
+        {rollSearch && <button type="button" onClick={() => { setRollCode(''); setRollSearch(null); }}>بازگشت به فهرست اخیر</button>}
+      </form>
+      {(!rollSearch || visible.length > 0) && <Filters filters={rollSearch ? [] : filterDefs} rows={items} values={filters} setValues={setFilters} onPrint={() => printReport(salonListTitle, visible, salonColumns)} onExcel={exportSalonList} />}
 
-      {loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={[['tarikh','تاریخ'],['id','کد طاقه'],['machine','ماشین'],['kala','کالا'],['metr','متراژ'],['weight','وزن'],['shom_chelle','چله'],['tar_percent','درصد تار'],['pod_percent','درصد پود'],['ham_chelle','همبافت تار/چله'],['ham_pod','همبافت پود']]} onEdit={edit} onDelete={del} />}
+      {rollSearch ? <>
+        {!result ? <div className="empty" role="status">در حال جست‌وجوی طاقه {rollSearch.code}...</div>
+          : result.error ? <div className="empty" role="alert">{result.error}</div>
+            : visible.length === 0 ? <div className="empty" role="status">طاقه‌ای با کد {rollSearch.code} پیدا نشد.</div>
+              : <Table rows={visible} columns={salonColumns} onEdit={edit} onDelete={del} />}
+      </> : loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={salonColumns} onEdit={edit} onDelete={del} />}
 
     </section>
 

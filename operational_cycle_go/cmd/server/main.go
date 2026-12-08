@@ -2433,8 +2433,7 @@ func (a *app) salonFormula(w http.ResponseWriter, r *http.Request) {
 func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := a.query(salonListQuery(r.URL.Query().Get("all") == "1"))
-		writeRows(w, rows, err, []string{"id", "tarikh", "metr", "weight", "machine", "user", "kala", "ham_pod", "ham_chelle", "shom_chelle", "kala_id", "chelle_id", "tar_percent", "pod_percent"})
+		a.writeSalonList(w, r)
 	case http.MethodPost:
 		var p struct {
 			ID               int64   `json:"id"`
@@ -2466,23 +2465,6 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.ShomChelle = strings.TrimSpace(p.ShomChelle)
-		activeChelleID, activeHambaft, activeShom := int64(0), "", ""
-		var activeErr error
-		activeChelleID, activeHambaft, activeShom, activeErr = a.productionChelleInfo(p.Machine, p.ChelleID, p.ShomChelle)
-		if activeErr != nil {
-			fail(w, 400, "چله انتخاب‌شده روی این ماشین فعال نیست؛ ابتدا ثبت گره را کنترل کنید")
-			return
-		}
-		if p.ShomChelle != "" && !sameText(p.ShomChelle, activeShom) {
-			fail(w, 400, "شماره چله با شناسه چله فعال تطابق ندارد")
-			return
-		}
-		p.ChelleID = activeChelleID
-		p.ShomChelle = activeShom
-		if !sameText(activeHambaft, p.HamChelle) {
-			fail(w, 400, "هم‌بافت چله با چله فعال ماشین تطابق ندارد")
-			return
-		}
 		session, ok := a.currentSession(r)
 		if !ok || strings.TrimSpace(session.Username) == "" {
 			fail(w, http.StatusUnauthorized, "نشست کاربر معتبر نیست؛ دوباره وارد سامانه شوید")
@@ -2490,15 +2472,39 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 		}
 		// Attribution always comes from the authenticated server-side session.
 		p.User = session.Username
-		knownFormula, formulaErr := a.resolveChelleFormula(p.Machine, p.ShomChelle, kala, p.HamChelle, p.HamPod)
-		if formulaErr != nil {
-			fail(w, http.StatusBadRequest, "فرمول تار و پود این چله قابل بررسی نیست")
-			return
+		var savedBeam salonRecordedBeam
+		if p.ID > 0 {
+			savedBeam, err = a.readSalonRecordedBeam(p.ID)
+			if err != nil {
+				writeSalonRecordedBeamError(w, err)
+				return
+			}
+		}
+		activeID, activeHambaft, activeShom, activeErr := a.productionChelleInfo(p.Machine, p.ChelleID, p.ShomChelle)
+		matchesActive := activeErr == nil && sameText(p.ShomChelle, activeShom) && sameText(p.HamChelle, activeHambaft)
+		historicalBeam := !matchesActive && p.ID > 0 && savedBeam.matches(p.Machine, p.ChelleID, p.ShomChelle, p.HamChelle)
+		knownFormula := chelleFormula{TarPercent: savedBeam.tarPercent, PodPercent: savedBeam.podPercent, Configured: historicalBeam}
+		if historicalBeam {
+			p.ShomChelle, p.HamChelle = savedBeam.shom, savedBeam.hambaft
+		} else {
+			if activeErr != nil {
+				fail(w, 400, "چله انتخاب‌شده روی این ماشین فعال نیست؛ ابتدا ثبت گره را کنترل کنید")
+				return
+			}
+			if !matchesActive {
+				fail(w, 400, "شماره یا هم‌بافت چله با چله انتخاب‌شده تطابق ندارد")
+				return
+			}
+			p.ChelleID, p.ShomChelle = activeID, activeShom
+			knownFormula, err = a.resolveChelleFormula(p.Machine, p.ShomChelle, kala, p.HamChelle, p.HamPod)
+			if err != nil {
+				fail(w, http.StatusBadRequest, "فرمول تار و پود این چله قابل بررسی نیست")
+				return
+			}
 		}
 		formulaProvided := p.TarPercent != 0 || p.PodPercent != 0
 		if p.ID > 0 && !formulaProvided {
-			_ = a.queryRow(`SELECT COALESCE(tar_percent_salon,0),COALESCE(pod_percent_salon,0) FROM salon WHERE id_salon=?`, p.ID).
-				Scan(&p.TarPercent, &p.PodPercent)
+			p.TarPercent, p.PodPercent = savedBeam.tarPercent, savedBeam.podPercent
 		}
 		if !formulaIsValid(p.TarPercent, p.PodPercent) {
 			p.TarPercent, p.PodPercent = knownFormula.TarPercent, knownFormula.PodPercent
@@ -2518,10 +2524,16 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 		}
 		defer tx.Rollback()
 		if p.ID > 0 {
-			var oldMachine, oldChelle string
-			_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(machin_salon,''),COALESCE(shom_chelle_salon,'') FROM salon WHERE id_salon=?`, p.ID).Scan(&oldMachine, &oldChelle)
-			_, err = txExec(a.dialect, tx, `UPDATE salon SET metr_salon=?, w_salon=?, machin_salon=?, user_salon=?, kala_salon=?, ham_pod_salon=?, ham_chelle_salon=?, shom_chelle_salon=?, chelle_id_salon=?, tar_percent_salon=?, pod_percent_salon=? WHERE id_salon=?`, p.Metr, p.Weight, p.Machine, p.User, kala, p.HamPod, p.HamChelle, p.ShomChelle, p.ChelleID, p.TarPercent, p.PodPercent, p.ID)
-			if err == nil && formulaProvided {
+			result, err := txExec(a.dialect, tx, `UPDATE salon SET metr_salon=?, w_salon=?, machin_salon=?, user_salon=?, kala_salon=?, ham_pod_salon=?, ham_chelle_salon=?, shom_chelle_salon=?, chelle_id_salon=NULLIF(?,CAST(0 AS BIGINT)), tar_percent_salon=?, pod_percent_salon=? WHERE id_salon=?`, p.Metr, p.Weight, p.Machine, p.User, kala, p.HamPod, p.HamChelle, p.ShomChelle, p.ChelleID, p.TarPercent, p.PodPercent, p.ID)
+			if err == nil {
+				var affected int64
+				affected, err = result.RowsAffected()
+				if err == nil && affected == 0 {
+					writeSalonRecordedBeamError(w, sql.ErrNoRows)
+					return
+				}
+			}
+			if err == nil && formulaProvided && !historicalBeam {
 				err = a.saveChelleFormulaTx(tx, chelleFormula{
 					ChelleID: p.ChelleID, Machine: p.Machine, ShomChelle: p.ShomChelle, Kala: kala,
 					HamChelle: p.HamChelle, HamPod: p.HamPod,
@@ -2529,9 +2541,9 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 			if err == nil {
-				err = a.rebuildConsumptionTx(tx, oldMachine, oldChelle)
+				err = a.rebuildConsumptionTx(tx, savedBeam.machine, savedBeam.shom)
 			}
-			if err == nil && (oldMachine != p.Machine || oldChelle != p.ShomChelle) {
+			if err == nil && (savedBeam.machine != p.Machine || savedBeam.shom != p.ShomChelle) {
 				err = a.rebuildConsumptionTx(tx, p.Machine, p.ShomChelle)
 			}
 			if err != nil {
@@ -4506,6 +4518,18 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(rest, "/")
 		if len(parts) >= 2 {
 			chelleID, _ := strconv.ParseInt(parts[1], 10, 64)
+			rollID, _ := strconv.ParseInt(r.URL.Query().Get("roll_id"), 10, 64)
+			if rollID > 0 {
+				beam, err := a.readSalonRecordedBeam(rollID)
+				if err != nil {
+					writeSalonRecordedBeamError(w, err)
+					return
+				}
+				if chelleID > 0 && beam.belongsTo(normalizeStoredMachine(parts[0]), chelleID) {
+					a.writeSalonPodOptions(w, normalizeStoredMachine(parts[0]), chelleID, beam.shom)
+					return
+				}
+			}
 			a.salonPodOptions(w, parts[0], chelleID)
 			return
 		}
@@ -4693,6 +4717,10 @@ func (a *app) salonPodOptions(w http.ResponseWriter, machine string, chelleID in
 		fail(w, http.StatusBadRequest, "چله انتخاب‌شده روی این ماشین فعال نیست")
 		return
 	}
+	a.writeSalonPodOptions(w, machine, resolvedID, shom)
+}
+
+func (a *app) writeSalonPodOptions(w http.ResponseWriter, machine string, resolvedID int64, shom string) {
 	whereMachine, args := machineWhere("ns.shom_machin_nakh_salon", machine)
 	args = append(args, resolvedID, shom)
 	rows, err := a.query(`SELECT TRIM(ns.ham_nakh_salon), COALESCE(MAX(ns.nakh_name_nakh_salon),''), COALESCE(MAX(ns.mosh_name_nakh_salon),''), COALESCE(SUM(ns.w_nakh_salon),0)
