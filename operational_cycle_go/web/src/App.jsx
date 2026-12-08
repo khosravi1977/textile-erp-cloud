@@ -3385,7 +3385,7 @@ function ReportsPro2() {
 
     <ReportTable title="مانده نخ نزد چله‌پیچ" rows={management.warper_balances || []} columns={[["warper","چله‌پیچ"],["owner","مالک نخ"],["hambaft","هم‌بافت"],["yarn","نوع نخ"],["sent_weight","ارسال kg"],["returned_weight","چله برگشتی kg"],["balance_weight","مانده kg"],["chelle_count","تعداد چله"],["last_sent_date","آخرین ارسال"],["last_return_date","آخرین برگشت"]]} />
 
-    <ReportTable title="وضعیت چله و مواد روی ماشین" rows={management.machines || []} columns={[["machine","ماشین"],["shom_chelle","چله"],["chelle_weight","تار اولیه kg"],["pod_assigned","پود تخصیصی kg"],["tar_used","تار مصرفی kg"],["pod_used","پود مصرفی kg"],["tar_remaining","مانده تار kg"],["pod_remaining","مانده پود kg"],["remaining","مانده کل kg"],["actual_waste","ضایعات واقعی kg"],["remaining_percent","درصد مانده"],["material_shortage","کسری مواد kg"]]} />
+    <ReportTable title="وضعیت چله و مواد روی ماشین" rows={management.machines || []} columns={[["machine","ماشین"],["shom_chelle","چله"],["chelle_weight","تار اولیه kg"],["pod_assigned","پود تخصیصی kg"],["tar_used","تار مصرفی kg"],["pod_used","پود مصرفی kg"],["tar_remaining","مانده تار kg"],["pod_remaining","مانده پود kg"],["remaining","مانده کل kg"],["actual_waste","ضایعات واقعی kg"],["remaining_percent","درصد مانده"],["material_shortage","مغایرت ثبت موجودی kg"]]} />
 
     <ReportTable title="تولید ماه به تفکیک ماشین" rows={management.month_by_machine || []} columns={[["machine","ماشین"],["pieces","طاقه"],["metr","متراژ"],["weight","وزن kg"]]} />
 
@@ -3536,7 +3536,7 @@ function OperationalAdvisor() {
 
       <h2>وضعیت ماشین‌ها و پیشنهاد کنترل</h2>
 
-      <Table rows={analysis.machineRows} columns={[["machine","ماشین"],["shom_chelle","چله"],["remaining_percent","مانده مواد %"],["material_shortage","کسری مواد kg"],["waste_percent_input","ضایعات %"],["advice","اقدام پیشنهادی"]]} hideActions />
+      <Table rows={analysis.machineRows} columns={[["machine","ماشین"],["shom_chelle","چله"],["remaining_percent","مانده مواد %"],["material_shortage","مغایرت ثبت موجودی kg"],["waste_percent_input","ضایعات %"],["advice","اقدام پیشنهادی"]]} hideActions />
 
     </section>
 
