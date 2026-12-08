@@ -7,6 +7,7 @@ import { DEFAULT_LABEL_HEADER, LabelHeaderPicker, LabelPreview, printLabel } fro
 import QRCode from 'qrcode';
 import BasicDataManager from './BasicDataManager.jsx';
 import SalonRollSearch from './SalonRollSearch.jsx';
+import ChelleBeamSelect from './ChelleBeamSelect.jsx';
 import { monetaryColumnTotals } from './reportTotals.js';
 
 import { BrowserMultiFormatReader } from '@zxing/browser';
@@ -1019,7 +1020,6 @@ function NakhVor({ lookups, notify, refreshLookups }) {
 
 
 function Chelle({ lookups, notify, refreshLookups }) {
-
   return <CrudPage
 
     title="ورود چله"
@@ -1029,11 +1029,11 @@ function Chelle({ lookups, notify, refreshLookups }) {
     empty={{ shom_chelle: '', nakh_id: '', weight: '', pich_id: '', mosh_id: '', hambaft: '', kod_navard_id: '' }}
 
     notify={notify}
+    beforeSave={form => form.kod_navard_id ? form : (notify('ابتدا چله‌پیچ و نورد را انتخاب کنید'), false)}
 
     filters={[['shom_chelle','شماره چله'],['pich','چله پیچ'],['mosh','مشتری'],['hambaft','همبافت']]}
 
-    mapEdit={row => ({ id: row.id, shom_chelle: row.shom_chelle, nakh_id: row.nakh_id || '', weight: Number(row.weight || 0), pich_id: row.pich_id || '', mosh_id: row.mosh_id || '', hambaft: row.hambaft || '', kod_navard_id: row.kod_navard_id || '' })}
-
+    mapEdit={row => ({ id: row.id, shom_chelle: row.shom_chelle, nakh_id: row.nakh_id || '', weight: Number(row.weight || 0), pich_id: row.pich_id || '', mosh_id: row.mosh_id || '', hambaft: row.hambaft || '', kod_navard_id: row.kod_navard_id || '', saved_beam: row.kod_navard_id ? { id: row.kod_navard_id, code: row.kod_navard, warperID: row.pich_id } : null })}
     renderForm={(form, set) => <>
 
       <Input label="شماره چله" value={form.shom_chelle} onChange={v => set('shom_chelle', v)} />
@@ -1042,13 +1042,13 @@ function Chelle({ lookups, notify, refreshLookups }) {
 
       <Input label="وزن چله" type="number" value={form.weight} onChange={v => set('weight', Number(v))} />
 
-      <Select label="چله پیچ" value={form.pich_id} onChange={v => set('pich_id', Number(v))} items={lookups.warpers} basicKind="warpers" refreshLookups={refreshLookups} notify={notify} />
+      <Select label="چله پیچ" value={form.pich_id} onChange={v => { set('pich_id', Number(v)); set('kod_navard_id', 0); set('beam_exit_id', 0); }} items={lookups.warpers} basicKind="warpers" refreshLookups={refreshLookups} notify={notify} />
 
       <Select label="مشتری" value={form.mosh_id} onChange={v => set('mosh_id', Number(v))} items={lookups.customers} basicKind="customers" refreshLookups={refreshLookups} notify={notify} />
 
       <Input label="همبافت چله" value={form.hambaft} onChange={v => set('hambaft', v)} />
 
-      <Select label="کد نورد" value={form.kod_navard_id} onChange={v => set('kod_navard_id', Number(v))} items={lookups.beams} basicKind="beams" refreshLookups={refreshLookups} notify={notify} />
+      <ChelleBeamSelect api={api} form={form} set={set} />
 
     </>}
 
