@@ -1748,18 +1748,35 @@ func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id)
+	id, _ := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeSave(w, err)
+		return
 	}
+	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
+	var referenced bool
+	err = a.materialRow(tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
+		EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))))`, id).Scan(&referenced)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if referenced {
+		fail(w, http.StatusConflict, "این چله گردش مواد، تولید یا ضایعات ثبت‌شده دارد و قابل حذف نیست")
+		return
+	}
+	_, err = txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id)
 	if err == nil {
 		_, err = txExec(a.dialect, tx, `DELETE FROM chelle WHERE id_chelle=?`, id)
 	}
 	if err != nil {
-		if tx != nil {
-			_ = tx.Rollback()
-		}
 		writeSave(w, err)
 		return
 	}
@@ -1946,11 +1963,33 @@ func (a *app) nakhSalon(w http.ResponseWriter, r *http.Request) {
 		if p.VorKhor == "khoroj" {
 			finalWeight = -p.Weight
 		}
-		var err error
+		tx, err := a.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		defer tx.Rollback()
+		if err = a.lockSalonMaterials(tx); err != nil {
+			writeSave(w, err)
+			return
+		}
+		key := hallStockKey{machine: p.Machine, shom: shom, code: p.HamNakh, chelleID: p.ChelleID}
+		message, err := a.hallChangeConflict(tx, p.ID, key, finalWeight)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		if message != "" {
+			fail(w, http.StatusConflict, message)
+			return
+		}
 		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_salon SET shom_machin_nakh_salon=?, ham_nakh_salon=?, w_nakh_salon=?, shom_chelle_nakh_salon=?, mosh_name_nakh_salon=?, vor_khor_nakh_salon=?, nakh_name_nakh_salon=?, chelle_id_nakh_salon=? WHERE id_nakh_salon=?`, p.Machine, p.HamNakh, finalWeight, shom, p.MoshName, p.VorKhor, p.NakhName, p.ChelleID, p.ID)
+			_, err = txExec(a.dialect, tx, `UPDATE nakh_salon SET shom_machin_nakh_salon=?, ham_nakh_salon=?, w_nakh_salon=?, shom_chelle_nakh_salon=?, mosh_name_nakh_salon=?, vor_khor_nakh_salon=?, nakh_name_nakh_salon=?, chelle_id_nakh_salon=? WHERE id_nakh_salon=?`, p.Machine, p.HamNakh, finalWeight, shom, p.MoshName, p.VorKhor, p.NakhName, p.ChelleID, p.ID)
 		} else {
-			_, err = a.exec(`INSERT INTO nakh_salon (tarikh_nakh_salon, shom_machin_nakh_salon, ham_nakh_salon, w_nakh_salon, shom_chelle_nakh_salon, mosh_name_nakh_salon, vor_khor_nakh_salon, nakh_name_nakh_salon, chelle_id_nakh_salon) VALUES (?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.Machine, p.HamNakh, finalWeight, shom, p.MoshName, p.VorKhor, p.NakhName, p.ChelleID)
+			_, err = txExec(a.dialect, tx, `INSERT INTO nakh_salon (tarikh_nakh_salon, shom_machin_nakh_salon, ham_nakh_salon, w_nakh_salon, shom_chelle_nakh_salon, mosh_name_nakh_salon, vor_khor_nakh_salon, nakh_name_nakh_salon, chelle_id_nakh_salon) VALUES (?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.Machine, p.HamNakh, finalWeight, shom, p.MoshName, p.VorKhor, p.NakhName, p.ChelleID)
+		}
+		if err == nil {
+			err = tx.Commit()
 		}
 		writeSave(w, err)
 	default:
@@ -1963,8 +2002,31 @@ func (a *app) nakhSalonByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM nakh_salon WHERE id_nakh_salon=?`, id)))
+	id, _ := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
+	message, err := a.hallChangeConflict(tx, id, hallStockKey{}, 0)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if message != "" {
+		fail(w, http.StatusConflict, message)
+		return
+	}
+	if _, err := txExec(a.dialect, tx, `DELETE FROM nakh_salon WHERE id_nakh_salon=?`, id); err != nil {
+		writeSave(w, err)
+		return
+	}
+	writeSave(w, tx.Commit())
 }
 
 func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
@@ -2493,12 +2555,49 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "جمع درصد تار و پود باید دقیقاً ۱۰۰ باشد")
 			return
 		}
+		if p.TarPercent <= 0 || p.PodPercent <= 0 {
+			fail(w, http.StatusBadRequest, "برای ثبت طاقه، درصد مصرف تار و پود هر دو باید بیشتر از صفر باشند")
+			return
+		}
 		tx, txErr := a.db.Begin()
 		if txErr != nil {
 			fail(w, 500, txErr.Error())
 			return
 		}
 		defer tx.Rollback()
+		if err := a.lockSalonMaterials(tx); err != nil {
+			fail(w, http.StatusInternalServerError, "آماده‌سازی کنترل موجودی انجام نشد")
+			return
+		}
+		before, err := a.readSalonMaterialStock(tx, p.Machine, p.ChelleID, p.ShomChelle)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, "بررسی مانده تار و پود انجام نشد")
+			return
+		}
+		if p.ID == 0 && before.warpBalance <= salonWeftEpsilon {
+			fail(w, http.StatusConflict, "مانده تار این چله صفر است؛ پیش از ثبت، چله را بررسی کنید")
+			return
+		}
+		if p.ID == 0 && p.Weight*p.TarPercent/100 > before.warpBalance+salonWeftEpsilon {
+			fail(w, http.StatusConflict, fmt.Sprintf("مانده تار این چله برای وزن طاقه کافی نیست؛ مانده %.3f کیلوگرم", before.warpBalance))
+			return
+		}
+		if p.ID == 0 && before.weftBalance() <= salonWeftEpsilon {
+			fail(w, http.StatusConflict, "مانده پود این ماشین و چله صفر است؛ ابتدا نخ پود را تخصیص دهید")
+			return
+		}
+		checkMaterial := func() bool {
+			after, err := a.readSalonMaterialStock(tx, p.Machine, p.ChelleID, p.ShomChelle)
+			if err != nil {
+				fail(w, http.StatusInternalServerError, "بررسی مانده تار و پود انجام نشد")
+				return false
+			}
+			if message := before.rollConflict(after); message != "" {
+				fail(w, http.StatusConflict, message)
+				return false
+			}
+			return true
+		}
 		allowed, available, stockErr := a.checkSalonWeftTx(tx, p.Machine, p.ChelleID, p.ShomChelle, p.HamPod, p.ID, p.Weight*p.PodPercent/100)
 		if stockErr != nil {
 			fail(w, http.StatusInternalServerError, "بررسی مانده هم‌بافت پود انجام نشد")
@@ -2517,6 +2616,9 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 					writeSalonRecordedBeamError(w, sql.ErrNoRows)
 					return
 				}
+			}
+			if err == nil && !checkMaterial() {
+				return
 			}
 			if err == nil && formulaProvided && !historicalBeam {
 				err = a.saveChelleFormulaTx(tx, chelleFormula{
@@ -2547,6 +2649,9 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 		})
 		if err == nil {
 			_, err = txExec(a.dialect, tx, `INSERT INTO salon (id_salon, metr_salon, w_salon, machin_salon, user_salon, tarikh_salon, kala_salon, ham_pod_salon, ham_chelle_salon, shom_chelle_salon, chelle_id_salon, tar_percent_salon, pod_percent_salon) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, next, p.Metr, p.Weight, p.Machine, p.User, jalaliToday(), kala, p.HamPod, p.HamChelle, p.ShomChelle, p.ChelleID, p.TarPercent, p.PodPercent)
+		}
+		if err == nil && !checkMaterial() {
+			return
 		}
 		if err == nil {
 			err = a.rebuildConsumptionTx(tx, p.Machine, p.ShomChelle)
@@ -3439,12 +3544,29 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
+		if err := a.lockSalonMaterials(tx); err != nil {
+			writeSave(w, err)
+			return
+		}
+		before, err := a.readSalonMaterialStock(tx, p.Machine, p.ChelleID, p.ShomChelle)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
 		oldMachine, oldChelle := "", ""
 		if p.ID > 0 {
 			_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, p.ID).Scan(&oldMachine, &oldChelle)
 			_, err = txExec(a.dialect, tx, `UPDATE production_waste SET waste_date=?,machine=?,shom_chelle=?,waste_type=?,weight=?,reason=?,operator_name=?,description=?,chelle_id_waste=?,corrective_action=? WHERE id_waste=?`, jalaliToday(), p.Machine, p.ShomChelle, p.WasteType, p.Weight, p.Reason, operator, p.Description, p.ChelleID, p.Corrective, p.ID)
 		} else {
 			_, err = txExec(a.dialect, tx, `INSERT INTO production_waste(waste_date,machine,shom_chelle,waste_type,weight,reason,operator_name,description,chelle_id_waste,corrective_action) VALUES(?,?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.Machine, p.ShomChelle, p.WasteType, p.Weight, p.Reason, operator, p.Description, p.ChelleID, p.Corrective)
+		}
+		if err == nil {
+			var after salonMaterialStock
+			after, err = a.readSalonMaterialStock(tx, p.Machine, p.ChelleID, p.ShomChelle)
+			if err == nil && before.rollConflict(after) != "" {
+				fail(w, http.StatusConflict, "وزن ضایعات از مانده ثبت‌شده تار یا پود بیشتر است؛ ابتدا گردش مواد و وزن چله را بررسی کنید")
+				return
+			}
 		}
 		if err == nil && oldMachine != "" {
 			err = a.rebuildConsumptionTx(tx, oldMachine, oldChelle)
@@ -4529,6 +4651,10 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
+		if err := a.lockSalonMaterials(tx); err != nil {
+			writeSave(w, err)
+			return
+		}
 		_, err = txExec(a.dialect, tx, `DELETE FROM salon WHERE id_salon=?`, id)
 		if err == nil {
 			err = a.rebuildConsumptionTx(tx, machine, shom)
@@ -4544,8 +4670,19 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) podCarryoverInfo(w http.ResponseWriter, machine, oldChelle string) {
-	leftover, ham, mosh := a.podLeftover(machine, oldChelle)
-	writeJSON(w, record{"success": true, "machine": machine, "old_chelle": oldChelle, "leftover_pod": leftover, "ham_nakh": ham, "mosh_name": mosh})
+	machine = normalizeStoredMachine(machine)
+	oldChelle = strings.TrimSpace(oldChelle)
+	oldID, err := a.carryoverChelleID(nil, oldChelle)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "چله قبلی معتبر نیست")
+		return
+	}
+	stock, err := a.readSalonMaterialStock(nil, machine, oldID, oldChelle)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	writeJSON(w, record{"success": true, "machine": machine, "old_chelle": oldChelle, "leftover_pod": math.Max(0, stock.weftBalance())})
 }
 
 func (a *app) podCarryover(w http.ResponseWriter, r *http.Request) {
@@ -4558,75 +4695,73 @@ func (a *app) podCarryover(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &p) {
 		return
 	}
-	p.Machine = strings.TrimSpace(p.Machine)
+	p.Machine = normalizeStoredMachine(p.Machine)
 	p.OldChelle = strings.TrimSpace(p.OldChelle)
 	p.NewChelle = strings.TrimSpace(p.NewChelle)
-	if p.Machine == "" || p.OldChelle == "" || p.Action == "" {
-		fail(w, 400, "اطلاعات انتقال پود کامل نیست")
+	if p.Machine == "" || p.OldChelle == "" || (p.Action != "assign_new" && p.Action != "return_inventory") {
+		fail(w, http.StatusBadRequest, "اطلاعات انتقال پود کامل نیست")
 		return
 	}
-	leftover, ham, mosh := a.podLeftover(p.Machine, p.OldChelle)
-	if leftover <= 0 {
-		writeJSON(w, record{"success": true, "leftover_pod": 0})
-		return
-	}
-	tx, err := a.db.Begin()
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		fail(w, 500, err.Error())
+		writeSave(w, err)
 		return
 	}
-	note := "مرجوع پود باقیمانده به انبار"
-	var yarn string
-	var oldChelleID, newChelleID int64
-	_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(nakh_name_nakh_salon,''),COALESCE(chelle_id_nakh_salon,0) FROM nakh_salon WHERE shom_machin_nakh_salon=? AND shom_chelle_nakh_salon=? AND COALESCE(nakh_name_nakh_salon,'')<>'' ORDER BY id_nakh_salon DESC LIMIT 1`, p.Machine, p.OldChelle).Scan(&yarn, &oldChelleID)
-	if oldChelleID == 0 {
-		_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(id_chelle,0) FROM chelle WHERE shom_chelle=? ORDER BY id_chelle DESC LIMIT 1`, p.OldChelle).Scan(&oldChelleID)
+	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
 	}
+	oldID, err := a.carryoverChelleID(tx, p.OldChelle)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "چله قبلی معتبر نیست")
+		return
+	}
+	var newID int64
+	note := "مرجوع پود باقیمانده به انبار"
 	if p.Action == "assign_new" {
-		if p.NewChelle == "" {
-			_ = tx.Rollback()
-			fail(w, 400, "چله جدید مشخص نیست")
+		scope, args := machineWhere("machin_chelle", p.Machine)
+		err := a.materialRow(tx, `SELECT id_chelle FROM chelle WHERE TRIM(shom_chelle)=? AND `+scope,
+			append([]any{p.NewChelle}, args...)...).Scan(&newID)
+		if err != nil || newID == oldID {
+			fail(w, http.StatusBadRequest, "چله مقصد باید چله دیگری روی همین ماشین باشد")
 			return
 		}
 		note = "انتقال پود باقیمانده به چله جدید"
-		_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(id_chelle,0) FROM chelle WHERE shom_chelle=? AND machin_chelle=? ORDER BY id_chelle DESC LIMIT 1`, p.NewChelle, p.Machine).Scan(&newChelleID)
 	}
-	_, err = txExec(a.dialect, tx, `INSERT INTO nakh_salon (tarikh_nakh_salon, shom_machin_nakh_salon, ham_nakh_salon, w_nakh_salon, shom_chelle_nakh_salon, mosh_name_nakh_salon, vor_khor_nakh_salon, nakh_name_nakh_salon, chelle_id_nakh_salon) VALUES (?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.Machine, ham, -leftover, p.OldChelle, mosh, note, yarn, oldChelleID)
-	if err == nil && p.Action == "assign_new" {
-		_, err = txExec(a.dialect, tx, `INSERT INTO nakh_salon (tarikh_nakh_salon, shom_machin_nakh_salon, ham_nakh_salon, w_nakh_salon, shom_chelle_nakh_salon, mosh_name_nakh_salon, vor_khor_nakh_salon, nakh_name_nakh_salon, chelle_id_nakh_salon) VALUES (?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.Machine, ham, leftover, p.NewChelle, mosh, note, yarn, newChelleID)
-	}
-	if err != nil {
-		_ = tx.Rollback()
-		fail(w, 500, err.Error())
+	batches, err := a.carryoverBatches(tx, p.Machine, oldID, p.OldChelle)
+	if errors.Is(err, errAmbiguousWeftCarryover) {
+		fail(w, http.StatusConflict, err.Error())
 		return
 	}
-	writeJSON(w, record{"success": tx.Commit() == nil, "leftover_pod": leftover})
-}
-
-func (a *app) podLeftover(machine, shom string) (float64, string, string) {
-	assigned, output, podUsed, podWaste, generalWaste := 0.0, 0.0, 0.0, 0.0, 0.0
-	ham, mosh := "", ""
-	var chelleID int64
-	_ = a.queryRow(`SELECT COALESCE(MAX(chelle_id_nakh_salon),0) FROM nakh_salon WHERE shom_machin_nakh_salon=? AND shom_chelle_nakh_salon=?`, machine, shom).Scan(&chelleID)
-	if chelleID == 0 {
-		_ = a.queryRow(`SELECT COALESCE(MAX(id_chelle),0) FROM chelle WHERE shom_chelle=?`, shom).Scan(&chelleID)
+	if err != nil {
+		writeSave(w, err)
+		return
 	}
-	whereMachine, args := machineWhere("shom_machin_nakh_salon", machine)
-	args = append(args, chelleID, shom)
-	_ = a.queryRow(`SELECT COALESCE(SUM(w_nakh_salon),0), COALESCE(MAX(ham_nakh_salon),''), COALESCE(MAX(mosh_name_nakh_salon),'') FROM nakh_salon WHERE `+whereMachine+` AND (chelle_id_nakh_salon=? OR (COALESCE(chelle_id_nakh_salon,0)=0 AND shom_chelle_nakh_salon=?))`, args...).Scan(&assigned, &ham, &mosh)
-	whereSalon, salonArgs := machineWhere("machin_salon", machine)
-	salonArgs = append(salonArgs, chelleID, shom)
-	_ = a.queryRow(`SELECT COALESCE(SUM(w_salon),0),COALESCE(SUM(w_salon*COALESCE(pod_percent_salon,50)/100.0),0) FROM salon WHERE `+whereSalon+` AND (chelle_id_salon=? OR (COALESCE(chelle_id_salon,0)=0 AND shom_chelle_salon=?))`, salonArgs...).Scan(&output, &podUsed)
-	_ = a.queryRow(`SELECT COALESCE(SUM(CASE WHEN waste_type='pod' THEN weight ELSE 0 END),0), COALESCE(SUM(CASE WHEN waste_type NOT IN ('tar','pod') THEN weight ELSE 0 END),0) FROM production_waste WHERE machine=? AND (chelle_id_waste=? OR (COALESCE(chelle_id_waste,0)=0 AND shom_chelle=?))`, machine, chelleID, shom).Scan(&podWaste, &generalWaste)
-	podRatio := 0.5
-	if output > 0 {
-		podRatio = podUsed / output
+	var moved float64
+	for _, batch := range batches {
+		insert := func(weight float64, shom string, chelleID int64) error {
+			_, err := txExec(a.dialect, tx, `INSERT INTO nakh_salon (tarikh_nakh_salon, shom_machin_nakh_salon, ham_nakh_salon, w_nakh_salon, shom_chelle_nakh_salon, mosh_name_nakh_salon, vor_khor_nakh_salon, nakh_name_nakh_salon, chelle_id_nakh_salon) VALUES (?,?,?,?,?,?,?,?,?)`,
+				jalaliToday(), p.Machine, batch.code, weight, shom, batch.owner, note, batch.yarn, chelleID)
+			return err
+		}
+		if err := insert(-batch.weight, p.OldChelle, oldID); err != nil {
+			writeSave(w, err)
+			return
+		}
+		if newID > 0 {
+			if err := insert(batch.weight, p.NewChelle, newID); err != nil {
+				writeSave(w, err)
+				return
+			}
+		}
+		moved += batch.weight
 	}
-	leftover := assigned - podUsed - podWaste - generalWaste*podRatio
-	if leftover < 0 {
-		leftover = 0
+	if err := tx.Commit(); err != nil {
+		writeSave(w, err)
+		return
 	}
-	return leftover, ham, mosh
+	writeJSON(w, record{"success": true, "leftover_pod": moved})
 }
 
 func (a *app) recentMachinePodHambafts(machine string, limit int) []string {
@@ -4961,44 +5096,38 @@ func (a *app) activeMachineStatus() ([]record, error) {
 	for _, row := range active {
 		machine, shom, tarikh, chelleID := row.machine, row.shom, row.tarikh, row.id
 		var chelleWeight, totalWeight, totalMeter, podAssigned, tarPercent, podPercent, tarUsed, podUsed float64
-		var tarWaste, podWaste, generalWaste float64
 		tarPercent, podPercent = 50, 50
-		_ = a.queryRow(`SELECT COALESCE(w_chelle,0) FROM chelle WHERE id_chelle=?`, chelleID).Scan(&chelleWeight)
-		_ = a.queryRow(`SELECT
+		if err := a.queryRow(`SELECT COALESCE(w_chelle,0) FROM chelle WHERE id_chelle=?`, chelleID).Scan(&chelleWeight); err != nil {
+			return nil, err
+		}
+		rollScope, rollArgs := salonWeftRollScope(machine, chelleID, shom)
+		if err := a.queryRow(`SELECT
 			COALESCE(SUM(w_salon),0), COALESCE(SUM(metr_salon),0),
-			COALESCE(SUM(w_salon*COALESCE(tar_percent_salon,50)/100.0),0),
-			COALESCE(SUM(w_salon*COALESCE(pod_percent_salon,50)/100.0),0)
-			FROM salon WHERE machin_salon=? AND (chelle_id_salon=? OR (COALESCE(chelle_id_salon,0)=0 AND shom_chelle_salon=?))`, machine, chelleID, shom).Scan(&totalWeight, &totalMeter, &tarUsed, &podUsed)
-		_ = a.queryRow(`SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon WHERE shom_machin_nakh_salon=? AND (chelle_id_nakh_salon=? OR (COALESCE(chelle_id_nakh_salon,0)=0 AND shom_chelle_nakh_salon=?))`, machine, chelleID, shom).Scan(&podAssigned)
+			COALESCE(SUM(`+salonWarpRollUsage+`),0),COALESCE(SUM(`+salonWeftRollUsage+`),0)
+			FROM salon WHERE `+rollScope, rollArgs...).Scan(&totalWeight, &totalMeter, &tarUsed, &podUsed); err != nil {
+			return nil, err
+		}
+		allocScope, allocArgs := machineWhere("shom_machin_nakh_salon", machine)
+		if err := a.queryRow(`SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon WHERE `+allocScope+
+			` AND (chelle_id_nakh_salon=? OR (COALESCE(chelle_id_nakh_salon,0)=0 AND TRIM(shom_chelle_nakh_salon)=?))`,
+			append(allocArgs, chelleID, shom)...).Scan(&podAssigned); err != nil {
+			return nil, err
+		}
 		if totalWeight > 0 {
 			tarPercent = tarUsed * 100 / totalWeight
 			podPercent = podUsed * 100 / totalWeight
 		}
-		_ = a.queryRow(`SELECT
-			COALESCE(SUM(CASE WHEN waste_type='tar' THEN weight ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN waste_type='pod' THEN weight ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN waste_type NOT IN ('tar','pod') THEN weight ELSE 0 END),0)
-			FROM production_waste WHERE machine=? AND (chelle_id_waste=? OR (COALESCE(chelle_id_waste,0)=0 AND shom_chelle=?))`, machine, chelleID, shom).Scan(&tarWaste, &podWaste, &generalWaste)
-		actualWaste := tarWaste + podWaste + generalWaste
+		stock, err := a.readSalonMaterialStock(nil, machine, chelleID, shom)
+		if err != nil {
+			return nil, err
+		}
+		tarUsed = stock.warpUsed
+		actualWaste := stock.warpWaste + stock.weftWaste + stock.mixedWaste
 		used := tarUsed + podUsed
 		totalAvailable := chelleWeight + podAssigned
-		tarRemainingRaw := chelleWeight - tarUsed - tarWaste - generalWaste*tarPercent/100
-		podRemainingRaw := podAssigned - podUsed - podWaste - generalWaste*podPercent/100
-		materialShortage := 0.0
-		if tarRemainingRaw < 0 {
-			materialShortage += -tarRemainingRaw
-		}
-		if podRemainingRaw < 0 {
-			materialShortage += -podRemainingRaw
-		}
-		tarRemaining := tarRemainingRaw
-		podRemaining := podRemainingRaw
-		if tarRemaining < 0 {
-			tarRemaining = 0
-		}
-		if podRemaining < 0 {
-			podRemaining = 0
-		}
+		materialShortage := stock.weftShortage + math.Max(0, -stock.warpBalance) + math.Max(0, -stock.weftBalance())
+		tarRemaining := math.Max(0, stock.warpBalance)
+		podRemaining := math.Max(0, stock.weftBalance())
 		remaining := tarRemaining + podRemaining
 		remainingPercent := 0.0
 		if totalAvailable > 0 {
@@ -5028,7 +5157,7 @@ func (a *app) activeMachineStatus() ([]record, error) {
 			"total_weight": totalWeight, "total_meter": totalMeter,
 			"tar_remaining": tarRemaining, "pod_remaining": podRemaining,
 			"remaining": remaining, "remaining_percent": remainingPercent, "material_shortage": materialShortage,
-			"actual_waste": actualWaste, "tar_waste": tarWaste, "pod_waste": podWaste, "general_waste": generalWaste,
+			"actual_waste": actualWaste, "tar_waste": stock.warpWaste, "pod_waste": stock.weftWaste, "general_waste": stock.mixedWaste,
 			"waste_weight": actualWaste, "waste_per_meter": wastePerMeter,
 			"waste_per_kg": wastePerKg, "waste_percent_per_kg": wastePercentOutput,
 			"waste_percent_input": wastePercentInput, "waste_percent_output": wastePercentOutput,

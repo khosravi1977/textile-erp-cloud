@@ -77,7 +77,7 @@ func TestSalonEditOfHistoricalRollUpdatesOutInvoice(t *testing.T) {
 	application := newBeamFormulaTestApp(t)
 	for _, query := range []string{
 		`INSERT INTO kala_name (id_kala_name,name_kala_name) VALUES (1,'Fabric')`,
-		`INSERT INTO chelle (id_chelle,shom_chelle,machin_chelle,hambaft_chelle) VALUES (1,'OLD','9','warp')`,
+		`INSERT INTO chelle (id_chelle,shom_chelle,machin_chelle,hambaft_chelle,w_chelle) VALUES (1,'OLD','9','warp',50)`,
 		`INSERT INTO salon (id_salon,tarikh_salon,metr_salon,w_salon,machin_salon,kala_salon,ham_pod_salon,ham_chelle_salon,shom_chelle_salon,chelle_id_salon,tar_percent_salon,pod_percent_salon) VALUES (1,'1405/01/01',30,10,'7','Fabric','weft','warp','OLD',1,62,38)`,
 		`INSERT INTO f_khor (shom_f_khor,taghe_cod_f_khor) VALUES ('OUT-1','1')`,
 		`INSERT INTO nakh_salon (shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,shom_chelle_nakh_salon,chelle_id_nakh_salon) VALUES ('7','weft',10,'OLD',1)`,

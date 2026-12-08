@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 )
@@ -52,13 +53,21 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 		return
 	}
 	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
 	if err := a.lockEmptyBeamTx(tx, beam); err != nil {
 		writeSave(w, err)
 		return
 	}
 	var oldBeam, oldWarper string
 	if entry.ID > 0 {
-		err = txQueryRow(a.dialect, tx, `SELECT COALESCE(codnavard_chelle,''), COALESCE(pich_chelle,'') FROM chelle WHERE id_chelle=?`, entry.ID).Scan(&oldBeam, &oldWarper)
+		var machine, shom string
+		var oldWeight float64
+		err = txQueryRow(a.dialect, tx, `SELECT COALESCE(codnavard_chelle,''), COALESCE(pich_chelle,''),
+			COALESCE(machin_chelle,''), COALESCE(shom_chelle,''), COALESCE(w_chelle,0)
+			FROM chelle WHERE id_chelle=?`, entry.ID).Scan(&oldBeam, &oldWarper, &machine, &shom, &oldWeight)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, http.StatusNotFound, "چلهٔ موردنظر پیدا نشد")
 			return
@@ -66,6 +75,17 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 		if err != nil {
 			writeSave(w, err)
 			return
+		}
+		if entry.Weight < oldWeight-salonWeftEpsilon {
+			stock, err := a.readSalonMaterialStock(tx, machine, entry.ID, shom)
+			if err != nil {
+				writeSave(w, err)
+				return
+			}
+			if oldWeight-entry.Weight > math.Max(stock.warpBalance, 0)+salonWeftEpsilon {
+				fail(w, http.StatusConflict, "وزن چله را نمی‌توان به کمتر از تار مصرف‌شده و ضایعات ثبت‌شده کاهش داد")
+				return
+			}
 		}
 	}
 	if entry.ID == 0 || beam != oldBeam || warper != oldWarper || entry.BeamExitID > 0 {

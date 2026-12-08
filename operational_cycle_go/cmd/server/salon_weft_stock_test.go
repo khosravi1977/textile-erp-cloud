@@ -14,7 +14,7 @@ func TestSalonWeftStockFollowsRollsAndReturns(t *testing.T) {
 	application := newBeamFormulaTestApp(t)
 	for _, statement := range []string{
 		`INSERT INTO kala_name(id_kala_name,name_kala_name) VALUES(1,'Fabric')`,
-		`INSERT INTO chelle(id_chelle,shom_chelle,machin_chelle,hambaft_chelle) VALUES (1,'3709','13','warp'),(2,'3709','','warp')`,
+		`INSERT INTO chelle(id_chelle,shom_chelle,machin_chelle,hambaft_chelle,w_chelle) VALUES (1,'3709','13','warp',100),(2,'3709','','warp',100)`,
 		`INSERT INTO nakh_salon(shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,shom_chelle_nakh_salon,chelle_id_nakh_salon) VALUES
 			('13','OTHER',5,'3709',1),('13.0','T00370',12,'3709',NULL),('13','T00370',-2,'3709',1),('13','EMPTY',5,'3709',1),
 			('14','T00370',30,'3709',1),('13','T00370',30,'3709',2)`,
@@ -99,4 +99,112 @@ func TestSalonWeftStockFollowsRollsAndReturns(t *testing.T) {
 	application.salonByPath(deleted, httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/salon/%d", rollID), nil))
 	requireStatus(t, deleted, http.StatusOK)
 	requireBalance(4)
+}
+
+func TestSalonRejectsExhaustedWarpBeforeSaving(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	for _, statement := range []string{
+		`INSERT INTO kala_name(id_kala_name,name_kala_name) VALUES(1,'Fabric')`,
+		`INSERT INTO chelle(id_chelle,shom_chelle,machin_chelle,hambaft_chelle,w_chelle) VALUES (1,'3709','13','warp',10)`,
+		`INSERT INTO nakh_salon(shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,shom_chelle_nakh_salon,chelle_id_nakh_salon)
+			VALUES ('13','WEFT',100,'3709',1)`,
+		`INSERT INTO salon(id_salon,w_salon,machin_salon,ham_pod_salon,shom_chelle_salon,chelle_id_salon,tar_percent_salon,pod_percent_salon)
+			VALUES (1,10,'12','WEFT','3709',1,50,50)`,
+		`INSERT INTO production_waste(machine,shom_chelle,waste_type,weight,chelle_id_waste) VALUES ('13','3709','tar',2,1)`,
+	} {
+		if _, err := application.exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	session := httptest.NewRecorder()
+	if err := application.createSession(session, httptest.NewRequest(http.MethodPost, "/api/login", nil), sessionInfo{UserID: 7, Username: "operator", Role: "manager"}); err != nil {
+		t.Fatal(err)
+	}
+	post := func(id int64, weight float64, status int) {
+		t.Helper()
+		body := fmt.Appendf(nil, `{"id":%d,"metr":30,"weight":%g,"machine":"13","kala_id":1,
+			"ham_pod":"WEFT","ham_chelle":"warp","shom_chelle":"3709","chelle_id":1,
+			"tar_percent":50,"pod_percent":50,"formula_confirmed":true}`, id, weight)
+		request := httptest.NewRequest(http.MethodPost, "/api/salon", bytes.NewReader(body))
+		request.AddCookie(session.Result().Cookies()[0])
+		response := httptest.NewRecorder()
+		application.salon(response, request)
+		requireStatus(t, response, status)
+	}
+	post(0, 6.1, http.StatusConflict)
+	post(0, 6, http.StatusOK)
+	post(0, 0.1, http.StatusConflict)
+	post(2, 6.1, http.StatusConflict)
+	post(2, 6, http.StatusOK)
+	var count int
+	var weight float64
+	if err := application.queryRow(`SELECT COUNT(*),SUM(w_salon) FROM salon WHERE machin_salon='13'`).Scan(&count, &weight); err != nil || count != 1 || weight != 6 {
+		t.Fatalf("rejected writes changed production: %d, %v (%v)", count, weight, err)
+	}
+}
+
+func TestSalonReportAndCarryoverDoNotNetDifferentWeftCodes(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	for _, statement := range []string{
+		`INSERT INTO chelle(id_chelle,shom_chelle,machin_chelle,w_chelle,tarikh_chelle)
+			VALUES (1,'OLD','15',400,'1405/01/01'),(2,'NEW','',400,'1405/01/02')`,
+		`INSERT INTO nakh_salon(id_nakh_salon,shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,shom_chelle_nakh_salon,chelle_id_nakh_salon,mosh_name_nakh_salon,nakh_name_nakh_salon) VALUES
+			(1,'15','T00370',88.66,'OLD',1,'Owner','Yarn'),(2,'15','OTHER',120.18,'OLD',1,'Owner','Yarn'),
+			(3,'15','THIRD',75.57,'OLD',1,'Owner','Yarn')`,
+		`INSERT INTO salon(id_salon,w_salon,machin_salon,ham_pod_salon,shom_chelle_salon,chelle_id_salon,tar_percent_salon,pod_percent_salon)
+			VALUES (1,251.9,'15','T00370','OLD',1,40,60)`,
+	} {
+		if _, err := application.exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, err := application.activeMachineStatus()
+	if err != nil || len(status) != 1 {
+		t.Fatalf("unexpected machine status: %v (%v)", status, err)
+	}
+	if math.Abs(status[0]["pod_remaining"].(float64)-195.75) > salonWeftEpsilon || math.Abs(status[0]["material_shortage"].(float64)-62.48) > salonWeftEpsilon {
+		t.Fatalf("positive stock masked a different batch shortage: %v", status[0])
+	}
+	requireStatus(t, callOperationalJSON(t, application.nakhSalonByID, http.MethodDelete, "/api/nakh-salon/1", nil), http.StatusConflict)
+	if _, err := application.exec(`UPDATE chelle SET machin_chelle=CASE WHEN id_chelle=1 THEN '' ELSE '15' END`); err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]any{"machine": "15", "old_chelle": "OLD", "new_chelle": "NEW", "action": "assign_new"}
+	requireStatus(t, callOperationalJSON(t, application.podCarryover, http.MethodPost, "/api/salon/pod-carryover", params), http.StatusOK)
+	requireStatus(t, callOperationalJSON(t, application.podCarryover, http.MethodPost, "/api/salon/pod-carryover", params), http.StatusOK)
+	query, args := salonWeftBalances("15", 2, "NEW")
+	var count int
+	var weight float64
+	if err := application.queryRow(query+`SELECT COUNT(*),SUM(balance) FROM balances`, args...).Scan(&count, &weight); err != nil || count != 2 || math.Abs(weight-195.75) > salonWeftEpsilon {
+		t.Fatalf("carryover did not preserve the two remaining codes: %d, %v (%v)", count, weight, err)
+	}
+}
+
+func TestHallReturnCannotUseConsumedWeft(t *testing.T) {
+	fixture := newOperationalFixture(t)
+	seedYarnInbound(t, fixture, fixture.yarnAID, 200)
+	seedWarperExit(t, fixture, "نخ A", 100)
+	chelleID := seedChelle(t, fixture, "CH-1", 80, fixture.beamID)
+	assignChelle(t, fixture, chelleID, "M-1")
+	saveYarn := func(id int, weight float64, direction string, status int) {
+		t.Helper()
+		requireStatus(t, callOperationalJSON(t, fixture.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+			"id": id, "machine": "M-1", "ham_nakh": "HB-1", "weight": weight, "chelle_id": chelleID,
+			"mosh_name": "مالک الف", "nakh_name": "نخ A", "vor_khor": direction,
+		}), status)
+	}
+	saveYarn(0, 20, "vorud", http.StatusOK)
+	if _, err := fixture.app.exec(`INSERT INTO salon(id_salon,w_salon,machin_salon,ham_pod_salon,shom_chelle_salon,chelle_id_salon,pod_percent_salon)
+		VALUES (1,30,'M-1','HB-1','CH-1',?,50)`, chelleID); err != nil {
+		t.Fatal(err)
+	}
+	saveYarn(0, 6, "khoroj", http.StatusConflict)
+	saveYarn(1, 14, "vorud", http.StatusConflict)
+	saveYarn(0, 5, "khoroj", http.StatusOK)
+	saveYarn(0, 0.1, "khoroj", http.StatusConflict)
+	requireStatus(t, callOperationalJSON(t, fixture.app.nakhSalonByID, http.MethodDelete, "/api/nakh-salon/1", nil), http.StatusConflict)
+	var net float64
+	if err := fixture.app.queryRow(`SELECT SUM(w_nakh_salon) FROM nakh_salon`).Scan(&net); err != nil || net != 15 {
+		t.Fatalf("denied adjustments changed the ledger: %v (%v)", net, err)
+	}
 }
