@@ -436,6 +436,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/nakh-vor/", a.requireMenu("nakh-vor", a.nakhVorByID))
 	mux.HandleFunc("/api/chelle", a.requireMenu("chelle", a.chelle))
 	mux.HandleFunc("/api/chelle/", a.requireMenu("chelle", a.chelleByID))
+	mux.HandleFunc("/api/chelle/returnable-beams", a.requireMenu("chelle", a.chelleReturnableBeams))
 	mux.HandleFunc("/api/gere", a.requireMenu("gere", a.gere))
 	mux.HandleFunc("/api/gere/", a.requireMenu("gere", a.gereByID))
 	mux.HandleFunc("/api/nakh-salon", a.requireMenu("nakh-salon", a.nakhSalon))
@@ -665,6 +666,7 @@ func (a *app) migrate() error {
 	}
 	for _, col := range []struct{ table, name, typ string }{
 		{"gere", "tarikh_gere", "TEXT"},
+		{"empty_beam_out", "chelle_id_at_exit", "BIGINT"},
 		{"f_khor", "kala_name_f_khor", "TEXT"},
 		{"f_khor", "barcode_code", "TEXT"},
 		{"gerezan", "tozih_gerezan", "TEXT"},
@@ -1706,16 +1708,7 @@ func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 		rows, err := a.query(exportListQuery(r, `SELECT c.id_chelle, c.tarikh_chelle, c.shom_chelle, c.nakh_chelle, c.w_chelle, c.pich_chelle, c.mosh_chelle, c.hambaft_chelle, c.codnavard_chelle, COALESCE(c.machin_chelle,''), COALESCE(n.id_nakh_name,0), COALESCE(cp.id_chellepich,0), COALESCE(m.id_mosh_name,0), COALESCE(k.id_kod_navard,0) FROM chelle c LEFT JOIN nakh_name n ON n.name_nakh_name=c.nakh_chelle LEFT JOIN chellepich cp ON cp.name_chellepich=c.pich_chelle LEFT JOIN mosh_name m ON m.name_mosh=c.mosh_chelle LEFT JOIN kod_navard k ON k.kod_kod_navard=c.codnavard_chelle ORDER BY c.id_chelle DESC LIMIT 200`))
 		writeRows(w, rows, err, []string{"id", "tarikh", "shom_chelle", "nakh", "weight", "pich", "mosh", "hambaft", "kod_navard", "machine", "nakh_id", "pich_id", "mosh_id", "kod_navard_id"})
 	case http.MethodPost:
-		var p struct {
-			ID          int64   `json:"id"`
-			ShomChelle  string  `json:"shom_chelle"`
-			NakhID      int64   `json:"nakh_id"`
-			Weight      float64 `json:"weight"`
-			PichID      int64   `json:"pich_id"`
-			MoshID      int64   `json:"mosh_id"`
-			Hambaft     string  `json:"hambaft"`
-			KodNavardID int64   `json:"kod_navard_id"`
-		}
+		var p chelleEntry
 		if !decode(w, r, &p) {
 			return
 		}
@@ -1744,16 +1737,7 @@ func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, fmt.Sprintf("وزن چله از مانده نخ نزد چله‌پیچ بیشتر است؛ مانده قابل ثبت %.3f کیلوگرم", sent-returned))
 			return
 		}
-		var err error
-		if p.ID > 0 {
-			_, err = a.exec(`UPDATE chelle SET shom_chelle=?, nakh_chelle=?, w_chelle=?, pich_chelle=?, mosh_chelle=?, hambaft_chelle=?, codnavard_chelle=? WHERE id_chelle=?`, p.ShomChelle, nakh, p.Weight, pich, mosh, p.Hambaft, kod, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_chelle_in", p.ID)
-			}
-		} else {
-			_, err = a.exec(`INSERT INTO chelle (tarikh_chelle,shom_chelle,nakh_chelle,w_chelle,pich_chelle,mosh_chelle,hambaft_chelle,codnavard_chelle,machin_chelle) VALUES (?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.ShomChelle, nakh, p.Weight, pich, mosh, p.Hambaft, kod, "")
-		}
-		writeSave(w, err)
+		a.saveChelleReturn(w, r, p, nakh, pich, mosh, kod)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -2058,12 +2042,10 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 			       COALESCE(e.chellepich_name,''), COALESCE(e.description,''),
 			       COALESCE(k.id_kod_navard,0), COALESCE(cp.id_chellepich,0),
 			       COALESCE((SELECT c.tarikh_chelle FROM chelle c
-			         WHERE c.codnavard_chelle=e.kod_navard AND c.pich_chelle=e.chellepich_name
-			           AND COALESCE(c.tarikh_chelle,'')>=COALESCE(e.tarikh_empty_beam_out,'')
+			         WHERE `+emptyBeamReturnMatch+`
 			         ORDER BY c.tarikh_chelle DESC, c.id_chelle DESC LIMIT 1),'') AS return_date,
 			       COALESCE((SELECT c.shom_chelle FROM chelle c
-			         WHERE c.codnavard_chelle=e.kod_navard AND c.pich_chelle=e.chellepich_name
-			           AND COALESCE(c.tarikh_chelle,'')>=COALESCE(e.tarikh_empty_beam_out,'')
+			         WHERE `+emptyBeamReturnMatch+`
 			         ORDER BY c.tarikh_chelle DESC, c.id_chelle DESC LIMIT 1),'') AS return_chelle
 			FROM empty_beam_out e
 			LEFT JOIN kod_navard k ON k.kod_kod_navard=e.kod_navard
@@ -2124,23 +2106,16 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
-		if a.dialect == "postgres" {
-			if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, beam); err != nil {
-				fail(w, http.StatusInternalServerError, err.Error())
-				return
-			}
+		if err = a.lockEmptyBeamTx(tx, beam); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
 		}
 		var unresolved int
 		err = txQueryRow(a.dialect, tx, `
 			SELECT COUNT(*)
 			FROM empty_beam_out e
 			WHERE e.kod_navard=? AND e.id_empty_beam_out<>?
-			  AND NOT EXISTS (
-				SELECT 1 FROM chelle c
-				WHERE c.codnavard_chelle=e.kod_navard
-				  AND c.pich_chelle=e.chellepich_name
-				  AND COALESCE(c.tarikh_chelle,'')>=COALESCE(e.tarikh_empty_beam_out,'')
-			  )
+			  AND `+emptyBeamPendingMatch+`
 		`, beam, p.ID).Scan(&unresolved)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err.Error())
@@ -2153,7 +2128,7 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 		if p.ID > 0 {
 			_, err = txExec(a.dialect, tx, `UPDATE empty_beam_out SET kod_navard=?, chellepich_name=?, description=? WHERE id_empty_beam_out=?`, beam, warper, strings.TrimSpace(p.Description), p.ID)
 		} else {
-			_, err = txExec(a.dialect, tx, `INSERT INTO empty_beam_out (tarikh_empty_beam_out,kod_navard,chellepich_name,description) VALUES (?,?,?,?)`, jalaliToday(), beam, warper, strings.TrimSpace(p.Description))
+			_, err = txExec(a.dialect, tx, `INSERT INTO empty_beam_out (tarikh_empty_beam_out,kod_navard,chellepich_name,description,chelle_id_at_exit) VALUES (?,?,?,?,(SELECT COALESCE(MAX(id_chelle),0) FROM chelle))`, jalaliToday(), beam, warper, strings.TrimSpace(p.Description))
 		}
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err.Error())

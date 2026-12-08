@@ -354,22 +354,44 @@ func TestEmptyBeamOutRejectsDuplicateUntilReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := func() *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPost, "/api/empty-beam-out", bytes.NewBufferString(`{"beam":"B-1","warper":"W-1"}`))
+		request := httptest.NewRequest(http.MethodPost, "/api/empty-beam-out", bytes.NewBufferString(`{"beam":"A1","warper":"W-1"}`))
 		response := httptest.NewRecorder()
 		application.emptyBeamOut(response, request)
 		return response
 	}
+	list := func() []struct{ Status string } {
+		t.Helper()
+		response := httptest.NewRecorder()
+		application.emptyBeamOut(response, httptest.NewRequest(http.MethodGet, "/api/empty-beam-out", nil))
+		var rows []struct{ Status string }
+		if err := json.Unmarshal(response.Body.Bytes(), &rows); response.Code != http.StatusOK || err != nil {
+			t.Fatalf("read exits: %d %s", response.Code, response.Body.String())
+		}
+		return rows
+	}
+	if _, err := application.exec(`INSERT INTO chelle(tarikh_chelle,shom_chelle,pich_chelle,codnavard_chelle,machin_chelle) VALUES(?,?,?,?,?)`, jalaliToday(), "CH-ON-3", "W-1", "A1", "3"); err != nil {
+		t.Fatal(err)
+	}
 	if response := post(); response.Code != http.StatusOK {
-		t.Fatalf("first empty beam exit failed: %d %s", response.Code, response.Body.String())
+		t.Fatalf("beam from machine 3 without a replacement could not exit: %d %s", response.Code, response.Body.String())
+	}
+	if rows := list(); len(rows) != 1 || rows[0].Status != "نزد چله‌پیچ" {
+		t.Fatalf("existing same-day beam entry incorrectly closed the exit: %+v", rows)
 	}
 	if response := post(); response.Code != http.StatusConflict {
 		t.Fatalf("duplicate unresolved empty beam exit was allowed: %d %s", response.Code, response.Body.String())
 	}
-	if _, err := application.exec(`INSERT INTO chelle(tarikh_chelle,shom_chelle,pich_chelle,codnavard_chelle) VALUES(?,?,?,?)`, jalaliToday(), "CH-1", "W-1", "B-1"); err != nil {
+	if _, err := application.exec(`INSERT INTO chelle(tarikh_chelle,shom_chelle,pich_chelle,codnavard_chelle) VALUES(?,?,?,?)`, jalaliToday(), "CH-1", "W-1", "A1"); err != nil {
 		t.Fatal(err)
+	}
+	if rows := list(); len(rows) != 1 || rows[0].Status != "برگشته" {
+		t.Fatalf("new same-day beam entry did not close the exit: %+v", rows)
 	}
 	if response := post(); response.Code != http.StatusOK {
 		t.Fatalf("returned beam could not exit again: %d %s", response.Code, response.Body.String())
+	}
+	if rows := list(); len(rows) != 2 || rows[0].Status != "نزد چله‌پیچ" || rows[1].Status != "برگشته" {
+		t.Fatalf("reused a previous beam entry as the new return: %+v", rows)
 	}
 }
 

@@ -110,6 +110,7 @@ func seedWarperExit(t *testing.T, f operationalFixture, yarn string, weight floa
 
 func seedChelle(t *testing.T, f operationalFixture, number string, weight float64, beamID int64) int64 {
 	t.Helper()
+	seedBeamExit(t, f.app, beamID, f.warperID, "ارسال برای چله‌پیچی")
 	response := callOperationalJSON(t, f.app.chelle, http.MethodPost, "/api/chelle", map[string]any{
 		"shom_chelle": number, "nakh_id": f.yarnAID, "weight": weight,
 		"pich_id": f.warperID, "mosh_id": f.ownerID, "hambaft": "HB-1", "kod_navard_id": beamID,
@@ -120,6 +121,19 @@ func seedChelle(t *testing.T, f operationalFixture, number string, weight float6
 		t.Fatal(err)
 	}
 	return id
+}
+
+func seedBeamExit(t *testing.T, application *app, beamID, warperID int64, description string) int64 {
+	t.Helper()
+	response := callOperationalJSON(t, application.emptyBeamOut, http.MethodPost, "/api/empty-beam-out", map[string]any{
+		"beam_id": beamID, "warper_id": warperID, "description": description,
+	})
+	requireStatus(t, response, http.StatusOK)
+	var exitID int64
+	if err := application.queryRow(`SELECT MAX(id_empty_beam_out) FROM empty_beam_out`).Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+	return exitID
 }
 
 func assignChelle(t *testing.T, f operationalFixture, chelleID int64, machine string) {
