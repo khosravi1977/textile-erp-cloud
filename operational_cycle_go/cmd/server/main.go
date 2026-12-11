@@ -1637,45 +1637,15 @@ func (a *app) nakhVor(w http.ResponseWriter, r *http.Request) {
 		rows, err := a.query(exportListQuery(r, `SELECT nv.id_nakh_vor, nv.tarikh_nakh_vor, nv.hambaft_nakh_vor, nv.w_vor_nakh_vor, nv.moshname_nakh_vor, nv.nakh_name_nakh_vor, COALESCE(m.id_mosh_name,0), COALESCE(n.id_nakh_name,0) FROM nakh_vor nv LEFT JOIN mosh_name m ON m.name_mosh=nv.moshname_nakh_vor LEFT JOIN nakh_name n ON n.name_nakh_name=nv.nakh_name_nakh_vor ORDER BY nv.id_nakh_vor DESC LIMIT 200`))
 		writeRows(w, rows, err, []string{"id", "tarikh", "hambaft", "weight", "mosh", "nakh", "mosh_id", "nakh_id"})
 	case http.MethodPost:
-		var p struct {
-			ID      int64   `json:"id"`
-			Hambaft string  `json:"hambaft"`
-			Weight  float64 `json:"weight"`
-			MoshID  int64   `json:"mosh_id"`
-			NakhID  int64   `json:"nakh_id"`
-		}
+		var p yarnReceiptPayload
 		if !decode(w, r, &p) {
 			return
 		}
-		mosh, err := a.nameByID("mosh_name", "id_mosh_name", "name_mosh", p.MoshID)
-		if err != nil {
-			fail(w, 400, "مشتری معتبر نیست")
-			return
-		}
-		nakh, err := a.nameByID("nakh_name", "id_nakh_name", "name_nakh_name", p.NakhID)
-		if err != nil {
-			fail(w, 400, "نوع نخ معتبر نیست")
-			return
-		}
-		if p.Hambaft == "" || p.Weight <= 0 {
-			fail(w, 400, "همبافت و وزن را کامل وارد کنید")
-			return
-		}
-		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_vor SET hambaft_nakh_vor=?, w_vor_nakh_vor=?, moshname_nakh_vor=?, nakh_name_nakh_vor=? WHERE id_nakh_vor=?`, p.Hambaft, p.Weight, mosh, nakh, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_yarn_in", p.ID)
-			}
-		} else {
-			_, err = a.exec(`INSERT INTO nakh_vor (tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor) VALUES (?,?,?,?,?)`, jalaliToday(), p.Hambaft, p.Weight, mosh, nakh)
-		}
-		writeSave(w, err)
+		a.saveNakhVorMovement(w, r, p)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
 }
-
-
 
 func (a *app) warehouseYarnBalance(owner, hambaft, yarn string, excludeOutID, excludeSalonID int64) float64 {
 	var inbound, outbound, salonNet float64
@@ -2095,55 +2065,15 @@ func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
 		rows, err := a.query(exportListQuery(r, `SELECT id_nakh_khor, tarikh_nakh_khor, hambaft_nakh_khor, ABS(COALESCE(w_vor_nakh_khor,0)), moshname_nakh_khor, nakh_name_nakh_khor, COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor), COALESCE(destination_type_nakh_khor,'warper') FROM nakh_khor ORDER BY id_nakh_khor DESC LIMIT 300`))
 		writeRows(w, rows, err, []string{"id", "tarikh", "hambaft", "weight", "mosh", "nakh", "owner_mosh", "destination_type"})
 	case http.MethodPost:
-		var p struct {
-			ID              int64   `json:"id"`
-			Hambaft         string  `json:"hambaft"`
-			Weight          float64 `json:"weight"`
-			MoshName        string  `json:"mosh_name"`
-			OwnerMosh       string  `json:"owner_mosh"`
-			NakhName        string  `json:"nakh_name"`
-			DestinationType string  `json:"destination_type"`
-		}
+		var p yarnIssuePayload
 		if !decode(w, r, &p) {
 			return
 		}
-		p.Hambaft = strings.TrimSpace(p.Hambaft)
-		p.MoshName = strings.TrimSpace(p.MoshName)
-		p.OwnerMosh = strings.TrimSpace(p.OwnerMosh)
-		p.NakhName = strings.TrimSpace(p.NakhName)
-		p.DestinationType = strings.TrimSpace(p.DestinationType)
-		if p.DestinationType == "" {
-			p.DestinationType = "warper"
-		}
-		if p.DestinationType != "warper" && p.DestinationType != "other" {
-			fail(w, 400, "نوع مقصد خروج نخ باید چله‌پیچ یا مشتری/مصرف دیگر باشد")
-			return
-		}
-		if p.Hambaft == "" || p.Weight <= 0 || p.MoshName == "" || p.OwnerMosh == "" || p.NakhName == "" {
-			fail(w, 400, "اطلاعات خروج نخ کامل نیست")
-			return
-		}
-		available := a.warehouseYarnBalance(p.OwnerMosh, p.Hambaft, p.NakhName, p.ID, 0)
-		if p.Weight > available+0.001 {
-			fail(w, 400, fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل خروج %.3f کیلوگرم", available))
-			return
-		}
-		var err error
-		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_khor SET hambaft_nakh_khor=?, w_vor_nakh_khor=?, moshname_nakh_khor=?, nakh_name_nakh_khor=?, owner_mosh_nakh_khor=?, destination_type_nakh_khor=? WHERE id_nakh_khor=?`, p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_yarn_out", p.ID)
-			}
-		} else {
-			_, err = a.exec(`INSERT INTO nakh_khor (tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor) VALUES (?,?,?,?,?,?,?)`, jalaliToday(), p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType)
-		}
-		writeSave(w, err)
+		a.saveNakhKhorMovement(w, r, p)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
 }
-
-
 
 func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -2163,7 +2093,7 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 			LEFT JOIN chellepich cp ON cp.name_chellepich=e.chellepich_name
 			ORDER BY e.id_empty_beam_out DESC LIMIT 300`))
 		if err != nil {
-			fail(w, 500, err.Error())
+			fail(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		defer rows.Close()
@@ -2172,7 +2102,7 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 			var id, beamID, warperID int64
 			var date, beam, warper, desc, returnDate, returnChelle string
 			if err := rows.Scan(&id, &date, &beam, &warper, &desc, &beamID, &warperID, &returnDate, &returnChelle); err != nil {
-				fail(w, 500, err.Error())
+				fail(w, http.StatusInternalServerError, err.Error())
 				return
 			}
 			status := "نزد چله‌پیچ"
@@ -2187,69 +2117,7 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, items)
 	case http.MethodPost:
-		var p struct {
-			ID          int64  `json:"id"`
-			BeamID      int64  `json:"beam_id"`
-			WarperID    int64  `json:"warper_id"`
-			BeamCode    string `json:"beam"`
-			WarperName  string `json:"warper"`
-			Description string `json:"description"`
-		}
-		if !decode(w, r, &p) {
-			return
-		}
-		beam := strings.TrimSpace(p.BeamCode)
-		warper := strings.TrimSpace(p.WarperName)
-		var err error
-		if p.BeamID > 0 {
-			beam, err = a.nameByID("kod_navard", "id_kod_navard", "kod_kod_navard", p.BeamID)
-		}
-		if err == nil && p.WarperID > 0 {
-			warper, err = a.nameByID("chellepich", "id_chellepich", "name_chellepich", p.WarperID)
-		}
-		if err != nil || beam == "" || warper == "" {
-			fail(w, 400, "اطلاعات خروج نورد خالی کامل نیست")
-			return
-		}
-		tx, err := a.db.Begin()
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		defer tx.Rollback()
-		if err = a.lockEmptyBeamTx(tx, beam); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		var unresolved int
-		err = txQueryRow(a.dialect, tx, `
-			SELECT COUNT(*)
-			FROM empty_beam_out e
-			WHERE e.kod_navard=? AND e.id_empty_beam_out<>?
-			  AND `+emptyBeamPendingMatch+`
-		`, beam, p.ID).Scan(&unresolved)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if unresolved > 0 {
-			fail(w, http.StatusConflict, "این نورد هنوز نزد چله‌پیچ است و خروج تکراری مجاز نیست")
-			return
-		}
-		if p.ID > 0 {
-			_, err = txExec(a.dialect, tx, `UPDATE empty_beam_out SET kod_navard=?, chellepich_name=?, description=? WHERE id_empty_beam_out=?`, beam, warper, strings.TrimSpace(p.Description), p.ID)
-		} else {
-			_, err = txExec(a.dialect, tx, `INSERT INTO empty_beam_out (tarikh_empty_beam_out,kod_navard,chellepich_name,description,chelle_id_at_exit) VALUES (?,?,?,?,(SELECT COALESCE(MAX(id_chelle),0) FROM chelle))`, jalaliToday(), beam, warper, strings.TrimSpace(p.Description))
-		}
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if err = tx.Commit(); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, record{"success": true})
+		a.saveEmptyBeamOut(w, r)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -2260,8 +2128,7 @@ func (a *app) emptyBeamOutByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM empty_beam_out WHERE id_empty_beam_out=?`, id)))
+	a.deleteEmptyBeamOut(w, r)
 }
 
 type recentMachineChelle struct {
@@ -2765,6 +2632,19 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, err.Error())
 			return
 		}
+		if p.OldNo != "" {
+			protected, checkErr := a.completedLoadingInvoiceConflict(tx, p.OldNo)
+			if checkErr != nil {
+				_ = tx.Rollback()
+				writeSave(w, checkErr)
+				return
+			}
+			if protected {
+				_ = tx.Rollback()
+				fail(w, http.StatusConflict, "این فاکتور سابقه بارگیری فعال یا تکمیل‌شده دارد؛ ویرایش آن باید از مسیر اصلاح کنترل‌شده انجام شود")
+				return
+			}
+		}
 		conflict := false
 		sort.Strings(p.Items)
 		for _, code := range p.Items {
@@ -2863,7 +2743,7 @@ func (a *app) outInvoiceByPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		writeSave(w, execErr(a.exec(`DELETE FROM f_khor WHERE shom_f_khor=?`, pathLast(r.URL.Path))))
+		a.deleteOutInvoice(w, r, pathLast(r.URL.Path))
 		return
 	}
 	w.WriteHeader(http.StatusNotFound)
