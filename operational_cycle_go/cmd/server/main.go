@@ -3485,8 +3485,32 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 		}
 		oldMachine, oldChelle := "", ""
 		if p.ID > 0 {
-			_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, p.ID).Scan(&oldMachine, &oldChelle)
-			_, err = txExec(a.dialect, tx, `UPDATE production_waste SET waste_date=?,machine=?,shom_chelle=?,waste_type=?,weight=?,reason=?,operator_name=?,description=?,chelle_id_waste=?,corrective_action=? WHERE id_waste=?`, jalaliToday(), p.Machine, p.ShomChelle, p.WasteType, p.Weight, p.Reason, operator, p.Description, p.ChelleID, p.Corrective, p.ID)
+			query := `SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`
+			if a.dialect == "postgres" {
+				query += " FOR UPDATE"
+			}
+			err = txQueryRow(a.dialect, tx, query, p.ID).Scan(&oldMachine, &oldChelle)
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, http.StatusNotFound, "رکورد ضایعات پیدا نشد")
+				return
+			}
+			if err != nil {
+				writeSave(w, err)
+				return
+			}
+			result, updateErr := txExec(a.dialect, tx, `UPDATE production_waste SET waste_date=?,machine=?,shom_chelle=?,waste_type=?,weight=?,reason=?,operator_name=?,description=?,chelle_id_waste=?,corrective_action=? WHERE id_waste=?`, jalaliToday(), p.Machine, p.ShomChelle, p.WasteType, p.Weight, p.Reason, operator, p.Description, p.ChelleID, p.Corrective, p.ID)
+			err = updateErr
+			if err == nil {
+				var affected int64
+				affected, err = result.RowsAffected()
+				if err == nil && affected != 1 {
+					err = sql.ErrNoRows
+				}
+			}
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, http.StatusNotFound, "رکورد ضایعات پیدا نشد")
+				return
+			}
 		} else {
 			_, err = txExec(a.dialect, tx, `INSERT INTO production_waste(waste_date,machine,shom_chelle,waste_type,weight,reason,operator_name,description,chelle_id_waste,corrective_action) VALUES(?,?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.Machine, p.ShomChelle, p.WasteType, p.Weight, p.Reason, operator, p.Description, p.ChelleID, p.Corrective)
 		}
@@ -3519,21 +3543,51 @@ func (a *app) productionWasteByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	var machine, shom string
-	_ = a.queryRow(`SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, id).Scan(&machine, &shom)
-	tx, err := a.db.Begin()
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه ضایعات معتبر نیست")
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		fail(w, 500, err.Error())
+		writeSave(w, err)
 		return
 	}
 	defer tx.Rollback()
-	_, err = txExec(a.dialect, tx, `DELETE FROM production_waste WHERE id_waste=?`, id)
-	if err == nil {
-		err = a.rebuildConsumptionTx(tx, machine, shom)
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
+	query := `SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`
+	if a.dialect == "postgres" {
+		query += " FOR UPDATE"
+	}
+	var machine, shom string
+	err = txQueryRow(a.dialect, tx, query, id).Scan(&machine, &shom)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "رکورد ضایعات پیدا نشد")
+		return
 	}
 	if err != nil {
-		fail(w, 500, err.Error())
+		writeSave(w, err)
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM production_waste WHERE id_waste=?`, id)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected != 1 {
+		fail(w, http.StatusNotFound, "رکورد ضایعات پیدا نشد")
+		return
+	}
+	if err := a.rebuildConsumptionTx(tx, machine, shom); err != nil {
+		writeSave(w, err)
 		return
 	}
 	writeSave(w, tx.Commit())
