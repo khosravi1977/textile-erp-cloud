@@ -252,7 +252,12 @@ func TestChelleDeleteCannotEraseEmptyBeamReturnHistory(t *testing.T) {
 	if chelleRows != 1 {
 		t.Fatalf("deleting the returned chelle removed the empty-beam history link: rows=%d", chelleRows)
 	}
-	returned, err := f.app.emptyBeamHasReturn(nil, exitID)
+	tx, err := f.app.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	returned, err := f.app.emptyBeamHasReturn(tx, exitID)
+	_ = tx.Rollback()
 	if err != nil || !returned {
 		t.Fatalf("returned empty-beam link was not preserved: returned=%v err=%v", returned, err)
 	}
