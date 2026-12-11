@@ -57,23 +57,41 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 		writeSave(w, err)
 		return
 	}
-	if err := a.lockEmptyBeamTx(tx, beam); err != nil {
+	var oldBeam, oldWarper string
+	if entry.ID > 0 {
+		if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(codnavard_chelle,''),COALESCE(pich_chelle,'')
+			FROM chelle WHERE id_chelle=?`, entry.ID).Scan(&oldBeam, &oldWarper); errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "چلهٔ موردنظر پیدا نشد")
+			return
+		} else if err != nil {
+			writeSave(w, err)
+			return
+		}
+	}
+	if err := a.lockEmptyBeamKeys(tx, oldBeam, beam); err != nil {
 		writeSave(w, err)
 		return
 	}
-	var oldBeam, oldWarper string
 	if entry.ID > 0 {
-		var machine, shom string
+		query := `SELECT COALESCE(codnavard_chelle,''),COALESCE(pich_chelle,''),
+			COALESCE(machin_chelle,''),COALESCE(shom_chelle,''),COALESCE(w_chelle,0)
+			FROM chelle WHERE id_chelle=?`
+		if a.dialect == "postgres" {
+			query += " FOR UPDATE"
+		}
+		var lockedBeam, lockedWarper, machine, shom string
 		var oldWeight float64
-		err = txQueryRow(a.dialect, tx, `SELECT COALESCE(codnavard_chelle,''), COALESCE(pich_chelle,''),
-			COALESCE(machin_chelle,''), COALESCE(shom_chelle,''), COALESCE(w_chelle,0)
-			FROM chelle WHERE id_chelle=?`, entry.ID).Scan(&oldBeam, &oldWarper, &machine, &shom, &oldWeight)
+		err = txQueryRow(a.dialect, tx, query, entry.ID).Scan(&lockedBeam, &lockedWarper, &machine, &shom, &oldWeight)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, http.StatusNotFound, "چلهٔ موردنظر پیدا نشد")
 			return
 		}
 		if err != nil {
 			writeSave(w, err)
+			return
+		}
+		if lockedBeam != oldBeam || lockedWarper != oldWarper {
+			fail(w, http.StatusConflict, "سابقه برگشت چله هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی و دوباره تلاش کنید")
 			return
 		}
 		if entry.Weight < oldWeight-salonWeftEpsilon {
