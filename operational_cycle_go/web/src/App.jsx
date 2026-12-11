@@ -1681,13 +1681,10 @@ function Salon({ lookups, notify, refreshLookups }) {
   };
 
   const del = async (id) => {
-    if (saving || deletingRoll) return;
-    if (!window.confirm(`طاقه شماره ${fmt(id)} حذف شود؟ طاقه دارای فاکتور خروج یا بارگیری فعال قابل حذف نیست.`)) return;
+    if (saving || deletingRoll || !window.confirm(`طاقه شماره ${fmt(id)} حذف شود؟ طاقه دارای فاکتور خروج یا بارگیری فعال قابل حذف نیست.`)) return;
     setDeletingRoll(true);
     try {
-      await api(`/salon/${id}`, { method: 'DELETE' });
-      await load();
-      notify('طاقه حذف شد');
+      await api(`/salon/${id}`, { method: 'DELETE' }); await load(); notify('طاقه حذف شد');
     } catch (err) {
       notify(err?.message || 'حذف طاقه انجام نشد؛ اسناد وابسته را بررسی کنید.');
     } finally {
@@ -4207,10 +4204,8 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
     setDeleting(true);
     try {
-      await api(`${endpoint}/${id}`, { method: 'DELETE' });
-      await load();
-      if (afterSave) await afterSave();
-      notify('رکورد حذف شد');
+      await api(`${endpoint}/${id}`, { method: 'DELETE' }); await load();
+      if (afterSave) await afterSave(); notify('رکورد حذف شد');
     } catch (err) {
       notify(err?.message || 'حذف رکورد انجام نشد؛ وضعیت و اسناد وابسته را بررسی کنید.');
     } finally {
