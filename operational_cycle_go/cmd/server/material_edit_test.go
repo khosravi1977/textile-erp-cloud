@@ -262,3 +262,27 @@ func TestChelleDeleteCannotEraseEmptyBeamReturnHistory(t *testing.T) {
 		t.Fatalf("returned empty-beam link was not preserved: returned=%v err=%v", returned, err)
 	}
 }
+
+func TestCompletedLoadingHistoryStillBlocksRollDeleteAfterLegacyInvoiceDeletion(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedCompletedLoadingInvoice(t, f, "INV-LEGACY-DELETED", 903)
+	if _, err := f.app.exec("DELETE FROM f_khor WHERE shom_f_khor='INV-LEGACY-DELETED'"); err != nil {
+		t.Fatal(err)
+	}
+
+	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, "/api/salon/903", nil), http.StatusConflict)
+
+	var rollRows, invoiceRows, historyRows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM salon WHERE id_salon=903").Scan(&rollRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.queryRow("SELECT COUNT(*) FROM f_khor WHERE shom_f_khor='INV-LEGACY-DELETED'").Scan(&invoiceRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.queryRow("SELECT COUNT(*) FROM loading_session_items WHERE session_id='completed-INV-LEGACY-DELETED'").Scan(&historyRows); err != nil {
+		t.Fatal(err)
+	}
+	if rollRows != 1 || invoiceRows != 0 || historyRows != 1 {
+		t.Fatalf("legacy completed-loading trace changed: rolls=%d invoices=%d history=%d", rollRows, invoiceRows, historyRows)
+	}
+}
