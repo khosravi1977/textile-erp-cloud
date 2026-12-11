@@ -75,6 +75,32 @@ func TestMobileRoutesRequireMobileAppPermissionForPortalUsers(t *testing.T) {
 	}
 }
 
+func TestMobileIdentityIsRestrictedToRegisteredDeviceRoutes(t *testing.T) {
+	identity := resolvedIdentity{companyID: 2, userID: 10, role: "mobile"}
+	allowed := []string{
+		"/api/mobile/bootstrap",
+		"/api/mobile/settings",
+		"/api/mobile/transactions",
+		"/api/mobile/payable-documents",
+		"/api/mobile/financial-transactions",
+		"/api/mobile/parties",
+	}
+	for _, path := range allowed {
+		if !authorizeRequest(httptest.NewRequest(http.MethodGet, path, nil), identity) {
+			t.Errorf("mobile identity was denied for registered device route %s", path)
+		}
+	}
+	for _, path := range []string{
+		"/api/mobile/pairing",
+		"/api/mobile/pair",
+		"/api/mobile/unregistered-route",
+	} {
+		if authorizeRequest(httptest.NewRequest(http.MethodPost, path, nil), identity) {
+			t.Errorf("mobile identity was allowed for non-device route %s", path)
+		}
+	}
+}
+
 func TestUnknownPortalAPIRouteFailsClosed(t *testing.T) {
 	identity := resolvedIdentity{
 		companyID: 2, userID: 10, role: "accountant", portal: true,
