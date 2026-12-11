@@ -171,7 +171,10 @@ func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
 	}
 	required := requiredPermissions(r.URL.Path)
 	if len(required) == 0 {
-		return len(identity.permissions) > 0
+		// Unknown routes must not inherit access from an unrelated page
+		// permission. Add an explicit permission mapping before exposing
+		// any new API route to portal-authenticated customers.
+		return false
 	}
 	for _, permission := range required {
 		if containsPermission(identity.permissions, permission) {
@@ -202,6 +205,8 @@ func requiredPermissions(path string) []string {
 	case path == "/api/parties":
 		return []string{"initialData", "invoices", "incomingInvoices", "bankCash", "accounting", "mobileApp"}
 	case path == "/api/mobile/pairing":
+		return []string{"mobileApp"}
+	case strings.HasPrefix(path, "/api/mobile/"):
 		return []string{"mobileApp"}
 	case strings.Contains(path, "/operational/out-invoices") || strings.HasSuffix(path, "/operational/f_khor"):
 		return []string{"operational", "invoices"}
