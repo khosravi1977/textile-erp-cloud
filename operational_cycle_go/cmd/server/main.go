@@ -1876,19 +1876,51 @@ func (a *app) gereByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	var machine string
-	_ = a.queryRow(`SELECT COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`, id).Scan(&machine)
-	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM gere WHERE id_gere=?`, id)
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه گره معتبر نیست")
+		return
 	}
-	if err == nil {
-		err = a.activateLatestChelleForMachineTx(tx, machine, 0)
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
+	query := `SELECT COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`
+	if a.dialect == "postgres" {
+		query += " FOR UPDATE"
+	}
+	var machine string
+	err = txQueryRow(a.dialect, tx, query, id).Scan(&machine)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "رکورد گره پیدا نشد")
+		return
 	}
 	if err != nil {
-		_ = tx.Rollback()
-		fail(w, 500, err.Error())
+		writeSave(w, err)
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM gere WHERE id_gere=?`, id)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected != 1 {
+		fail(w, http.StatusNotFound, "رکورد گره پیدا نشد")
+		return
+	}
+	if err := a.activateLatestChelleForMachineTx(tx, machine, 0); err != nil {
+		writeSave(w, err)
 		return
 	}
 	writeSave(w, tx.Commit())
