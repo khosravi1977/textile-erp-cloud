@@ -228,6 +228,174 @@ func TestAcceptanceSalonYarnRequiresActiveChelleOnSameMachineAndLimitsReturns(t 
 	requireStatus(t, callOperationalJSON(t, f.app.nakhSalon, http.MethodPost, "/api/nakh-salon", payload), http.StatusBadRequest)
 }
 
+func TestAcceptanceHallYarnAllocationAppearsInMachineAndProductionStock(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 200)
+	requireStatus(t, callOperationalJSON(t, f.app.nakhVor, http.MethodPost, "/api/nakh-vor", map[string]any{
+		"hambaft": "HB-POD", "weight": 40, "mosh_id": f.ownerID, "nakh_id": f.yarnAID,
+	}), http.StatusOK)
+	seedWarperExit(t, f, "نخ A", 100)
+	chelleID := seedChelle(t, f, "CH-1", 80, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+
+	requireStatus(t, callOperationalJSON(t, f.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+		"machine": "M-1", "ham_nakh": "HB-POD", "weight": 25, "chelle_id": chelleID,
+		"mosh_name": "مالک الف", "nakh_name": "نخ A", "vor_khor": "vorud",
+	}), http.StatusOK)
+
+	var warehouseBalance, toSalon float64
+	foundWarehouseKey := false
+	for _, row := range f.app.yarnInventory() {
+		if row["mosh"] == "مالک الف" && row["hambaft"] == "HB-POD" && row["yarn"] == "نخ A" {
+			warehouseBalance = row["inventory"].(float64)
+			toSalon = row["to_salon"].(float64)
+			foundWarehouseKey = true
+			break
+		}
+	}
+	if !foundWarehouseKey || warehouseBalance != 15 || toSalon != 25 {
+		t.Fatalf("warehouse ledger did not reflect the hall allocation: found=%v balance=%.3f to_salon=%.3f", foundWarehouseKey, warehouseBalance, toSalon)
+	}
+
+	machines, err := f.app.activeMachineStatus()
+	if err != nil || len(machines) != 1 {
+		t.Fatalf("active machine stock could not be read: err=%v rows=%#v", err, machines)
+	}
+	if got := machines[0]["pod_assigned"].(float64); got != 25 {
+		t.Fatalf("machine assigned-pod total did not include the new movement: got %.3f want 25", got)
+	}
+	if got := machines[0]["pod_remaining"].(float64); got != 25 {
+		t.Fatalf("machine remaining-pod balance did not include the new movement: got %.3f want 25", got)
+	}
+
+	response := httptest.NewRecorder()
+	f.app.salonPodOptions(response, "M-1", chelleID)
+	requireStatus(t, response, http.StatusOK)
+	var payload struct {
+		Items []struct {
+			Hambaft string  `json:"hambaft"`
+			Balance float64 `json:"balance"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	foundOption := false
+	for _, item := range payload.Items {
+		if item.Hambaft == "HB-POD" {
+			foundOption = true
+			if item.Balance != 25 {
+				t.Fatalf("production pod option has the wrong balance: got %.3f want 25", item.Balance)
+			}
+		}
+	}
+	if !foundOption {
+		t.Fatalf("allocated weft hambaft is missing from production options: %s", response.Body.String())
+	}
+}
+
+func TestSalonDeleteRejectsInvalidAndMissingRollIDs(t *testing.T) {
+	f := newOperationalFixture(t)
+	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, "/api/salon/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, "/api/salon/987654", nil), http.StatusNotFound)
+}
+
+func TestSalonDeleteBlocksInvoicedAndActivelyReservedRolls(t *testing.T) {
+	f := newOperationalFixture(t)
+	for _, id := range []int64{901, 902} {
+		if _, err := f.app.exec(`INSERT INTO salon
+			(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
+			VALUES(?,10,5,'','','','پارچه تست','','','')`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := f.app.exec(`INSERT INTO f_khor (tarikh_f_khor,shom_f_khor,taghe_cod_f_khor,mosh_f_khor,kala_name_f_khor)
+		VALUES ('1405/01/01','INV-901','901','مشتری الف','پارچه تست')`); err != nil {
+		t.Fatal(err)
+	}
+	invoiced := callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, "/api/salon/901", nil)
+	requireStatus(t, invoiced, http.StatusConflict)
+	var invoicedRows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM salon WHERE id_salon=901").Scan(&invoicedRows); err != nil || invoicedRows != 1 {
+		t.Fatalf("invoiced roll was deleted: rows=%d err=%v", invoicedRows, err)
+	}
+
+	now := time.Now().UTC()
+	expires := now.Add(time.Hour).Format(time.RFC3339Nano)
+	if _, err := f.app.exec(`INSERT INTO loading_sessions
+		(id,token_hash,invoice_no,sanad_no,customer,kala,status,created_by,created_by_username,created_at,expires_at)
+		VALUES ('active-session-902','hash-active-session-902','INV-902','','مشتری الف','پارچه تست','active',1,'admin',?,?)`,
+		now.Format(time.RFC3339Nano), expires); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.exec(`INSERT INTO loading_reservations (taghe_code,session_id,reserved_at)
+		VALUES ('902','active-session-902',?)`, now.Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.exec(`INSERT INTO loading_session_items
+		(session_id,taghe_code,confirmed_by,confirmed_by_username,confirmed_at)
+		VALUES ('active-session-902','902',1,'admin',?)`, now.Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+
+	reserved := callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, "/api/salon/902", nil)
+	requireStatus(t, reserved, http.StatusConflict)
+	var reservedRows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM salon WHERE id_salon=902").Scan(&reservedRows); err != nil || reservedRows != 1 {
+		t.Fatalf("actively reserved roll was deleted: rows=%d err=%v", reservedRows, err)
+	}
+
+	if _, err := f.app.exec("UPDATE loading_sessions SET status='cancelled' WHERE id='active-session-902'"); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, "/api/salon/902", nil), http.StatusOK)
+	if err := f.app.queryRow("SELECT COUNT(*) FROM salon WHERE id_salon=902").Scan(&reservedRows); err != nil || reservedRows != 0 {
+		t.Fatalf("unreserved roll was not deleted after session cancellation: rows=%d err=%v", reservedRows, err)
+	}
+	var staleReservations int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM loading_reservations WHERE taghe_code='902'").Scan(&staleReservations); err != nil || staleReservations != 0 {
+		t.Fatalf("stale loading reservation was not cleaned: rows=%d err=%v", staleReservations, err)
+	}
+}
+
+func TestResetCycleIsAdminOnlyAndDisabledWithoutMutatingData(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 30)
+	managerResult, err := f.app.exec(`INSERT INTO users(username,password_hash,role,is_active) VALUES('manager-test','test-hash','manager',1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	managerID, err := managerResult.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	f.app.routes(mux)
+	callAs := func(userID int64, username, role string) *httptest.ResponseRecorder {
+		t.Helper()
+		sessionResponse := httptest.NewRecorder()
+		if err := f.app.createSession(sessionResponse, httptest.NewRequest(http.MethodPost, "/api/login", nil), sessionInfo{
+			UserID: userID, Username: username, Role: role,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/reset-cycle", bytes.NewBufferString(`{"confirm":"پاک شود"}`))
+		request.AddCookie(sessionResponse.Result().Cookies()[0])
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, request)
+		return response
+	}
+	requireStatus(t, callAs(managerID, "manager-test", "manager"), http.StatusForbidden)
+	requireStatus(t, callAs(1, "admin", "admin"), http.StatusGone)
+
+	var inboundRows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM nakh_vor").Scan(&inboundRows); err != nil || inboundRows != 1 {
+		t.Fatalf("disabled cycle reset changed production yarn history: rows=%d err=%v", inboundRows, err)
+	}
+}
+
 func TestAcceptanceFormulaMustEqualOneHundred(t *testing.T) {
 	f := newOperationalFixture(t)
 	requireStatus(t, callOperationalJSON(t, f.app.formulas, http.MethodPost, "/api/formulas", map[string]any{"machine": "M-1", "tar_percent": 70, "pod_percent": 40}), http.StatusBadRequest)
