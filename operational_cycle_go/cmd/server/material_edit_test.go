@@ -233,3 +233,27 @@ func TestInvoiceWithoutCompletedLoadingHistoryCanBeDeleted(t *testing.T) {
 		t.Fatalf("invoice without completed loading history was not deleted: rows=%d err=%v", rows, err)
 	}
 }
+
+func TestChelleDeleteCannotEraseEmptyBeamReturnHistory(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 200)
+	seedWarperExit(t, f, "نخ A", 100)
+	chelleID := seedChelle(t, f, "CH-RETURN-LINK", 80, f.beamID)
+	var exitID int64
+	if err := f.app.queryRow("SELECT MAX(id_empty_beam_out) FROM empty_beam_out").Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+
+	requireStatus(t, callOperationalJSON(t, f.app.chelleByID, http.MethodDelete, fmt.Sprintf("/api/chelle/%d", chelleID), nil), http.StatusConflict)
+	var chelleRows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM chelle WHERE id_chelle=?", chelleID).Scan(&chelleRows); err != nil {
+		t.Fatal(err)
+	}
+	if chelleRows != 1 {
+		t.Fatalf("deleting the returned chelle removed the empty-beam history link: rows=%d", chelleRows)
+	}
+	returned, err := f.app.emptyBeamHasReturn(nil, exitID)
+	if err != nil || !returned {
+		t.Fatalf("returned empty-beam link was not preserved: returned=%v err=%v", returned, err)
+	}
+}
