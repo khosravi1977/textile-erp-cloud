@@ -157,7 +157,13 @@ func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
 		return false
 	}
 	if strings.EqualFold(identity.role, "mobile") {
-		return strings.HasPrefix(r.URL.Path, "/api/mobile/") && r.URL.Path != "/api/mobile/pairing"
+		switch r.URL.Path {
+		case "/api/mobile/bootstrap", "/api/mobile/settings", "/api/mobile/transactions",
+			"/api/mobile/payable-documents", "/api/mobile/financial-transactions", "/api/mobile/parties":
+			return true
+		default:
+			return false
+		}
 	}
 	if !identity.portal {
 		return true
