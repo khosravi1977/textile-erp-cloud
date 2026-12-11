@@ -2824,6 +2824,10 @@ func (a *portalApp) portalTeamByID(w http.ResponseWriter, r *http.Request) {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "current access cannot be deleted"})
 			return
 		}
+		if effectiveAccessRole(target) == "owner" {
+			respondJSON(w, http.StatusForbidden, map[string]string{"error": "tenant owner cannot be removed through team management"})
+			return
+		}
 		if err := a.deleteAccess(id); err != nil {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
@@ -2835,6 +2839,10 @@ func (a *portalApp) portalTeamByID(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 1 && r.Method == http.MethodPut {
 		if target.ID == record.ID {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "current access cannot be edited from team management"})
+			return
+		}
+		if effectiveAccessRole(target) == "owner" {
+			respondJSON(w, http.StatusForbidden, map[string]string{"error": "tenant owner cannot be changed through team management"})
 			return
 		}
 		req, err := decodeAccessRequest(r)
