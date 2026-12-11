@@ -1631,52 +1631,6 @@ func (a *app) lookups(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *app) nakhVor(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		rows, err := a.query(exportListQuery(r, `SELECT nv.id_nakh_vor, nv.tarikh_nakh_vor, nv.hambaft_nakh_vor, nv.w_vor_nakh_vor, nv.moshname_nakh_vor, nv.nakh_name_nakh_vor, COALESCE(m.id_mosh_name,0), COALESCE(n.id_nakh_name,0) FROM nakh_vor nv LEFT JOIN mosh_name m ON m.name_mosh=nv.moshname_nakh_vor LEFT JOIN nakh_name n ON n.name_nakh_name=nv.nakh_name_nakh_vor ORDER BY nv.id_nakh_vor DESC LIMIT 200`))
-		writeRows(w, rows, err, []string{"id", "tarikh", "hambaft", "weight", "mosh", "nakh", "mosh_id", "nakh_id"})
-	case http.MethodPost:
-		var p struct {
-			ID      int64   `json:"id"`
-			Hambaft string  `json:"hambaft"`
-			Weight  float64 `json:"weight"`
-			MoshID  int64   `json:"mosh_id"`
-			NakhID  int64   `json:"nakh_id"`
-		}
-		if !decode(w, r, &p) {
-			return
-		}
-		mosh, err := a.nameByID("mosh_name", "id_mosh_name", "name_mosh", p.MoshID)
-		if err != nil {
-			fail(w, 400, "مشتری معتبر نیست")
-			return
-		}
-		nakh, err := a.nameByID("nakh_name", "id_nakh_name", "name_nakh_name", p.NakhID)
-		if err != nil {
-			fail(w, 400, "نوع نخ معتبر نیست")
-			return
-		}
-		if p.Hambaft == "" || p.Weight <= 0 {
-			fail(w, 400, "همبافت و وزن را کامل وارد کنید")
-			return
-		}
-		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_vor SET hambaft_nakh_vor=?, w_vor_nakh_vor=?, moshname_nakh_vor=?, nakh_name_nakh_vor=? WHERE id_nakh_vor=?`, p.Hambaft, p.Weight, mosh, nakh, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_yarn_in", p.ID)
-			}
-		} else {
-			_, err = a.exec(`INSERT INTO nakh_vor (tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor) VALUES (?,?,?,?,?)`, jalaliToday(), p.Hambaft, p.Weight, mosh, nakh)
-		}
-		writeSave(w, err)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-
-
 func (a *app) warehouseYarnBalance(owner, hambaft, yarn string, excludeOutID, excludeSalonID int64) float64 {
 	var inbound, outbound, salonNet float64
 	_ = a.queryRow(`SELECT COALESCE(SUM(w_vor_nakh_vor),0) FROM nakh_vor
@@ -2084,66 +2038,6 @@ func (a *app) nakhSalonByID(w http.ResponseWriter, r *http.Request) {
 	}
 	writeSave(w, tx.Commit())
 }
-
-func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("inventory") == "1" {
-			writeJSON(w, a.yarnInventory())
-			return
-		}
-		rows, err := a.query(exportListQuery(r, `SELECT id_nakh_khor, tarikh_nakh_khor, hambaft_nakh_khor, ABS(COALESCE(w_vor_nakh_khor,0)), moshname_nakh_khor, nakh_name_nakh_khor, COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor), COALESCE(destination_type_nakh_khor,'warper') FROM nakh_khor ORDER BY id_nakh_khor DESC LIMIT 300`))
-		writeRows(w, rows, err, []string{"id", "tarikh", "hambaft", "weight", "mosh", "nakh", "owner_mosh", "destination_type"})
-	case http.MethodPost:
-		var p struct {
-			ID              int64   `json:"id"`
-			Hambaft         string  `json:"hambaft"`
-			Weight          float64 `json:"weight"`
-			MoshName        string  `json:"mosh_name"`
-			OwnerMosh       string  `json:"owner_mosh"`
-			NakhName        string  `json:"nakh_name"`
-			DestinationType string  `json:"destination_type"`
-		}
-		if !decode(w, r, &p) {
-			return
-		}
-		p.Hambaft = strings.TrimSpace(p.Hambaft)
-		p.MoshName = strings.TrimSpace(p.MoshName)
-		p.OwnerMosh = strings.TrimSpace(p.OwnerMosh)
-		p.NakhName = strings.TrimSpace(p.NakhName)
-		p.DestinationType = strings.TrimSpace(p.DestinationType)
-		if p.DestinationType == "" {
-			p.DestinationType = "warper"
-		}
-		if p.DestinationType != "warper" && p.DestinationType != "other" {
-			fail(w, 400, "نوع مقصد خروج نخ باید چله‌پیچ یا مشتری/مصرف دیگر باشد")
-			return
-		}
-		if p.Hambaft == "" || p.Weight <= 0 || p.MoshName == "" || p.OwnerMosh == "" || p.NakhName == "" {
-			fail(w, 400, "اطلاعات خروج نخ کامل نیست")
-			return
-		}
-		available := a.warehouseYarnBalance(p.OwnerMosh, p.Hambaft, p.NakhName, p.ID, 0)
-		if p.Weight > available+0.001 {
-			fail(w, 400, fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل خروج %.3f کیلوگرم", available))
-			return
-		}
-		var err error
-		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_khor SET hambaft_nakh_khor=?, w_vor_nakh_khor=?, moshname_nakh_khor=?, nakh_name_nakh_khor=?, owner_mosh_nakh_khor=?, destination_type_nakh_khor=? WHERE id_nakh_khor=?`, p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_yarn_out", p.ID)
-			}
-		} else {
-			_, err = a.exec(`INSERT INTO nakh_khor (tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor) VALUES (?,?,?,?,?,?,?)`, jalaliToday(), p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType)
-		}
-		writeSave(w, err)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-
 
 func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
