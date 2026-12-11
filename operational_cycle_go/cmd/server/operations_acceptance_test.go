@@ -396,6 +396,83 @@ func TestResetCycleIsAdminOnlyAndDisabledWithoutMutatingData(t *testing.T) {
 	}
 }
 
+func TestNakhVorDeleteBlocksConsumedReceipt(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	var inboundID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_vor) FROM nakh_vor").Scan(&inboundID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhVorByID, http.MethodDelete, fmt.Sprintf("/api/nakh-vor/%d", inboundID), nil), http.StatusConflict)
+	var rows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM nakh_vor WHERE id_nakh_vor=?", inboundID).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("consumed inbound receipt was deleted: rows=%d err=%v", rows, err)
+	}
+}
+
+func TestNakhVorDeleteAllowsUnusedReceiptAndValidatesID(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	var inboundID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_vor) FROM nakh_vor").Scan(&inboundID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhVorByID, http.MethodDelete, "/api/nakh-vor/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.nakhVorByID, http.MethodDelete, "/api/nakh-vor/987654", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.nakhVorByID, http.MethodDelete, fmt.Sprintf("/api/nakh-vor/%d", inboundID), nil), http.StatusOK)
+	if got := f.app.warehouseYarnBalance("مالک الف", "HB-1", "نخ A", 0, 0); got != 0 {
+		t.Fatalf("warehouse balance did not return to zero after unused receipt deletion: got %.3f", got)
+	}
+}
+
+func TestNakhKhorDeleteBlocksWarperTransferAlreadyReturnedAsChelle(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 200)
+	seedWarperExit(t, f, "نخ A", 100)
+	seedChelle(t, f, "CH-DELETE-1", 80, f.beamID)
+	var exitID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_khor) FROM nakh_khor").Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhKhorByID, http.MethodDelete, fmt.Sprintf("/api/nakh-khor/%d", exitID), nil), http.StatusConflict)
+	var rows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM nakh_khor WHERE id_nakh_khor=?", exitID).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("warper yarn issue with a returned chelle was deleted: rows=%d err=%v", rows, err)
+	}
+}
+
+func TestNakhKhorDeleteAllowsUnusedWarperTransferAndValidatesID(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	var exitID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_khor) FROM nakh_khor").Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhKhorByID, http.MethodDelete, "/api/nakh-khor/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.nakhKhorByID, http.MethodDelete, "/api/nakh-khor/987654", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.nakhKhorByID, http.MethodDelete, fmt.Sprintf("/api/nakh-khor/%d", exitID), nil), http.StatusOK)
+	if got := f.app.warehouseYarnBalance("مالک الف", "HB-1", "نخ A", 0, 0); got != 100 {
+		t.Fatalf("warehouse balance did not return after unused warper issue deletion: got %.3f", got)
+	}
+}
+
+func TestChelleDeleteBlocksBeamWithGereAssignmentAndValidatesID(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 200)
+	seedWarperExit(t, f, "نخ A", 100)
+	chelleID := seedChelle(t, f, "CH-GERE-1", 80, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+	requireStatus(t, callOperationalJSON(t, f.app.chelleByID, http.MethodDelete, "/api/chelle/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.chelleByID, http.MethodDelete, "/api/chelle/987654", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.chelleByID, http.MethodDelete, fmt.Sprintf("/api/chelle/%d", chelleID), nil), http.StatusConflict)
+	var rows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM chelle WHERE id_chelle=?", chelleID).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("beam linked to a gere assignment was deleted: rows=%d err=%v", rows, err)
+	}
+}
+
 func TestAcceptanceFormulaMustEqualOneHundred(t *testing.T) {
 	f := newOperationalFixture(t)
 	requireStatus(t, callOperationalJSON(t, f.app.formulas, http.MethodPost, "/api/formulas", map[string]any{"machine": "M-1", "tar_percent": 70, "pod_percent": 40}), http.StatusBadRequest)
