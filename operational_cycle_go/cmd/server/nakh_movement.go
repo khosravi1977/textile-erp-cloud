@@ -182,6 +182,14 @@ func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err,sql.ErrNoRows) { fail(w,http.StatusNotFound,"سند خروج نخ پیدا نشد"); return }
 			if err!=nil { writeSave(w,err); return }
 			old=old.normalized()
+			if oldDestination != "warper" && oldDestination != "other" {
+				fail(w, http.StatusConflict, "نوع مقصد سند خروج قدیمی مشخص نیست؛ برای جلوگیری از مغایرت، ویرایش مسدود شد")
+				return
+			}
+			if oldDestination == "warper" && (!old.valid() || strings.TrimSpace(oldWarper) == "") {
+				fail(w, http.StatusConflict, "کلید خروج قدیمی برای چله‌پیچی کامل نیست؛ اصلاح خودکار ایمن نیست")
+				return
+			}
 		}
 		available,err:=a.warehouseYarnBalanceTx(tx,next,0,p.ID)
 		if err!=nil { writeSave(w,err); return }
