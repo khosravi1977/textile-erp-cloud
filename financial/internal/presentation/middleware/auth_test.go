@@ -32,6 +32,7 @@ func TestSupervisorReadDoesNotGrantInvoiceWrite(t *testing.T) {
 	if !authorizeRequest(httptest.NewRequest(http.MethodPost, "/api/supervisor/commit", nil), identity) {
 		t.Fatal("invoice writer cannot approve invoice")
 	}
+}
 
 func TestMobileRoutesRequireMobileAppPermissionForPortalUsers(t *testing.T) {
 	paths := []string{
@@ -62,6 +63,12 @@ func TestMobileRoutesRequireMobileAppPermissionForPortalUsers(t *testing.T) {
 		if !authorizeRequest(req, withMobilePermission) {
 			t.Errorf("portal user with mobileApp permission was denied for %s", path)
 		}
+		if path == "/api/mobile/pairing" {
+			if authorizeRequest(req, mobileDevice) {
+				t.Errorf("paired mobile identity must not create a new pairing at %s", path)
+			}
+			continue
+		}
 		if !authorizeRequest(req, mobileDevice) {
 			t.Errorf("paired mobile identity was denied for %s", path)
 		}
@@ -77,7 +84,4 @@ func TestUnknownPortalAPIRouteFailsClosed(t *testing.T) {
 	if authorizeRequest(httptest.NewRequest(http.MethodGet, "/api/new-unmapped-route", nil), identity) {
 		t.Fatal("an unrelated page permission must not authorize an unmapped API route")
 	}
-}
-
-
 }
