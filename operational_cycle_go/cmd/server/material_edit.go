@@ -251,7 +251,11 @@ func (a *app) saveNakhKhorMovement(w http.ResponseWriter, r *http.Request, p yar
 		return
 	}
 	if p.Weight > available+operationalStockEpsilon {
-		fail(w, http.StatusConflict, fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل خروج %.3f کیلوگرم", available))
+		status := http.StatusBadRequest
+		if p.ID > 0 {
+			status = http.StatusConflict
+		}
+		fail(w, status, fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل خروج %.3f کیلوگرم", available))
 		return
 	}
 
