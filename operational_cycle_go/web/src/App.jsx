@@ -951,27 +951,17 @@ function buildMonthlyMachineTrend(rows) {
 
 function InitialData({ lookups, refresh, notify }) {
 
-  const [confirm, setConfirm] = useState('');
-
-  const reset = async () => {
-
-    await api('/reset-cycle', { method: 'POST', body: { confirm } });
-
-    notify('اطلاعات سیکل تولید پاک شد');
-
-  };
-
   return <Page title="اطلاعات اولیه">
 
     <BasicDataManager basicDefs={basicDefs} lookups={lookups} refresh={refresh} notify={notify} request={api} />
 
     <section className="panel danger">
 
-      <h2>پاک کردن اطلاعات سیکل</h2>
+      <h2>پاک‌سازی سیکل تولید</h2>
 
-      <p>فقط رکوردهای ورود نخ، ورود چله، گره، نخ سالن و سالن تولید پاک می‌شود؛ اطلاعات پایه باقی می‌ماند.</p>
+      <p>این عملیات در نسخه آنلاین غیرفعال است. پاک‌کردن گروهی داده‌های تولید می‌تواند ارتباط رسید نخ، خروج نخ، چله، طاقه، فاکتور خروج و بارگیری را از بین ببرد و مانده انبار و سوابق تاریخی را دچار مغایرت کند.</p>
 
-      <div className="row"><input value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="برای تایید بنویس: پاک شود" /><button onClick={reset}>پاک کردن سیکل</button></div>
+      <p className="hint">برای پاک‌سازی یا شروع دوره جدید باید ابتدا نسخه پشتیبان مستقل، محدوده اسناد وابسته و روش تطبیق مانده‌ها در یک فرایند نگهداری و تطبیق کنترل‌شده مشخص شود.</p>
 
     </section>
 
@@ -1269,6 +1259,8 @@ function Salon({ lookups, notify, refreshLookups }) {
   const [formulaSource, setFormulaSource] = useState('');
 
   const [saving, setSaving] = useState(false);
+
+  const [deletingRoll, setDeletingRoll] = useState(false);
 
   const [formError, setFormError] = useState('');
 
@@ -1688,7 +1680,17 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   };
 
-  const del = async (id) => { await api(`/salon/${id}`, { method: 'DELETE' }); await load(); notify('طاقه حذف شد'); };
+  const del = async (id) => {
+    if (saving || deletingRoll || !window.confirm(`طاقه شماره ${fmt(id)} حذف شود؟ طاقه دارای فاکتور خروج یا بارگیری فعال قابل حذف نیست.`)) return;
+    setDeletingRoll(true);
+    try {
+      await api(`/salon/${id}`, { method: 'DELETE' }); await load(); notify('طاقه حذف شد');
+    } catch (err) {
+      notify(err?.message || 'حذف طاقه انجام نشد؛ اسناد وابسته را بررسی کنید.');
+    } finally {
+      setDeletingRoll(false);
+    }
+  };
 
 
 
@@ -4158,6 +4160,8 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
   const [busy, setBusy] = useState(false);
 
+  const [deleting, setDeleting] = useState(false);
+
 
 
   const load = async () => {
@@ -4195,13 +4199,18 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
   const del = async (id) => {
 
-    await api(`${endpoint}/${id}`, { method: 'DELETE' });
+    if (busy || deleting) return;
+    if (!window.confirm(`رکورد انتخاب‌شده از «${title}» حذف شود؟`)) return;
 
-    await load();
-
-    afterSave && afterSave();
-
-    notify('رکورد حذف شد');
+    setDeleting(true);
+    try {
+      await api(`${endpoint}/${id}`, { method: 'DELETE' }); await load();
+      if (afterSave) await afterSave(); notify('رکورد حذف شد');
+    } catch (err) {
+      notify(err?.message || 'حذف رکورد انجام نشد؛ وضعیت و اسناد وابسته را بررسی کنید.');
+    } finally {
+      setDeleting(false);
+    }
 
   };
 
