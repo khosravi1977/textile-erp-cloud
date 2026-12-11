@@ -1761,6 +1761,7 @@ func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND TRIM(n.shom_chelle_nakh_salon)=TRIM(c.shom_chelle)))
 		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND TRIM(w.shom_chelle)=TRIM(c.shom_chelle)))
 		OR EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=c.id_chelle OR (COALESCE(g.chelle_id_gere,0)=0 AND TRIM(g.shom_chelle_gere)=TRIM(c.shom_chelle)))
+		OR EXISTS(SELECT 1 FROM empty_beam_out e WHERE `+emptyBeamReturnMatch+`)
 	))`, id).Scan(&referenced)
 	if err != nil {
 		writeSave(w, err)
