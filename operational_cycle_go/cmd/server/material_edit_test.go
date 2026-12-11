@@ -286,3 +286,35 @@ func TestCompletedLoadingHistoryStillBlocksRollDeleteAfterLegacyInvoiceDeletion(
 		t.Fatalf("legacy completed-loading trace changed: rolls=%d invoices=%d history=%d", rollRows, invoiceRows, historyRows)
 	}
 }
+
+func TestProductionWasteDeleteValidatesIDAndRebuildsMaterialConsumption(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 200)
+	seedWarperExit(t, f, "نخ A", 100)
+	chelleID := seedChelle(t, f, "CH-WASTE-DELETE", 80, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+	requireStatus(t, callOperationalJSON(t, f.app.productionWaste, http.MethodPost, "/api/production-waste", map[string]any{
+		"machine": "M-1", "chelle_id": chelleID, "shom_chelle": "CH-WASTE-DELETE",
+		"waste_type": "tar", "weight": 2, "reason": "پارگی تار", "corrective_action": "تنظیم کشش",
+	}), http.StatusOK)
+	var wasteID int64
+	if err := f.app.queryRow("SELECT MAX(id_waste) FROM production_waste").Scan(&wasteID); err != nil {
+		t.Fatal(err)
+	}
+
+	requireStatus(t, callOperationalJSON(t, f.app.productionWasteByID, http.MethodDelete, "/api/production-waste/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.productionWasteByID, http.MethodDelete, "/api/production-waste/987654", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.productionWasteByID, http.MethodDelete, fmt.Sprintf("/api/production-waste/%d", wasteID), nil), http.StatusOK)
+
+	var rows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM production_waste WHERE id_waste=?", wasteID).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("waste row was not deleted: rows=%d err=%v", rows, err)
+	}
+	status, err := f.app.activeMachineStatus()
+	if err != nil || len(status) != 1 {
+		t.Fatalf("machine status failed after waste delete: err=%v rows=%#v", err, status)
+	}
+	if status[0]["actual_waste"].(float64) != 0 {
+		t.Fatalf("material consumption did not rebuild after waste deletion: %#v", status[0])
+	}
+}
