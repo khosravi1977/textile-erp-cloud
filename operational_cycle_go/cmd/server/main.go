@@ -1675,14 +1675,7 @@ func (a *app) nakhVor(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *app) nakhVorByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM nakh_vor WHERE id_nakh_vor=?`, id)))
-}
+
 
 func (a *app) warehouseYarnBalance(owner, hambaft, yarn string, excludeOutID, excludeSalonID int64) float64 {
 	var inbound, outbound, salonNet float64
@@ -1763,7 +1756,11 @@ func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه چله معتبر نیست")
+		return
+	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeSave(w, err)
@@ -1774,25 +1771,51 @@ func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 		writeSave(w, err)
 		return
 	}
+	beamQuery := `SELECT TRIM(COALESCE(shom_chelle,'')) FROM chelle WHERE id_chelle=?`
+	if a.dialect == "postgres" {
+		beamQuery += " FOR UPDATE"
+	}
+	var beamNumber string
+	err = txQueryRow(a.dialect, tx, beamQuery, id).Scan(&beamNumber)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "چله پیدا نشد")
+		return
+	}
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
 	var referenced bool
-	err = a.materialRow(tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
-		EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle))
-		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=c.shom_chelle))
-		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))))`, id).Scan(&referenced)
+	err = txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
+		EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND TRIM(s.shom_chelle_salon)=TRIM(c.shom_chelle)))
+		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND TRIM(n.shom_chelle_nakh_salon)=TRIM(c.shom_chelle)))
+		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND TRIM(w.shom_chelle)=TRIM(c.shom_chelle)))
+		OR EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=c.id_chelle OR (COALESCE(g.chelle_id_gere,0)=0 AND TRIM(g.shom_chelle_gere)=TRIM(c.shom_chelle)))
+	))`, id).Scan(&referenced)
 	if err != nil {
 		writeSave(w, err)
 		return
 	}
 	if referenced {
-		fail(w, http.StatusConflict, "این چله گردش مواد، تولید یا ضایعات ثبت‌شده دارد و قابل حذف نیست")
+		fail(w, http.StatusConflict, "این چله به گره/اختصاص ماشین، گردش نخ، تولید یا ضایعات متصل است و قابل حذف نیست")
 		return
 	}
-	_, err = txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id)
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM chelle WHERE id_chelle=?`, id)
+	if _, err := txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id); err != nil {
+		writeSave(w, err)
+		return
 	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM chelle WHERE id_chelle=?`, id)
 	if err != nil {
 		writeSave(w, err)
+		return
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected != 1 {
+		fail(w, http.StatusNotFound, "چله پیدا نشد")
 		return
 	}
 	writeSave(w, tx.Commit())
@@ -2120,14 +2143,7 @@ func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *app) nakhKhorByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM nakh_khor WHERE id_nakh_khor=?`, id)))
-}
+
 
 func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
