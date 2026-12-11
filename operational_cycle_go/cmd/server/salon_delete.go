@@ -37,10 +37,10 @@ func (a *app) salonTagheDeletionConflict(tx *sql.Tx, id int64) (string, error) {
 		UNION ALL
 		SELECT 1 FROM loading_session_items li
 		JOIN loading_sessions ls ON ls.id=li.session_id
-		WHERE li.taghe_code=? AND ls.status='active' AND ls.expires_at>?
+		WHERE li.taghe_code=? AND ((ls.status='active' AND ls.expires_at>?) OR ls.status='completed')
 		LIMIT 1`, code, now, code, now).Scan(&active)
 	if err == nil {
-		return "این طاقه در یک جلسه بارگیری فعال رزرو شده است؛ ابتدا جلسه بارگیری را لغو یا تکمیل کنید.", nil
+		return "این طاقه در تاریخچه بارگیری فعال یا تکمیل‌شده ثبت شده است؛ حذف آن بدون فرآیند لغو/اصلاح کنترل‌شده مجاز نیست.", nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
