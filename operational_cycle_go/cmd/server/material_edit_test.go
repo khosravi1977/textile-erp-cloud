@@ -168,7 +168,7 @@ func TestEmptyBeamDeleteAndRekeyAreBlockedAfterReturn(t *testing.T) {
 func seedCompletedLoadingInvoice(t *testing.T, f operationalFixture, invoice string, rollID int64) {
 	t.Helper()
 	if _, err := f.app.exec(`INSERT INTO salon
-		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_name,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
+		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
 		VALUES (?,10,5,'M-1','admin','1405/01/01','پارچه تست','HB-1','HB-1','CH-1')`, rollID); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestCompletedLoadingHistoryBlocksInvoiceEditAndDelete(t *testing.T) {
 func TestInvoiceWithoutCompletedLoadingHistoryCanBeDeleted(t *testing.T) {
 	f := newOperationalFixture(t)
 	if _, err := f.app.exec(`INSERT INTO salon
-		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_name,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
+		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
 		VALUES (902,10,5,'M-1','admin','1405/01/01','پارچه تست','HB-1','HB-1','CH-1')`); err != nil {
 		t.Fatal(err)
 	}
