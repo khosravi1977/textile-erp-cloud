@@ -473,6 +473,141 @@ func TestChelleDeleteBlocksBeamWithGereAssignmentAndValidatesID(t *testing.T) {
 	}
 }
 
+func TestNakhVorEditCannotReduceReceiptBelowConsumedStock(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	var inboundID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_vor) FROM nakh_vor").Scan(&inboundID); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"id": inboundID, "hambaft": "HB-1", "weight": 50,
+		"mosh_id": f.ownerID, "nakh_id": f.yarnAID,
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhVor, http.MethodPost, "/api/nakh-vor", payload), http.StatusConflict)
+
+	var storedWeight float64
+	if err := f.app.queryRow("SELECT w_vor_nakh_vor FROM nakh_vor WHERE id_nakh_vor=?", inboundID).Scan(&storedWeight); err != nil {
+		t.Fatal(err)
+	}
+	if storedWeight != 100 {
+		t.Fatalf("unsafe edit modified the original receipt: got %.3f want 100", storedWeight)
+	}
+	if got := f.app.warehouseYarnBalance("مالک الف", "HB-1", "نخ A", 0, 0); got != 40 {
+		t.Fatalf("warehouse balance changed after rejected edit: got %.3f want 40", got)
+	}
+}
+
+func TestNakhVorEditCanIncreaseReceiptWhenProjectedBalanceRemainsValid(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	var inboundID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_vor) FROM nakh_vor").Scan(&inboundID); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"id": inboundID, "hambaft": "HB-1", "weight": 120,
+		"mosh_id": f.ownerID, "nakh_id": f.yarnAID,
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhVor, http.MethodPost, "/api/nakh-vor", payload), http.StatusOK)
+	if got := f.app.warehouseYarnBalance("مالک الف", "HB-1", "نخ A", 0, 0); got != 60 {
+		t.Fatalf("valid receipt edit did not update projected stock: got %.3f want 60", got)
+	}
+}
+
+func TestNakhVorEditCannotMoveConsumedReceiptToAnotherStockKey(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	var inboundID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_vor) FROM nakh_vor").Scan(&inboundID); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"id": inboundID, "hambaft": "HB-2", "weight": 100,
+		"mosh_id": f.ownerID, "nakh_id": f.yarnBID,
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhVor, http.MethodPost, "/api/nakh-vor", payload), http.StatusConflict)
+	var storedHambaft, storedYarn string
+	if err := f.app.queryRow("SELECT hambaft_nakh_vor,nakh_name_nakh_vor FROM nakh_vor WHERE id_nakh_vor=?", inboundID).Scan(&storedHambaft, &storedYarn); err != nil {
+		t.Fatal(err)
+	}
+	if storedHambaft != "HB-1" || storedYarn != "نخ A" {
+		t.Fatalf("unsafe stock-key edit was applied: hambaft=%q yarn=%q", storedHambaft, storedYarn)
+	}
+}
+
+func TestNakhKhorEditCannotReduceWarperIssueBelowReturnedChelle(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 200)
+	seedWarperExit(t, f, "نخ A", 100)
+	seedChelle(t, f, "CH-EDIT-1", 80, f.beamID)
+	var exitID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_khor) FROM nakh_khor").Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"id": exitID, "hambaft": "HB-1", "weight": 60,
+		"mosh_name": "چله‌پیچ الف", "owner_mosh": "مالک الف",
+		"nakh_name": "نخ A", "destination_type": "warper",
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhKhor, http.MethodPost, "/api/nakh-khor", payload), http.StatusConflict)
+
+	var storedWeight float64
+	if err := f.app.queryRow("SELECT w_vor_nakh_khor FROM nakh_khor WHERE id_nakh_khor=?", exitID).Scan(&storedWeight); err != nil {
+		t.Fatal(err)
+	}
+	if storedWeight != -100 {
+		t.Fatalf("unsafe outbound edit modified the original issue: got %.3f want -100", storedWeight)
+	}
+}
+
+func TestNakhKhorEditCanIncreaseUnusedWarperIssueAndKeepsStockCorrect(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 30)
+	var exitID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_khor) FROM nakh_khor").Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"id": exitID, "hambaft": "HB-1", "weight": 50,
+		"mosh_name": "چله‌پیچ الف", "owner_mosh": "مالک الف",
+		"nakh_name": "نخ A", "destination_type": "warper",
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhKhor, http.MethodPost, "/api/nakh-khor", payload), http.StatusOK)
+	if got := f.app.warehouseYarnBalance("مالک الف", "HB-1", "نخ A", 0, 0); got != 50 {
+		t.Fatalf("valid outbound edit did not update warehouse stock: got %.3f want 50", got)
+	}
+}
+
+func TestNakhKhorEditCannotMoveReturnedWarperIssueToOtherDestination(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 200)
+	seedWarperExit(t, f, "نخ A", 100)
+	seedChelle(t, f, "CH-EDIT-2", 80, f.beamID)
+	var exitID int64
+	if err := f.app.queryRow("SELECT MAX(id_nakh_khor) FROM nakh_khor").Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"id": exitID, "hambaft": "HB-1", "weight": 100,
+		"mosh_name": "مشتری دیگر", "owner_mosh": "مالک الف",
+		"nakh_name": "نخ A", "destination_type": "other",
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.nakhKhor, http.MethodPost, "/api/nakh-khor", payload), http.StatusConflict)
+
+	var storedDestination, storedWarper string
+	if err := f.app.queryRow("SELECT destination_type_nakh_khor,moshname_nakh_khor FROM nakh_khor WHERE id_nakh_khor=?", exitID).Scan(&storedDestination, &storedWarper); err != nil {
+		t.Fatal(err)
+	}
+	if storedDestination != "warper" || storedWarper != "چله‌پیچ الف" {
+		t.Fatalf("unsafe destination edit was applied: destination=%q warper=%q", storedDestination, storedWarper)
+	}
+}
+
 func TestAcceptanceFormulaMustEqualOneHundred(t *testing.T) {
 	f := newOperationalFixture(t)
 	requireStatus(t, callOperationalJSON(t, f.app.formulas, http.MethodPost, "/api/formulas", map[string]any{"machine": "M-1", "tar_percent": 70, "pod_percent": 40}), http.StatusBadRequest)
