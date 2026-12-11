@@ -474,7 +474,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/advisor", a.requireMenu("advisor", a.managementReport))
 	mux.HandleFunc("/api/management-report", a.requireMenu("reports", a.managementReport))
 	mux.HandleFunc("/api/management-lineage", a.requireMenu("reports", a.managementLineage))
-	mux.HandleFunc("/api/reset-cycle", a.requireMenu("initial", a.resetCycle))
+	mux.HandleFunc("/api/reset-cycle", a.requireAdmin(a.resetCycle))
 	mux.HandleFunc("/api/mismatch-reports", a.requireAuth(a.mismatchReports))
 	mux.HandleFunc("/api/mismatch-reports/", a.requireAuth(a.mismatchReportByID))
 	mux.HandleFunc("/", staticHandler())
@@ -519,6 +519,21 @@ func (a *app) requireMenu(menuKey string, next http.HandlerFunc) http.HandlerFun
 		}
 		if !allowed {
 			fail(w, http.StatusForbidden, "شما به این بخش دسترسی ندارید.")
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (a *app) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		session, ok := a.currentSession(r)
+		if !ok {
+			fail(w, http.StatusUnauthorized, "نشست شما معتبر نیست. دوباره وارد شوید.")
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(session.Role), "admin") {
+			fail(w, http.StatusForbidden, "این عملیات فقط برای مدیر سامانه مجاز است.")
 			return
 		}
 		next(w, r)
@@ -2002,7 +2017,11 @@ func (a *app) nakhSalonByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه گردش نخ سالن معتبر نیست")
+		return
+	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeSave(w, err)
@@ -2014,6 +2033,10 @@ func (a *app) nakhSalonByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	message, err := a.hallChangeConflict(tx, id, hallStockKey{}, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "رکورد گردش نخ سالن پیدا نشد")
+		return
+	}
 	if err != nil {
 		writeSave(w, err)
 		return
@@ -2022,8 +2045,18 @@ func (a *app) nakhSalonByID(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, message)
 		return
 	}
-	if _, err := txExec(a.dialect, tx, `DELETE FROM nakh_salon WHERE id_nakh_salon=?`, id); err != nil {
+	result, err := txExec(a.dialect, tx, `DELETE FROM nakh_salon WHERE id_nakh_salon=?`, id)
+	if err != nil {
 		writeSave(w, err)
+		return
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected != 1 {
+		fail(w, http.StatusNotFound, "رکورد گردش نخ سالن پیدا نشد")
 		return
 	}
 	writeSave(w, tx.Commit())
@@ -4606,6 +4639,45 @@ func (a *app) saveUserMenuAccess(w http.ResponseWriter, r *http.Request, userID 
 	writeSave(w, tx.Commit())
 }
 
+func (a *app) salonTagheDeletionConflict(tx *sql.Tx, id int64) (string, error) {
+	code := strconv.FormatInt(id, 10)
+	var invoice string
+	err := txQueryRow(a.dialect, tx, `SELECT COALESCE(shom_f_khor,'') FROM f_khor
+		WHERE TRIM(COALESCE(taghe_cod_f_khor,''))=? LIMIT 1`, code).Scan(&invoice)
+	if err == nil {
+		return "این طاقه در فاکتور خروج ثبت شده است؛ ابتدا سند خروج را اصلاح یا ابطال کنید.", nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	// Expired or cancelled sessions no longer own a reservation. Clear only
+	// their temporary reservation; keep the session-item audit history intact.
+	if _, err := txExec(a.dialect, tx, `DELETE FROM loading_reservations
+		WHERE taghe_code=? AND session_id IN (
+			SELECT id FROM loading_sessions WHERE status<>'active' OR expires_at<=?
+		)`, code, now); err != nil {
+		return "", err
+	}
+	var active int64
+	err = txQueryRow(a.dialect, tx, `SELECT 1 FROM loading_reservations lr
+		JOIN loading_sessions ls ON ls.id=lr.session_id
+		WHERE lr.taghe_code=? AND ls.status='active' AND ls.expires_at>?
+		UNION ALL
+		SELECT 1 FROM loading_session_items li
+		JOIN loading_sessions ls ON ls.id=li.session_id
+		WHERE li.taghe_code=? AND ls.status='active' AND ls.expires_at>?
+		LIMIT 1`, code, now, code, now).Scan(&active)
+	if err == nil {
+		return "این طاقه در یک جلسه بارگیری فعال رزرو شده است؛ ابتدا جلسه بارگیری را لغو یا تکمیل کنید.", nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	return "", nil
+}
+
 func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/salon/")
 	if path == "formula" {
@@ -4642,12 +4714,14 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		id, _ := strconv.Atoi(pathLast(r.URL.Path))
-		var machine, shom string
-		_ = a.queryRow(`SELECT COALESCE(machin_salon,''),COALESCE(shom_chelle_salon,'') FROM salon WHERE id_salon=?`, id).Scan(&machine, &shom)
-		tx, err := a.db.Begin()
+		id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+		if parseErr != nil || id <= 0 {
+			fail(w, http.StatusBadRequest, "کد طاقه معتبر نیست")
+			return
+		}
+		tx, err := a.db.BeginTx(r.Context(), nil)
 		if err != nil {
-			fail(w, 500, err.Error())
+			fail(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		defer tx.Rollback()
@@ -4655,12 +4729,41 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 			writeSave(w, err)
 			return
 		}
-		_, err = txExec(a.dialect, tx, `DELETE FROM salon WHERE id_salon=?`, id)
-		if err == nil {
-			err = a.rebuildConsumptionTx(tx, machine, shom)
+		// Read and lock the roll inside the same transaction used for deletion.
+		// Invoice creation and loading confirmation use the same row-lock path.
+		taghe, err := a.tagheForUpdate(tx, strconv.FormatInt(id, 10))
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "طاقه موردنظر پیدا نشد")
+			return
 		}
 		if err != nil {
-			fail(w, 500, err.Error())
+			writeSave(w, err)
+			return
+		}
+		if message, err := a.salonTagheDeletionConflict(tx, taghe.ID); err != nil {
+			writeSave(w, err)
+			return
+		} else if message != "" {
+			fail(w, http.StatusConflict, message)
+			return
+		}
+		result, err := txExec(a.dialect, tx, `DELETE FROM salon WHERE id_salon=?`, id)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		if affected != 1 {
+			fail(w, http.StatusNotFound, "طاقه موردنظر پیدا نشد")
+			return
+		}
+		machine := normalizeStoredMachine(taghe.Machine)
+		if err := a.rebuildConsumptionTx(tx, machine, taghe.ShomChelle); err != nil {
+			writeSave(w, err)
 			return
 		}
 		writeSave(w, tx.Commit())
@@ -4765,23 +4868,11 @@ func (a *app) resetCycle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	var p struct {
-		Confirm string `json:"confirm"`
-	}
-	if !decode(w, r, &p) {
-		return
-	}
-	if p.Confirm != "پاک شود" {
-		fail(w, 400, "برای پاک کردن اطلاعات سیکل باید عبارت «پاک شود» ارسال شود")
-		return
-	}
-	for _, tbl := range []string{"salon", "nakh_salon", "gere", "chelle_formul", "chelle", "nakh_vor", "machine_consumption"} {
-		if _, err := a.exec("DELETE FROM " + tbl); err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-	}
-	writeJSON(w, record{"success": true})
+	// The former implementation deleted only part of the production cycle and
+	// left dependent invoices, yarn issues, waste and loading records behind.
+	// Keep this endpoint closed for live tenants until a tenant-scoped,
+	// backed-up and fully reconciled maintenance workflow exists.
+	fail(w, http.StatusGone, "پاک‌سازی کلی سیکل تولید فعلاً غیرفعال است؛ برای حفظ سوابق و جلوگیری از مغایرت موجودی، از مسیر پشتیبانی و عملیات نگهداری کنترل‌شده استفاده کنید.")
 }
 
 func (a *app) rebuildConsumptionTx(tx *sql.Tx, machine, shom string) error {
