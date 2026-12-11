@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 )
 
 const operationalStockEpsilon = 0.001
@@ -573,8 +571,8 @@ func (a *app) deleteOutInvoice(w http.ResponseWriter, r *http.Request, invoiceNo
 		fail(w, http.StatusConflict, "این فاکتور به جلسه بارگیری فعال یا تکمیل‌شده متصل است؛ ابتدا فرآیند لغو/اصلاح کنترل‌شده را انجام دهید")
 		return
 	}
-	rows, err := txQueryRows(a.dialect, tx, `SELECT DISTINCT TRIM(COALESCE(taghe_cod_f_khor,'')) FROM f_khor
-		WHERE shom_f_khor=? AND TRIM(COALESCE(taghe_cod_f_khor,''))<>'' ORDER BY 1`, invoiceNo)
+	rows, err := tx.Query(rebind(a.dialect, `SELECT DISTINCT TRIM(COALESCE(taghe_cod_f_khor,'')) FROM f_khor
+		WHERE shom_f_khor=? AND TRIM(COALESCE(taghe_cod_f_khor,''))<>'' ORDER BY 1`), invoiceNo)
 	if err != nil {
 		writeSave(w, err)
 		return
@@ -634,16 +632,3 @@ func (a *app) deleteOutInvoice(w http.ResponseWriter, r *http.Request, invoiceNo
 	writeSave(w, tx.Commit())
 }
 
-func parsePathID(path, label string) (int64, error) {
-	id, err := strconv.ParseInt(pathLast(path), 10, 64)
-	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("%s معتبر نیست", label)
-	}
-	return id, nil
-}
-
-func isNoRows(err error) bool {
-	return errors.Is(err, sql.ErrNoRows)
-}
-
-var _ = time.Second
