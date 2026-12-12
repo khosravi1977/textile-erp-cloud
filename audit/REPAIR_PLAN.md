@@ -135,3 +135,11 @@ Source reviewed on the current financial authorization proposal:
 5. Keep D-SEC-002 open until the runtime configuration and permitted integration scope are verified. No secret rotation or Production change from this audit session.
 
 **STOP:** do not disable or rotate the key on Production until its consumers, rollback and compatible release path are confirmed.
+
+
+### D-OPS-011 — ضایعات در برابر تغییر تخصیص چله
+
+- **Guard:** پس از گرفتن `lockSalonMaterials`، شناسه و شماره چله و رابطه فعلی آن با ماشین، در همان تراکنش دوباره بررسی شود.
+- **Conflict behavior:** اگر فقط snapshot پیش از قفل با ماشین درخواست تطبیق داشته باشد و پس از گرفتن قفل دیگر چله با آن ماشین مرتبط نباشد، درخواست با HTTP 409 رد شود.
+- **Regression:** `TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock` با دو pool مستقل، قفل واقعی PostgreSQL، انتقال M-1 به M-2 در حین انتظار و اثبات عدم درج ضایعات قدیمی.
+- **Release status:** FIXED_IN_PR_CI_PENDING؛ تا موفقیت CI و بازبینی مستقل بسته نشود.
