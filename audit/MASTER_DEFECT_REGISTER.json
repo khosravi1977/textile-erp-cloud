@@ -724,64 +724,6 @@
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
       }
-    },
-    {
-      "id": "D-OPS-011",
-      "title": "Warper yarn balance aggregation can include dispatches belonging to other owners",
-      "classification": "CONFIRMED",
-      "severity": "HIGH",
-      "status": "FIXED_IN_PR_CI_PENDING",
-      "agent_id": "OPS-WARPING",
-      "parent_id": "D-OPS-005",
-      "source": {
-        "file": "operational_cycle_go/cmd/server/chelle_return.go",
-        "symbol": "warperYarnAmountsTx",
-        "line_start": 245,
-        "line_end": 249,
-        "commit": "dbf04aff445f7a9bbfb746234d4a1306cb991697"
-      },
-      "workflow": [
-        "nakh_khor",
-        "chelle",
-        "saveChelleReturn",
-        "warperYarnAmountsTx"
-      ],
-      "expected": "The yarn dispatched to a warper must be calculated for the exact effective owner, warper, hambaft and yarn identity. Another owner's dispatch must not increase the returnable balance.",
-      "actual": "The owner predicate included an OR branch that compared the effective owner to moshname_nakh_khor, which is already constrained to the requested warper. For dispatches where owner and warper differ, that branch could include dispatches from every owner sharing the same warper, hambaft and yarn.",
-      "reproduction": [
-        "Create two owners with the same yarn specification and hambaft.",
-        "Dispatch 40 kg for owner A and 60 kg for owner B to the same warper.",
-        "Read warperYarnAmountsTx separately for each owner.",
-        "Before the fix, the query could return 100 kg for each owner instead of 40 kg and 60 kg."
-      ],
-      "root_cause": "The OR fallback made the owner filter non-selective because the destination/warper column was constrained separately and the second disjunct compared the effective owner to that destination.",
-      "evidence": {
-        "test_command": "go test ./cmd/server -run TestAcceptanceWarperYarnAmountsAreScopedToOwner -count=1",
-        "test_status": "NOT_RUN_CI_PENDING",
-        "log_path": "",
-        "diff_path": "PR #144"
-      },
-      "impact": {
-        "inventory": "POSSIBLE",
-        "production": "POSSIBLE",
-        "financial": "UNVERIFIED",
-        "security": "NONE"
-      },
-      "related_assumptions": [
-        "A-DATA-002",
-        "A-OPS-005"
-      ],
-      "proposed_fix": "Keep only the exact effective-owner predicate COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=? and add a two-owner regression test. Legacy owner fallback remains governed by A-OPS-005 and requires historical-data validation.",
-      "acceptance_criteria": [
-        "Two owners dispatching the same yarn/hambaft to the same warper remain separate in the returned-yarn balance.",
-        "Owner A's beam return cannot consume owner B's dispatch balance.",
-        "Existing single-owner warper return tests continue to pass.",
-        "The test executes in GitHub CI; PostgreSQL concurrency semantics remain covered by existing PostgreSQL integration tests."
-      ],
-      "review": {
-        "reviewer_a": "PENDING",
-        "reviewer_b": "PENDING"
-      }
     }
   ]
 }
