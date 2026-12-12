@@ -956,3 +956,58 @@ func TestLabelHeaderSettingDefaultsAndPersists(t *testing.T) {
 		t.Fatalf("rejected label header must not change stored value, got %q", got)
 	}
 }
+
+
+func TestOperationalExpenseEditAndDeleteFailClosedUntilLedgerReversal(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:operational-expense-reversal-guard-test?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	application := &app{db: db, dialect: "sqlite", dbLabel: "test"}
+	if err := application.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := application.exec(`INSERT INTO h_rozmare (tarikh_h_rozmare,onvan_hazine,operator_name,weaver_name,mablagh_h_rozmare,tozih_h_rozmare,shomare_sanad) VALUES ('1405/09/21','برق','اپراتور تست','بافنده تست',125000,'هزینه اولیه','SANAD-EXP-1')`); err != nil {
+		t.Fatal(err)
+	}
+	var expenseID int64
+	if err := application.queryRow(`SELECT id_h_rozmare FROM h_rozmare WHERE shomare_sanad='SANAD-EXP-1'`).Scan(&expenseID); err != nil {
+		t.Fatal(err)
+	}
+
+	callDelete := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodDelete, path, nil)
+		response := httptest.NewRecorder()
+		application.expenseByID(response, request)
+		return response
+	}
+	if got := callDelete("/api/expenses/not-a-number").Code; got != http.StatusBadRequest {
+		t.Fatalf("malformed expense id status=%d, want %d", got, http.StatusBadRequest)
+	}
+	if got := callDelete("/api/expenses/987654").Code; got != http.StatusNotFound {
+		t.Fatalf("missing expense id status=%d, want %d", got, http.StatusNotFound)
+	}
+	if got := callDelete(fmt.Sprintf("/api/expenses/%d", expenseID)).Code; got != http.StatusConflict {
+		t.Fatalf("existing expense delete status=%d, want %d", got, http.StatusConflict)
+	}
+
+	updateRequest := httptest.NewRequest(http.MethodPost, "/api/expenses", strings.NewReader(fmt.Sprintf(`{"id":%d,"mablagh":1}`, expenseID)))
+	updateResponse := httptest.NewRecorder()
+	application.expenses(updateResponse, updateRequest)
+	if updateResponse.Code != http.StatusConflict {
+		t.Fatalf("existing expense edit status=%d, want %d; body=%s", updateResponse.Code, http.StatusConflict, updateResponse.Body.String())
+	}
+
+	var count int
+	var amount float64
+	if err := application.queryRow(`SELECT COUNT(*),COALESCE(MAX(mablagh_h_rozmare),0) FROM h_rozmare WHERE id_h_rozmare=?`, expenseID).Scan(&count, &amount); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || amount != 125000 {
+		t.Fatalf("blocked edit/delete changed source expense: count=%d amount=%v", count, amount)
+	}
+}
