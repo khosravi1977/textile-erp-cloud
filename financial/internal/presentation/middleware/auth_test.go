@@ -33,3 +33,40 @@ func TestSupervisorReadDoesNotGrantInvoiceWrite(t *testing.T) {
 		t.Fatal("invoice writer cannot approve invoice")
 	}
 }
+ 
+func TestMobileAppBridgePermissionDoesNotAuthorizeGenericFinancialWrites(t *testing.T) {
+	identity := resolvedIdentity{
+		companyID: 2,
+		userID:    10,
+		role:      "accountant",
+		portal:    true,
+		permissions: []string{"reports", "mobileApp"},
+		claims: map[string]any{
+			"allow_financial": true,
+			"portal_role":     "accountant",
+		},
+	}
+
+	// Read access remains available for a user whose only explicit financial
+	// module is reports and whose mobileApp permission is the platform bridge.
+	if !authorizeRequest(httptest.NewRequest(http.MethodGet, "/api/v1/financial/transactions", nil), identity) {
+		t.Fatal("mobileApp bridge should retain its intended financial read path")
+	}
+
+	for _, path := range []string{
+		"/api/v1/financial/transactions",
+		"/api/v1/financial/transactions/reverse",
+	} {
+		if authorizeRequest(httptest.NewRequest(http.MethodPost, path, nil), identity) {
+			t.Fatalf("mobileApp-only user must not write through generic API: %s", path)
+		}
+	}
+
+	identity.permissions = append(identity.permissions, "bankCash")
+	if !authorizeRequest(httptest.NewRequest(http.MethodPost, "/api/v1/financial/transactions", nil), identity) {
+		t.Fatal("bankCash permission should authorize the intended financial write")
+	}
+	if !authorizeRequest(httptest.NewRequest(http.MethodPost, "/api/v1/financial/transactions/reverse", nil), identity) {
+		t.Fatal("bankCash permission should authorize the intended financial reversal")
+	}
+}
