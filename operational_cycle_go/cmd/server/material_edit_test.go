@@ -330,6 +330,16 @@ func TestGereDeleteValidatesIDAndRestoresMachineAssignment(t *testing.T) {
 
 	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, "/api/gere/not-a-number", nil), http.StatusBadRequest)
 	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, "/api/gere/987654", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.gere, http.MethodPost, "/api/gere", map[string]any{
+		"id": 987654, "gerezan_id": f.tierID, "chelle_id": chelleID, "machine": "M-2",
+	}), http.StatusNotFound)
+	var machineAfterRejectedEdit string
+	if err := f.app.queryRow("SELECT COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?", chelleID).Scan(&machineAfterRejectedEdit); err != nil {
+		t.Fatal(err)
+	}
+	if machineAfterRejectedEdit != "M-1" {
+		t.Fatalf("missing gere edit mutated the current beam assignment: %q", machineAfterRejectedEdit)
+	}
 	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, fmt.Sprintf("/api/gere/%d", gereID), nil), http.StatusOK)
 
 	var gereRows int
