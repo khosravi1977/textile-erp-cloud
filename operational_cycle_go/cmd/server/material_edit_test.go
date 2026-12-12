@@ -356,3 +356,28 @@ func TestGereDeleteValidatesIDAndRestoresMachineAssignment(t *testing.T) {
 		t.Fatalf("machine assignment was not recalculated after deleting its latest gere row: %q", activeMachine)
 	}
 }
+
+func TestNewInvoiceCannotReuseNumberWithLegacyCompletedLoadingHistory(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedCompletedLoadingInvoice(t, f, "INV-REUSE-LOAD-HISTORY", 905)
+	if _, err := f.app.exec("DELETE FROM f_khor WHERE shom_f_khor='INV-REUSE-LOAD-HISTORY'"); err != nil {
+		t.Fatal(err)
+	}
+
+	response := callOperationalJSON(t, f.app.outInvoice, http.MethodPost, "/api/out-invoice", map[string]any{
+		"invoice_no": "INV-REUSE-LOAD-HISTORY", "sanad_no": "S-NEW",
+		"customer": "مشتری الف", "kala": "پارچه تست", "items": []string{"905"},
+	})
+	requireStatus(t, response, http.StatusConflict)
+
+	var invoiceRows, historyRows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM f_khor WHERE shom_f_khor='INV-REUSE-LOAD-HISTORY'").Scan(&invoiceRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.queryRow("SELECT COUNT(*) FROM loading_session_items WHERE session_id='completed-INV-REUSE-LOAD-HISTORY'").Scan(&historyRows); err != nil {
+		t.Fatal(err)
+	}
+	if invoiceRows != 0 || historyRows != 1 {
+		t.Fatalf("attempt to reuse a historical invoice number changed records: invoices=%d history=%d", invoiceRows, historyRows)
+	}
+}
