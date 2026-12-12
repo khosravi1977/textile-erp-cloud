@@ -739,3 +739,243 @@ func TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock(t *testing.T) {
 		t.Fatalf("delete won but invoice/roll lineage is inconsistent: rolls=%d invoice_rows=%d", rollCount, invoiceCount)
 	}
 }
+
+
+// TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice verifies
+// that stale mobile-session snapshots cannot create reservations or invoices
+// after another API instance has cancelled/completed the loading session.
+func TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN is not configured")
+	}
+
+	schema := fmt.Sprintf("tenant_loading_lock_%d", time.Now().UnixNano())
+	openApp := func(label string) *app {
+		db, err := sql.Open("postgres", dsn)
+		if err != nil {
+			t.Fatalf("open PostgreSQL pool: %v", err)
+		}
+		db.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = db.Close() })
+		return &app{
+			db: db, dialect: "postgres", dbLabel: label,
+			defaultSchema: schema, sessions: map[string]sessionInfo{},
+		}
+	}
+	first := openApp("loading-lock-first")
+	if _, err := first.db.Exec(`CREATE SCHEMA ` + quoteIdent(schema)); err != nil {
+		t.Fatalf("create isolated schema: %v", err)
+	}
+	if err := first.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.migrate(); err != nil {
+		t.Fatalf("migrate isolated schema: %v", err)
+	}
+	second := openApp("loading-lock-second")
+	if err := second.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = first.db.Exec(`DROP SCHEMA IF EXISTS ` + quoteIdent(schema) + ` CASCADE`)
+	}()
+
+	now := time.Now().UTC()
+	createdAt := now.Format(time.RFC3339Nano)
+	expiresAt := now.Add(time.Hour).Format(time.RFC3339Nano)
+	seedSession := func(id, token, invoice string, createdBy int64) loadingSession {
+		t.Helper()
+		if _, err := first.exec(`INSERT INTO loading_sessions
+			(id,token_hash,invoice_no,sanad_no,customer,kala,status,created_by,created_by_username,created_at,expires_at)
+			VALUES(?,?,?,?,?,?,'active',?,?,?,?)`,
+			id, loadingTokenHash(token), invoice, "000001", "Customer A", "Fabric A",
+			createdBy, "loader", createdAt, expiresAt); err != nil {
+			t.Fatalf("seed loading session %s: %v", id, err)
+		}
+		return loadingSession{
+			ID: id, TokenHash: loadingTokenHash(token), InvoiceNo: invoice,
+			SanadNo: "000001", Customer: "Customer A", Kala: "Fabric A",
+			Status: "active", CreatedBy: createdBy, CreatedByUsername: "loader",
+			CreatedAt: createdAt, ExpiresAt: expiresAt,
+		}
+	}
+	seedRoll := func(id int64) {
+		t.Helper()
+		if _, err := first.exec(`INSERT INTO salon
+			(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
+			VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			id, 10, 5, "M-1", "admin", jalaliToday(), "Fabric A", "HB-POD", "HB-WARP", "CH-LOAD-LOCK"); err != nil {
+			t.Fatalf("seed roll %d: %v", id, err)
+		}
+	}
+
+	// Case 1: cancellation wins the session-row lock before a stale mobile
+	// confirmation reaches its transaction. Confirmation must wait, observe
+	// the cancelled status, and never insert a reservation/item.
+	sessionConfirm := seedSession("load-confirm-lock", "token-confirm-lock", "INV-CONFIRM-LOCK", 7)
+	seedRoll(901)
+	blockConfirm, err := first.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lockedID string
+	if err := blockConfirm.QueryRow(`SELECT id FROM loading_sessions WHERE id=$1 FOR UPDATE`, sessionConfirm.ID).Scan(&lockedID); err != nil {
+		t.Fatal(err)
+	}
+	confirmStarted := make(chan struct{})
+	confirmDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		body, _ := json.Marshal(map[string]string{"code": "901"})
+		request := httptest.NewRequest(http.MethodPost, "/api/loading/token-confirm-lock/confirm", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		close(confirmStarted)
+		second.confirmLoadingTaghe(response, request, sessionConfirm, sessionInfo{UserID: 7, Username: "loader"})
+		confirmDone <- response
+	}()
+	<-confirmStarted
+	select {
+	case response := <-confirmDone:
+		t.Fatalf("confirmation did not wait for the locked loading session: %d %s", response.Code, response.Body.String())
+	case <-time.After(150 * time.Millisecond):
+	}
+	if _, err := blockConfirm.Exec(`UPDATE loading_sessions SET status='cancelled',completed_at=$1 WHERE id=$2`, time.Now().UTC().Format(time.RFC3339Nano), sessionConfirm.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blockConfirm.Exec(`DELETE FROM loading_reservations WHERE session_id=$1`, sessionConfirm.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := blockConfirm.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case response := <-confirmDone:
+		if response.Code != http.StatusGone {
+			t.Fatalf("confirmation after cancellation must return 410, got %d %s", response.Code, response.Body.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("confirmation stayed blocked after the cancellation transaction committed")
+	}
+	var reservationCount, itemCount int
+	if err := first.queryRow(`SELECT COUNT(*) FROM loading_reservations WHERE session_id=?`, sessionConfirm.ID).Scan(&reservationCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.queryRow(`SELECT COUNT(*) FROM loading_session_items WHERE session_id=?`, sessionConfirm.ID).Scan(&itemCount); err != nil {
+		t.Fatal(err)
+	}
+	if reservationCount != 0 || itemCount != 0 {
+		t.Fatalf("cancelled session received a late confirmation: reservations=%d items=%d", reservationCount, itemCount)
+	}
+
+	// Case 2: cancellation wins before invoice finalization. The invoice path
+	// may read an active snapshot before its transaction, but must wait for the
+	// session lock and reject the stale snapshot after cancellation commits.
+	sessionInvoice := seedSession("load-invoice-lock", "token-invoice-lock", "INV-INVOICE-LOCK", 7)
+	seedRoll(902)
+	if _, err := first.exec(`INSERT INTO loading_reservations(taghe_code,session_id,reserved_at) VALUES(?,?,?)`,
+		"902", sessionInvoice.ID, createdAt); err != nil {
+		t.Fatal(err)
+	}
+	blockInvoice, err := first.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := blockInvoice.QueryRow(`SELECT id FROM loading_sessions WHERE id=$1 FOR UPDATE`, sessionInvoice.ID).Scan(&lockedID); err != nil {
+		t.Fatal(err)
+	}
+	invoiceStarted := make(chan struct{})
+	invoiceDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		body, _ := json.Marshal(map[string]any{
+			"invoice_no": sessionInvoice.InvoiceNo, "sanad_no": sessionInvoice.SanadNo,
+			"customer": sessionInvoice.Customer, "kala": sessionInvoice.Kala,
+			"items": []string{"902"}, "loading_session_token": "token-invoice-lock",
+		})
+		request := httptest.NewRequest(http.MethodPost, "/api/out-invoice", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		close(invoiceStarted)
+		second.outInvoice(response, request)
+		invoiceDone <- response
+	}()
+	<-invoiceStarted
+	select {
+	case response := <-invoiceDone:
+		t.Fatalf("invoice finalization did not wait for the locked loading session: %d %s", response.Code, response.Body.String())
+	case <-time.After(150 * time.Millisecond):
+	}
+	if _, err := blockInvoice.Exec(`UPDATE loading_sessions SET status='cancelled',completed_at=$1 WHERE id=$2`, time.Now().UTC().Format(time.RFC3339Nano), sessionInvoice.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blockInvoice.Exec(`DELETE FROM loading_reservations WHERE session_id=$1`, sessionInvoice.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := blockInvoice.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case response := <-invoiceDone:
+		if response.Code != http.StatusGone {
+			t.Fatalf("invoice using a cancelled loading session must return 410, got %d %s", response.Code, response.Body.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("invoice stayed blocked after the cancellation transaction committed")
+	}
+	var invoiceRows int
+	if err := first.queryRow(`SELECT COUNT(*) FROM f_khor WHERE taghe_cod_f_khor=?`, "902").Scan(&invoiceRows); err != nil {
+		t.Fatal(err)
+	}
+	if invoiceRows != 0 {
+		t.Fatalf("cancelled loading session created %d outgoing invoice rows", invoiceRows)
+	}
+
+	// Case 3: a completed session cannot be overwritten by a stale cancel
+	// request. The cancellation handler must lock/re-read status and reject it.
+	sessionCancel := seedSession("load-cancel-lock", "token-cancel-lock", "INV-CANCEL-LOCK", 7)
+	second.sessions["employee-session"] = sessionInfo{UserID: 7, Username: "loader", Role: "admin"}
+	blockCancel, err := first.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := blockCancel.QueryRow(`SELECT id FROM loading_sessions WHERE id=$1 FOR UPDATE`, sessionCancel.ID).Scan(&lockedID); err != nil {
+		t.Fatal(err)
+	}
+	cancelStarted := make(chan struct{})
+	cancelDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		request := httptest.NewRequest(http.MethodDelete, "/api/out-invoice/loading/token-cancel-lock", nil)
+		request.AddCookie(&http.Cookie{Name: "operational_session", Value: "employee-session"})
+		response := httptest.NewRecorder()
+		close(cancelStarted)
+		second.cancelLoadingSession(response, request, "token-cancel-lock")
+		cancelDone <- response
+	}()
+	<-cancelStarted
+	select {
+	case response := <-cancelDone:
+		t.Fatalf("cancellation did not wait for the locked loading session: %d %s", response.Code, response.Body.String())
+	case <-time.After(150 * time.Millisecond):
+	}
+	if _, err := blockCancel.Exec(`UPDATE loading_sessions SET status='completed',completed_at=$1 WHERE id=$2`, time.Now().UTC().Format(time.RFC3339Nano), sessionCancel.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := blockCancel.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case response := <-cancelDone:
+		if response.Code != http.StatusGone {
+			t.Fatalf("cancel request for completed session must return 410, got %d %s", response.Code, response.Body.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancellation stayed blocked after completion transaction committed")
+	}
+	var finalStatus string
+	if err := first.queryRow(`SELECT status FROM loading_sessions WHERE id=?`, sessionCancel.ID).Scan(&finalStatus); err != nil {
+		t.Fatal(err)
+	}
+	if finalStatus != "completed" {
+		t.Fatalf("completed session status was overwritten by stale cancellation: %q", finalStatus)
+	}
+}
