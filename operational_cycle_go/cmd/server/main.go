@@ -3335,18 +3335,7 @@ func (a *app) expenses(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &p) {
 			return
 		}
-		if p.ID > 0 {
-			var existing int
-			err := a.queryRow(`SELECT 1 FROM h_rozmare WHERE id_h_rozmare=?`, p.ID).Scan(&existing)
-			if errors.Is(err, sql.ErrNoRows) {
-				fail(w, http.StatusNotFound, "رکورد هزینه پیدا نشد")
-				return
-			}
-			if err != nil {
-				writeSave(w, err)
-				return
-			}
-			fail(w, http.StatusConflict, "ویرایش هزینه عملیاتی موقتاً غیرفعال است؛ ابتدا باید سند متناظر در حسابداری با ثبت برگشت کنترل‌شده اصلاح شود")
+		if p.ID > 0 && a.rejectOperationalExpenseEdit(w, p.ID) {
 			return
 		}
 		hazine, err1 := a.nameByID("hazine", "id_hazine", "onvan_hazine", p.HazineID)
@@ -3489,29 +3478,6 @@ func normalizeExpenseTarikh(value string) (string, error) {
 		return "", fmt.Errorf("invalid jalali date %q", value)
 	}
 	return fmt.Sprintf("%04d/%02d/%02d", year, month, day), nil
-}
-
-func (a *app) expenseByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
-	if parseErr != nil || id <= 0 {
-		fail(w, http.StatusBadRequest, "شناسه هزینه معتبر نیست")
-		return
-	}
-	var existing int
-	err := a.queryRow(`SELECT 1 FROM h_rozmare WHERE id_h_rozmare=?`, id).Scan(&existing)
-	if errors.Is(err, sql.ErrNoRows) {
-		fail(w, http.StatusNotFound, "رکورد هزینه پیدا نشد")
-		return
-	}
-	if err != nil {
-		writeSave(w, err)
-		return
-	}
-	fail(w, http.StatusConflict, "حذف هزینه عملیاتی موقتاً غیرفعال است؛ ابتدا باید سند متناظر در حسابداری با ثبت برگشت کنترل‌شده اصلاح شود")
 }
 
 func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
