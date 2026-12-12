@@ -88,3 +88,17 @@
 - CI/Firewall برای HEAD پس از این اصلاح باید جداگانه بررسی شود؛ تا مشاهده runهای همان SHA، وضعیت تست این تغییر NOT_RUN است.
 - Defect جدید `D-OPS-007` به علت ناقص بودن dependency graph ثبت شد؛ این یافته از D-OPS-001 (کنترل دسترسی) تفکیک شده است.
 - هیچ merge، deployment یا عملیات روی Production انجام نشده است.
+
+
+## 9. اصلاح fail-closed چندمستاجری و تست PostgreSQL هم‌زمانی (2026-12-12)
+
+- HEAD کد: `136f187f39c14a6aa19f5d3cd331ef8c445915a6` برای middleware و `d3ee9a0b4c6a4d32bcb389287363630758b52f49` پس از افزودن تست‌ها.
+- `serializeDatabaseAccess` اکنون پیش از هر API request، موفقیت بازگرداندن connection به schema پیش‌فرض را الزامی می‌کند؛ در خطا handler اجرا نمی‌شود.
+- شکست انتخاب schema tenant نیز با پاسخ 500 متوقف می‌شود و تلاش برای بازگرداندن schema پیش‌فرض ثبت می‌شود. خطای cleanup پس از handler با log بحرانی ثبت می‌شود؛ درخواست بعدی تا reset موفق به handler نمی‌رسد.
+- دو تست fault injection به `postgres_tenant_integration_test.go` افزوده شده‌اند: شکست reset پیش‌فرض و شکست انتخاب tenant.
+- تست PostgreSQL رقابت دو نمونه مستقل API با poolهای مجزا اضافه شد: دو درخواست ۶۰kg روی موجودی ۱۰۰kg؛ انتظار فقط یک commit و مانده ۴۰kg.
+- Workflow CI در فایل `.github/workflows/ci.yml` یک PostgreSQL 16 service دارد و `TEST_POSTGRES_DSN` را به job می‌دهد؛ بنابراین `postgres_tenant_integration_test.go` در CI نباید به علت نبود DSN skip شود.
+- آخرین CI/Firewall قبل از این تست‌های جدید: commit `94a97ef...` — CI run `48971463131` SUCCESS، Firewall run `48971463201` SUCCESS؛ این run شامل reset-disable test است اما تست‌های جدید دانه‌بندی رقابت چندنمونه‌ای و search_path نیست.
+- CI/Firewall آخرین HEAD `d3ee9a0...` در زمان این ثبت هنوز در حال اجرا هستند؛ نتیجه نهایی PENDING است.
+- موارد باز: PostgreSQL runtime role/RLS، fail-closed در سایر مسیرهای company context، صحت business key هم‌بافت پود (owner/yarn)، تست خطای cleanup پس از handler و Production backup/restore/reconciliation.
+- هیچ merge، deployment، migration یا تغییر Production انجام نشده است.
