@@ -12,7 +12,7 @@
 | اولویت | مورد | اقدام | پذیرش |
 |---|---|---|---|
 | P0 | پاک‌سازی ناقص سیکل تولید | endpoint برای مدیر نیز با 410 غیرفعال؛ حذف کنترل اجرایی UI و نمایش علت؛ طراحی مجدد فقط با backup/restore، آرشیو و reconciliation کامل | non-admin = 403 و admin = 410؛ هیچ رکورد عملیاتی تغییر نکند |
-| P0 | Race در تخصیص نخ سالن | موجودی داخل tx پس از قفل | مقدار تخصیص‌شده از مانده دقیق بیشتر نشود |
+| P0 | Race در تخصیص نخ سالن | موجودی داخل tx پس از قفل؛ تست دو نمونه مستقل API/PostgreSQL در PR #144 افزوده شده | تنها یک تخصیص ۶۰kg از موجودی ۱۰۰kg موفق شود؛ مانده نهایی ۴۰kg |
 | P0 | Race در خروج/ورود نخ | عملیات stock mutation مشترک و transactional | مانده منفی یا حذف/ویرایش ناسازگار ممنوع |
 | P0 | کنترل مانده چله‌پیچ | محاسبه ارسال/برگشت در tx قفل‌شده | وزن چله از موجودی ارسال‌شده بیشتر نشود |
 | P1 | حذف طاقه | کنترل فاکتور، بارگیری و رزرو | رکورد دارای dependency حذف نشود |
@@ -39,10 +39,10 @@
 ### B2. Operational search_path — HIGH
 
 1. مسیرهای `SET search_path` در login/session middleware را trace کن.
-2. خطای reset را دیگر ignore نکن؛ هر شکست tenant selection/reset باید درخواست را fail-closed کند.
-3. ترجیحاً از connection pinning و transaction-local search_path / set_config استفاده کن.
-4. تست PostgreSQL با دو tenant و تزریق خطای reset بنویس.
-5. تست parallel request با tenantهای متفاوت اجرا کن؛ هیچ request نباید context درخواست قبلی را به ارث ببرد.
+2. خطای reset دیگر نباید نادیده گرفته شود؛ PR #144 اکنون پیش از handler، انتخاب schema پیش‌فرض را الزامی کرده و شکست default/tenant selection را fail-closed می‌کند.
+3. تست تزریق خطا برای شکست default reset و tenant selection در PR #144 اضافه شده؛ نتیجه CI آخرین HEAD باید جداگانه تأیید شود.
+4. هنوز تست parallel tenant switching با خطای post-handler reset و اتصال PostgreSQL چندنمونه‌ای لازم است.
+5. در فاز بعد، connection pinning و transaction-local search_path / set_config را به‌عنوان راهکار معماری پایدار ارزیابی کن.
 
 ### B3. CompanyID context — HIGH
 
