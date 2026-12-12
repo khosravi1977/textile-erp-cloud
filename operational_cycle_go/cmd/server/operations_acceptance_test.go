@@ -382,3 +382,30 @@ func TestAcceptanceReportsRespondAndUnauthorizedRequestsAreRejected(t *testing.T
 	mux.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/api/management-report", nil))
 	requireStatus(t, unauthorized, http.StatusUnauthorized)
 }
+
+func TestOperationalExpenseDeleteIsBlockedUntilFinancialReversalExists(t *testing.T) {
+	f := newOperationalFixture(t)
+	if _, err := f.app.exec(`INSERT INTO h_rozmare
+		(tarikh_h_rozmare,onvan_hazine,operator_name,mablagh_h_rozmare,tozih_h_rozmare,shomare_sanad)
+		VALUES ('1405/01/01','برق','اپراتور الف',125000,'هزینه آزمایشی','EXP-TEST-1')`); err != nil {
+		t.Fatal(err)
+	}
+	var expenseID int64
+	if err := f.app.queryRow("SELECT MAX(id_h_rozmare) FROM h_rozmare").Scan(&expenseID); err != nil {
+		t.Fatal(err)
+	}
+
+	requireStatus(t, callOperationalJSON(t, f.app.expenseByID, http.MethodDelete, "/api/expenses/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.expenseByID, http.MethodDelete, "/api/expenses/987654", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.expenseByID, http.MethodDelete, fmt.Sprintf("/api/expenses/%d", expenseID), nil), http.StatusConflict)
+
+	var rows int
+	var amount float64
+	var description string
+	if err := f.app.queryRow("SELECT COUNT(*),COALESCE(MAX(mablagh_h_rozmare),0),COALESCE(MAX(tozih_h_rozmare),'') FROM h_rozmare WHERE id_h_rozmare=?", expenseID).Scan(&rows, &amount, &description); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 || amount != 125000 || description != "هزینه آزمایشی" {
+		t.Fatalf("blocked operational expense delete changed the source: rows=%d amount=%.0f description=%q", rows, amount, description)
+	}
+}

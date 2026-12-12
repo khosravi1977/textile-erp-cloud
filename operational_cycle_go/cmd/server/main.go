@@ -3479,11 +3479,39 @@ func normalizeExpenseTarikh(value string) (string, error) {
 
 func (a *app) expenseByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM h_rozmare WHERE id_h_rozmare=?`, id)))
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه هزینه معتبر نیست")
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+	query := `SELECT id_h_rozmare FROM h_rozmare WHERE id_h_rozmare=?`
+	if a.dialect == "postgres" {
+		query += " FOR UPDATE"
+	}
+	var existingID int64
+	err = txQueryRow(a.dialect, tx, query, id).Scan(&existingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "هزینه موردنظر پیدا نشد")
+		return
+	}
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	// Operational expenses are mirrored into the financial workspace and the
+	// typed bank ledger. Hard deletion here would orphan both projections.
+	// Keep the source row until a coordinated accounting reversal is available.
+	fail(w, http.StatusConflict, "این هزینه به‌صورت خودکار در بخش مالی ثبت و همگام می‌شود؛ حذف مستقیم تا زمان اجرای اصلاح و ابطال حسابداری مجاز نیست")
 }
 
 func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
