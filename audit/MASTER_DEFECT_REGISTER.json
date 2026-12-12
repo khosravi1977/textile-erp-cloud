@@ -288,16 +288,16 @@
     {
       "id": "D-SEC-001",
       "title": "Database runtime credentials appear to bypass the RLS protection layer",
-      "classification": "DESIGN_WEAKNESS",
+      "classification": "CONFIRMED",
       "severity": "HIGH",
-      "status": "OPEN_NEEDS_RUNTIME_ROLE_VERIFICATION",
+      "status": "OPEN_BLOCKED_RUNTIME_ROLE_VERIFICATION_AND_MIGRATION_DESIGN",
       "agent_id": "SEC-TENANT",
       "parent_id": null,
       "source": {
         "file": "deploy/docker-compose.vps.yml",
         "symbol": "postgres / financial-api / operational-app environment",
-        "line_start": null,
-        "line_end": null,
+        "line_start": 7,
+        "line_end": 140,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
       "workflow": [
@@ -307,19 +307,21 @@
         "tenant-scoped queries"
       ],
       "expected": "API runtimes use a non-superuser role without BYPASSRLS; tenant policies are complete and tested under that exact role.",
-      "actual": "Compose uses DB_USER for POSTGRES_USER and the same DB_USER for both API runtimes. The official Postgres image provisions POSTGRES_USER as a superuser. The low-privilege app-role init script exists but was not wired into the VPS Compose postgres service and APIs are not configured to use it. RLS migrations enable policies on several tables but do not FORCE RLS consistently.",
+      "actual": "The checked-in VPS Compose file sets POSTGRES_USER=${DB_USER} on the PostgreSQL 16 image (line 10) and passes the same DB_USER to financial-api (line 71) and operational-app (line 134). The official PostgreSQL container defines POSTGRES_USER as the bootstrap superuser. The checked-in .env.vps.example also defines DB_APP_USER/DB_APP_PASSWORD, but the Compose file does not pass those variables to the postgres container, does not mount deploy/postgres-init/01-create-app-role.sh into /docker-entrypoint-initdb.d, and neither API uses DB_APP_USER. The publish-images workflow mirrors the upstream postgres:16-alpine image without building a custom init image. Migration 012 enables RLS but does not enable FORCE RLS; its opening comment explicitly says FORCE should be enabled in production. Therefore, under the checked-in VPS Compose path, API connections use a superuser and bypass RLS; whether the running VPS currently uses this exact release/configuration remains unverified.",
       "reproduction": [
-        "Inspect deploy/docker-compose.vps.yml.",
-        "Inspect deploy/.env.vps.example.",
-        "Inspect deploy/postgres-init/01-create-app-role.sh.",
-        "Compare with financial RLS migration 012."
+        "Inspect deploy/docker-compose.vps.yml lines 7-14: POSTGRES_USER receives DB_USER.",
+        "Inspect deploy/docker-compose.vps.yml lines 63-75 and 124-138: financial-api and operational-app receive DB_USER.",
+        "Inspect deploy/.env.vps.example lines 6-7: DB_APP_USER and DB_APP_PASSWORD are present but not referenced by service configuration.",
+        "Inspect deploy/postgres-init/01-create-app-role.sh: the least-privilege role initializer exists but is not mounted or invoked by the VPS postgres service.",
+        "Inspect .github/workflows/publish-images.yml base-images: the mirrored Postgres image is upstream postgres:16-alpine.",
+        "Inspect migration 012: RLS is ENABLED on tenant tables but FORCE is not enabled."
       ],
-      "root_cause": "The deployment's API database role is not separated from database bootstrap/superuser privileges, making RLS ineffective as a defense-in-depth boundary for those connections.",
+      "root_cause": "The deployment has no enforced separation between bootstrap/DDL ownership and API runtime identity. The least-privilege role script is orphaned from the Compose lifecycle, runtime APIs use the bootstrap role, and migrations still run from application startup using the same DB connection.",
       "evidence": {
-        "test_command": "Static configuration review only; production role not queried",
-        "test_status": "NOT_RUN",
+        "test_command": "Static deployment/source review; live pg_roles/rolsuper/rolbypassrls and current_database() identity query not available.",
+        "test_status": "CONFIRMED_IN_CHECKED_IN_COMPOSE; LIVE_RUNTIME_UNVERIFIED",
         "log_path": "",
-        "diff_path": ""
+        "diff_path": "deploy/docker-compose.vps.yml; deploy/.env.vps.example; deploy/postgres-init/01-create-app-role.sh; .github/workflows/publish-images.yml; financial/internal/infrastructure/persistence/postgres/migrations/012_012_tenant_rls_policies.up.sql"
       },
       "impact": {
         "inventory": "POSSIBLE",
@@ -331,12 +333,15 @@
         "A-SEC-001",
         "A-SEC-002"
       ],
-      "proposed_fix": "Separate database bootstrap/migration role from runtime roles; runtime roles must be NOSUPERUSER and NOBYPASSRLS; complete tenant policies and test cross-tenant access under the runtime role in isolated PostgreSQL.",
+      "proposed_fix": "Design a tested two-identity deployment before any production change: (1) DB_BOOTSTRAP/DB_MIGRATION role owns schemas/tables and executes migrations in an explicit migration job or dedicated migration connection; (2) DB_APP_USER is NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT, does not own tenant tables, receives only required DML/sequence privileges, and is used by Financial and Operational runtime connections. Wire the init script into /docker-entrypoint-initdb.d or an idempotent provisioning job, grant rights on existing and future objects, add FORCE ROW LEVEL SECURITY to intended financial tenant tables after verifying all code paths set tenant context, and run cross-tenant read/write tests using the exact runtime role. Test migration, rollback, backup/restore and old-release compatibility before deployment.",
       "acceptance_criteria": [
-        "Role attributes prove NOSUPERUSER and NOBYPASSRLS.",
-        "Every tenant table has correct USING/WITH CHECK policy.",
-        "Cross-tenant read/write tests fail under production-equivalent runtime role.",
-        "Migration, rollback and old release compatibility are tested."
+        "Production-equivalent DB runtime identity is proven NOSUPERUSER and NOBYPASSRLS using pg_roles/current_user.",
+        "Runtime role does not own protected tenant tables and has no implicit membership in an owner/superuser role.",
+        "Runtime role can perform required operational/financial DML but cannot perform DDL or access other tenants.",
+        "All tenant tables have complete USING and WITH CHECK policies; FORCE ROW LEVEL SECURITY is enabled where required and compatible with the migration design.",
+        "Financial and operational APIs connect with DB_APP_USER; migrations run separately under DB_MIGRATION_USER.",
+        "Cross-tenant read/write tests fail under the exact runtime role across API, reports, exports, and background workers.",
+        "Init path works on a clean DB; upgrade path works on an existing DB with existing data; rollback and restore are exercised in isolated Staging."
       ],
       "review": {
         "reviewer_a": "PENDING",
