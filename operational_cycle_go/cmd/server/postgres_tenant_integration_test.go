@@ -438,3 +438,175 @@ func TestOperationalSearchPathCleanupFailureBlocksNextRequest(t *testing.T) {
 		t.Fatalf("handler ran %d times; want only the first tenant request", handlerCalls)
 	}
 }
+
+
+// TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock proves that
+// changing the active machine for a beam and allocating yarn to that beam
+// cannot both commit from stale pre-lock state across two API instances.
+func TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN is not configured")
+	}
+
+	schema := fmt.Sprintf("tenant_gere_lock_%d", time.Now().UnixNano())
+	openPool := func() *sql.DB {
+		db, err := sql.Open("postgres", dsn)
+		if err != nil {
+			t.Fatalf("open PostgreSQL pool: %v", err)
+		}
+		db.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+	firstDB := openPool()
+	if _, err := firstDB.Exec(`CREATE SCHEMA ` + quoteIdent(schema)); err != nil {
+		t.Fatalf("create isolated schema: %v", err)
+	}
+	first := &app{db: firstDB, dialect: "postgres", dbLabel: "gere-lock-first", defaultSchema: schema, sessions: map[string]sessionInfo{}}
+	if err := first.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.migrate(); err != nil {
+		t.Fatalf("migrate isolated schema: %v", err)
+	}
+
+	secondDB := openPool()
+	second := &app{db: secondDB, dialect: "postgres", dbLabel: "gere-lock-second", defaultSchema: schema, sessions: map[string]sessionInfo{}}
+	if err := second.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = first.db.Exec(`DROP SCHEMA IF EXISTS ` + quoteIdent(schema) + ` CASCADE`)
+	}()
+
+	owner := fmt.Sprintf("owner-gere-lock-%d", time.Now().UnixNano())
+	yarn := fmt.Sprintf("yarn-gere-lock-%d", time.Now().UnixNano())
+	warper := fmt.Sprintf("warper-gere-lock-%d", time.Now().UnixNano())
+	beam := fmt.Sprintf("beam-gere-lock-%d", time.Now().UnixNano())
+	gerezan := fmt.Sprintf("tier-gere-lock-%d", time.Now().UnixNano())
+	for _, stmt := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO mosh_name(name_mosh) VALUES(?)`, []any{owner}},
+		{`INSERT INTO nakh_name(name_nakh_name) VALUES(?)`, []any{yarn}},
+		{`INSERT INTO chellepich(name_chellepich) VALUES(?)`, []any{warper}},
+		{`INSERT INTO kod_navard(kod_kod_navard) VALUES(?)`, []any{beam}},
+		{`INSERT INTO gerezan(name_gerezan) VALUES(?)`, []any{gerezan}},
+		{`INSERT INTO nakh_vor(tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor) VALUES(?,?,?,?,?)`, []any{jalaliToday(), "HB-WEFT-GERE", 100, owner, yarn}},
+		{`INSERT INTO chelle(tarikh_chelle,shom_chelle,nakh_chelle,w_chelle,pich_chelle,mosh_chelle,hambaft_chelle,codnavard_chelle,machin_chelle) VALUES(?,?,?,?,?,?,?,?,?)`, []any{jalaliToday(), "CH-GERE-LOCK", yarn, 30, warper, owner, "HB-WARP-GERE", beam, "M-1"}},
+		{`INSERT INTO gere(name_gere,shom_chelle_gere,machin_gere,tarikh_gere,chelle_id_gere) VALUES(?,?,?,?,(SELECT id_chelle FROM chelle WHERE shom_chelle=?))`, []any{gerezan, "CH-GERE-LOCK", "M-1", jalaliToday(), "CH-GERE-LOCK"}},
+	} {
+		if _, err := first.exec(stmt.query, stmt.args...); err != nil {
+			t.Fatalf("seed PostgreSQL fixture: %v", err)
+		}
+	}
+
+	var ownerID, yarnID, chelleID, gerezanID, gereID int64
+	if err := first.queryRow(`SELECT id_mosh_name FROM mosh_name WHERE name_mosh=?`, owner).Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.queryRow(`SELECT id_nakh_name FROM nakh_name WHERE name_nakh_name=?`, yarn).Scan(&yarnID); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.queryRow(`SELECT id_chelle FROM chelle WHERE shom_chelle=?`, "CH-GERE-LOCK").Scan(&chelleID); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.queryRow(`SELECT id_gerezan FROM gerezan WHERE name_gerezan=?`, gerezan).Scan(&gerezanID); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.queryRow(`SELECT id_gere FROM gere WHERE chelle_id_gere=? ORDER BY id_gere DESC LIMIT 1`, chelleID).Scan(&gereID); err != nil {
+		t.Fatal(err)
+	}
+
+	type outcome struct {
+		operation string
+		status    int
+		body      string
+	}
+	start := make(chan struct{})
+	outcomes := make(chan outcome, 2)
+	var wg sync.WaitGroup
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		payload := map[string]any{
+			"machine": "M-1", "ham_nakh": "HB-WEFT-GERE", "weight": 10,
+			"chelle_id": chelleID, "mosh_name": owner, "nakh_name": yarn,
+			"vor_khor": "vorud",
+		}
+		body, err := json.Marshal(payload)
+		if err != nil {
+			outcomes <- outcome{operation: "nakh-salon", status: http.StatusInternalServerError, body: err.Error()}
+			return
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/nakh-salon", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		first.nakhSalon(response, request)
+		outcomes <- outcome{operation: "nakh-salon", status: response.Code, body: response.Body.String()}
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		payload := map[string]any{
+			"id": gereID, "gerezan_id": gerezanID, "chelle_id": chelleID, "machine": "M-2",
+		}
+		body, err := json.Marshal(payload)
+		if err != nil {
+			outcomes <- outcome{operation: "gere", status: http.StatusInternalServerError, body: err.Error()}
+			return
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/gere", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		second.gere(response, request)
+		outcomes <- outcome{operation: "gere", status: response.Code, body: response.Body.String()}
+	}()
+
+	close(start)
+	wg.Wait()
+	close(outcomes)
+
+	results := map[string]outcome{}
+	for result := range outcomes {
+		results[result.operation] = result
+	}
+	if len(results) != 2 {
+		t.Fatalf("missing concurrent operation result: %#v", results)
+	}
+	if results["nakh-salon"].status != http.StatusOK && results["nakh-salon"].status != http.StatusConflict {
+		t.Fatalf("unexpected hall-yarn result: %d %s", results["nakh-salon"].status, results["nakh-salon"].body)
+	}
+	if results["gere"].status != http.StatusOK && results["gere"].status != http.StatusConflict {
+		t.Fatalf("unexpected gere result: %d %s", results["gere"].status, results["gere"].body)
+	}
+	if (results["nakh-salon"].status == http.StatusOK) == (results["gere"].status == http.StatusOK) {
+		t.Fatalf("expected exactly one operation to commit; nakh-salon=%#v gere=%#v", results["nakh-salon"], results["gere"])
+	}
+
+	var finalMachine string
+	if err := first.queryRow(`SELECT COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, chelleID).Scan(&finalMachine); err != nil {
+		t.Fatal(err)
+	}
+	var movementCount int
+	if err := first.queryRow(`SELECT COUNT(*) FROM nakh_salon WHERE chelle_id_nakh_salon=?`, chelleID).Scan(&movementCount); err != nil {
+		t.Fatal(err)
+	}
+	if results["nakh-salon"].status == http.StatusOK {
+		if normalizeStoredMachine(finalMachine) != "M-1" || movementCount != 1 {
+			t.Fatalf("stale beam allocation was committed with wrong identity: machine=%q movements=%d", finalMachine, movementCount)
+		}
+	} else if normalizeStoredMachine(finalMachine) != "M-2" || movementCount != 0 {
+		t.Fatalf("beam reassignment should win without a stale hall movement: machine=%q movements=%d", finalMachine, movementCount)
+	}
+
+	if balance := first.warehouseYarnBalance(owner, "HB-WEFT-GERE", yarn, 0, 0); results["nakh-salon"].status == http.StatusOK && math.Abs(balance-90) > 0.001 {
+		t.Fatalf("warehouse balance after hall allocation is %.3fkg; want 90kg", balance)
+	}
+}
