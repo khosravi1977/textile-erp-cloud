@@ -24,6 +24,17 @@
 
 ## فاز B — جداسازی Tenant و امنیت دیتابیس
 
+### B0. Finding now confirmed in checked-in VPS Compose — HIGH / RELEASE BLOCKER
+
+- `deploy/docker-compose.vps.yml:10` passes `DB_USER` as `POSTGRES_USER` to the PostgreSQL 16 image.
+- `deploy/docker-compose.vps.yml:71` and `:134` pass the same `DB_USER` to Financial API and Operational API runtime.
+- `deploy/.env.vps.example:6-7` defines `DB_APP_USER` and `DB_APP_PASSWORD`, but the Compose file does not use or pass them.
+- `deploy/postgres-init/01-create-app-role.sh` exists, but there is no `/docker-entrypoint-initdb.d` mount or other invocation in the checked-in VPS Compose path. `publish-images.yml` mirrors upstream `postgres:16-alpine`; it does not bake this script into the image.
+- PostgreSQL official image documentation identifies `POSTGRES_USER` as the bootstrap superuser name; PostgreSQL documentation states superusers always bypass RLS. Therefore the checked-in VPS Compose path gives both APIs a superuser identity. This is a confirmed deployment-source flaw; whether the running VPS currently uses the same Compose revision and DB role remains **UNVERIFIED**.
+- `financial/.../migrations/012_012_tenant_rls_policies.up.sql` enables RLS, but does not enable FORCE RLS; header comment already marks FORCE as a production requirement.
+
+**Do not hot-change credentials or Compose.** Both APIs run migrations during application startup on their primary connection. A safe correction must separate migration/owner access from runtime, adjust API bootstrapping, grant existing and future object privileges, decide FORCE RLS/table ownership, and prove upgrade/rollback on a restored Stage clone. Until then this is a Release Gate blocker.
+
 ### B1. Runtime PostgreSQL roles — HIGH
 
 1. نقش bootstrap/migration و نقش API runtime را جدا کن.
