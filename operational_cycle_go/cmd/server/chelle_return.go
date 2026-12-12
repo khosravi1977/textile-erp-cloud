@@ -136,24 +136,34 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 		}
 
 		identityChanged := oldBeam != beam || oldWarper != warper || oldShom != entry.ShomChelle ||
-			oldYarn != yarn || oldOwner != owner || oldHambaft != entry.Hambaft ||
-			math.Abs(oldWeight-entry.Weight) > salonWeftEpsilon
-		if identityChanged {
-			var referenced bool
+			oldYarn != yarn || oldOwner != owner || oldHambaft != entry.Hambaft
+		weightChanged := math.Abs(oldWeight-entry.Weight) > salonWeftEpsilon
+		if identityChanged || weightChanged {
+			var downstreamUse bool
 			if err := txQueryRow(a.dialect, tx, `SELECT
 				EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=? OR (COALESCE(g.chelle_id_gere,0)=0 AND g.shom_chelle_gere=?))
 				OR EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=? OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=?))
 				OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=? OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=?))
-				OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=? OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=?))
-				OR EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND EXISTS(
-					SELECT 1 FROM empty_beam_out e WHERE `+emptyBeamReturnMatch+`))`,
-				entry.ID, oldShom, entry.ID, oldShom, entry.ID, oldShom, entry.ID, oldShom, entry.ID,
-			).Scan(&referenced); err != nil {
+				OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=? OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=?))`,
+				entry.ID, oldShom, entry.ID, oldShom, entry.ID, oldShom, entry.ID, oldShom,
+			).Scan(&downstreamUse); err != nil {
 				writeSave(w, err)
 				return
 			}
-			if referenced {
-				fail(w, http.StatusConflict, "این چله در تخصیص ماشین، گردش مواد، تولید، ضایعات یا چرخه بازگشت نورد استفاده شده است؛ اصلاح مستقیم آن مجاز نیست")
+			if downstreamUse {
+				fail(w, http.StatusConflict, "این چله در تخصیص ماشین، گردش نخ سالن، تولید یا ضایعات استفاده شده است؛ اصلاح مستقیم آن مجاز نیست")
+				return
+			}
+		}
+		if identityChanged {
+			var returnedBeam bool
+			if err := txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND EXISTS(
+				SELECT 1 FROM empty_beam_out e WHERE `+emptyBeamReturnMatch+`))`, entry.ID).Scan(&returnedBeam); err != nil {
+				writeSave(w, err)
+				return
+			}
+			if returnedBeam {
+				fail(w, http.StatusConflict, "هویت این چله به سابقه برگشت نورد متصل است و قابل تغییر نیست")
 				return
 			}
 		}
