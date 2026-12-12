@@ -1655,15 +1655,6 @@ func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "شماره چله تکراری است؛ برای ردیابی صحیح یک شماره یکتا وارد کنید")
 			return
 		}
-		sent, returned := a.warperYarnAmounts(pich, mosh, p.Hambaft, nakh, p.ID)
-		if sent <= 0 {
-			fail(w, 400, "برای این مالک، هم‌بافت و نوع نخ هیچ خروجی به چله‌پیچ انتخاب‌شده ثبت نشده است")
-			return
-		}
-		if returned+p.Weight > sent+0.001 {
-			fail(w, 400, fmt.Sprintf("وزن چله از مانده نخ نزد چله‌پیچ بیشتر است؛ مانده قابل ثبت %.3f کیلوگرم", sent-returned))
-			return
-		}
 		a.saveChelleReturn(w, r, p, nakh, pich, mosh, kod)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
