@@ -1,6 +1,9 @@
 package main
 
-import "database/sql"
+import (
+	"database/sql"
+	"strings"
+)
 
 // loadingInvoiceStatusForMutationTx returns an active or completed physical
 // loading session for an invoice while locking the session row on PostgreSQL.
