@@ -1,0 +1,78 @@
+# وضعیت پیشرفت ممیزی Textile ERP — v4.1
+
+**تاریخ ثبت:** 2026-12-12  
+**مخزن:** `khosravi1977/textile-erp-cloud`  
+**Commit مبنای ممیزی:** `51cf88e6d93a66930abc124033304fc311d970a0`  
+**شاخه اصلاحات:** `fix/operational-stock-and-delete-safety`  
+**Pull Request:** [#144](https://github.com/khosravi1977/textile-erp-cloud/pull/144)  
+**Issue پیگیری اصلی:** [#130](https://github.com/khosravi1977/textile-erp-cloud/issues/130)
+
+> این سند برای تحویل کار به عامل/تیم بعدی است. پیش از هر ادامه، HEAD واقعی شاخه و وضعیت Actions را از GitHub دوباره بخوانید؛ SHA ثبت‌شده در این سند فقط خط مبنای Snapshot اولیه است.
+
+## 1. وضعیت کلی
+
+| بخش | وضعیت | توضیح |
+|---|---|---|
+| بازیابی MASTER PROMPT v4.1 | تکمیل | فایل کامل 1,220 خطی در گفت‌وگو خوانده شد. |
+| احراز Commit و ساختار مخزن | تکمیل | Tree کامل، 442 فایل و 92 دایرکتوری؛ Commit مبنا ثبت شد. |
+| فاز صفر — وضعیت دسترسی و محیط | ناقص | سورس و GitHub Actions قابل دسترسی؛ دیتابیس زنده، بکاپ Production، Restore و Stage مستقل احراز نشده‌اند. |
+| ممیزی جریان مواد عملیاتی | در حال انجام | ورود نخ، خروج به چله‌پیچ، برگشت چله، گره/تخصیص ماشین، نخ سالن، پود انتقالی، تولید، ضایعات، طاقه و فاکتور خروج بررسی شده‌اند؛ نگاشت کامل تمام شاخه‌ها هنوز باقی است. |
+| امنیت چندمستاجری مالی/عملیاتی | یافته‌های اولیه ثبت شده | RLS/runtime role و search_path نیازمند بررسی و تست ایزوله‌اند. |
+| اصلاحات عملیاتی | در PR #144 | فقط روی شاخه مجزا؛ main و Production تغییر نکرده‌اند. |
+| تست‌های نسخه نهایی | در حال اجرا | در زمان ثبت این Snapshot، Firewall روی HEAD قبلی موفق و CI اصلی روی HEAD جاری هنوز در حال اجرا بود. نتیجه نهایی را فقط از Actions بخوانید. |
+| Production E2E و Reconciliation | BLOCKED | دسترسی احراز‌شده به DB/VPS/Stage در این نشست موجود نبود. |
+
+## 2. معماری احراز‌شده در سورس
+
+- Backendها سه ماژول Go مستقل هستند: `financial`، `operational_cycle_go` و `portal_server`.
+- Frontendهای مالی و عملیاتی با React/Vite ساخته می‌شوند.
+- پایگاه داده اصلی در Compose برابر PostgreSQL 16 است؛ SQLite برای داده قدیمی/تست/انتقال نیز در کد پشتیبانی می‌شود.
+- Redis، Docker Compose و اجزای مانیتورینگ Prometheus/Grafana در Manifestها حضور دارند.
+- بخش عملیاتی PostgreSQL از Schema مجزا برای Tenantها استفاده می‌کند و جداول عملیاتی را در فهرست `operationalTenantTables` جابه‌جا/مهاجرت می‌کند.
+- مبنای اولیه: Tree شامل 442 blob؛ 192 فایل Go و 37 فایل SQL.
+
+## 3. اصلاحات انجام‌شده در PR #144
+
+1. کنترل موجودی تخصیص نخ به سالن و مرجوعی نخ به داخل تراکنش و پس از گرفتن قفل مشترک منتقل شد.
+2. ثبت/ویرایش/حذف ورود نخ و ثبت/ویرایش/حذف خروج نخ در تراکنش و با قفل مشترک قرار گرفت؛ کاهش یا حذف ورود نخِ تخصیص‌یافته/مصرف‌شده رد می‌شود.
+3. ویرایش یا حذف خروج نخ به چله‌پیچ که مبنای وزن چله برگشتی است، وقتی مانده را از وزن چله‌های ثبت‌شده کمتر کند، رد می‌شود.
+4. ثبت و ویرایش چله، مانده خروج نخ نزد چله‌پیچ را پس از قفل و داخل همان تراکنش دوباره محاسبه می‌کند؛ بررسی قدیمی پیش از تراکنش حذف شد.
+5. یکتایی شماره چله در تراکنش و پس از قفل کنترل می‌شود؛ تغییر هویت چله دارای وابستگی‌های پایین‌دست متوقف می‌شود.
+6. حذف چله/گره، طاقه، خروج نورد خالی، ضایعات، فرمول ماشین و فاکتور خروج، شناسه و وجود رکورد و وابستگی‌های مهم را کنترل می‌کند؛ بازسازی مصرف در تراکنش انجام می‌شود.
+7. حذف و ویرایش خروج نورد خالی پس از ثبت چله برگشتی محافظت می‌شود؛ ویرایش نورد قبلی/جدید با قفل‌های مرتب‌شده انجام می‌شود.
+8. پاک‌سازی سیکل فقط برای نقش admin مجاز و در یک تراکنش همراه با قفل مشترک انجام می‌شود؛ UI نیز مطابق ساختار واقعی `session.user.role` تنظیم شده است.
+9. برای حفظ Guard سقف اندازه فایل، توابع mutation از `main.go` به `stock_mutation_handlers.go` منتقل شدند.
+
+## 4. فایل‌های کد مهم برای ادامه
+
+- `operational_cycle_go/cmd/server/stock_mutation_handlers.go`: کنترل موجودی و mutationهای نخ/سالن/طاقه/پاک‌سازی.
+- `operational_cycle_go/cmd/server/chelle_return.go`: ثبت و ویرایش چله، قفل نورد، کنترل مانده نخ چله‌پیچ و یکتایی شماره چله.
+- `operational_cycle_go/cmd/server/main.go`: مسیرهای حذف چله، گره، نورد خالی، ضایعات، فرمول و فاکتور خروج.
+- `operational_cycle_go/web/src/App.jsx`: نمایش کنترل پاک‌سازی برای مدیر.
+- `operational_cycle_go/cmd/server/operations_acceptance_test.go`: تست‌های رگرسیون افزوده‌شده.
+
+## 5. ریسک‌های باز با اولویت
+
+- **HIGH — SEC-RLS-001:** Compose از `DB_USER` هم برای `POSTGRES_USER` و هم برای API runtime استفاده می‌کند؛ نمونه مقدار `erp_user` است. در Docker Official Postgres، `POSTGRES_USER` نقش superuser می‌سازد. Migrationهای RLS در بخش عمده جداول فقط ENABLE دارند و نقش superuser RLS را دور می‌زند. این پیکربندی خلأ کنترل دفاعی را تأیید می‌کند، اما نشت واقعی بین مشتریان اثبات نشده و نقش واقعی Production نیز مشاهده نشده است.
+- **HIGH — OPS-TENANT-001:** `serializeDatabaseAccess` خطاهای تغییر/بازگردانی `search_path` را نادیده می‌گیرد؛ باید fail-closed و با تست PostgreSQL ایزوله شود.
+- **HIGH — SEC-RLS-002:** `normalizeCompanyID` در صورت نبود CompanyID، مقدار 1 را برمی‌گرداند؛ تمام call-siteها و مسیرهای خارج از middleware باید بررسی شوند.
+- **MEDIUM — FIN-STARTUP-001:** خطای اجرای Migration/EnsureFinancialUsers در API مالی فقط log می‌شود و سرویس ادامه می‌یابد؛ fail-fast/readiness باید طراحی شود.
+- **BLOCKED:** دسترسی مستقیم Production DB، backup، restore، staging و Reconciliation مشتریان برقرار نشده است.
+
+## 6. قواعد ادامه برای عامل بعدی
+
+1. HEAD شاخه `fix/operational-stock-and-delete-safety` و وضعیت PR #144 را دوباره از GitHub بخوان.
+2. اجرای CI مربوط به دقیق‌ترین HEAD را مبنا قرار بده؛ نتیجه commit قبلی را به commit جدید تعمیم نده.
+3. هیچ PASS بدون اجرای تست و مشاهده نتیجه گزارش نشود.
+4. آزمون‌های PostgreSQL/CI را از تست‌های SQLite تفکیک کن.
+5. اصلاحات RLS/runtime role، search_path و Production migration را بدون محیط Stage/backup/rollback قابل اثبات اجرا یا Merge نکن.
+6. هیچ Merge، Release یا Production deployment بدون Gateهای v4.1 و شواهد rollback انجام نشود.
+7. در گزارش پوشش از وضعیت‌های MEASURED / NOT_APPLICABLE / NOT_VERIFIED / BLOCKED / INCONCLUSIVE استفاده کن؛ درصد ساختگی نساز.
+
+## 7. اقدام بعدی
+
+- دریافت نتیجه نهایی CI برای HEAD فعلی PR #144.
+- رفع هر شکست تست و اجرای مجدد تا نتیجه سبز کامل.
+- تکمیل نگاشت F01–F11 و Relation Map برای تمام جدول‌ها و APIهای عملیاتی/مالی.
+- تکمیل گزارش Tenant Isolation، DB Role و fail-closed search_path در محیط ایزوله.
+- ادامه ممیزی 20 حوزه تخصصی به‌صورت Workstreamهای مشخص؛ استقلال Agent جداگانه ادعا نشود.
