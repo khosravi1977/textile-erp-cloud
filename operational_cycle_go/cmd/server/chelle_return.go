@@ -3,11 +3,11 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"sort"
 	"strconv"
-	"strings"
 )
 
 type chelleEntry struct {
