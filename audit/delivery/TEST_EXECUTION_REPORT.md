@@ -139,12 +139,3 @@
 - PostgreSQL docs تصریح می‌کند superuserها RLS را bypass می‌کنند. مرجع رسمی: https://www.postgresql.org/docs/current/ddl-rowsecurity.html و https://docs.docker.com/guides/postgresql/immediate-setup-and-data-persistence/.
 
 **وضعیت:** کد Operational روی HEAD `d2a9534...` پاس شده؛ PR کامل هنوز تا اتمام full CI و حل Release Gate امنیت نقش runtime، بازبینی مستقل و Stage backup/restore آماده Merge یا Production نیست.
-
-
-## یافته و تست جدید — تفکیک مالک در مانده نخ چله‌پیچی
-
-- HEAD قبلی قبل از اصلاح: `dbf04aff445f7a9bbfb746234d4a1306cb991697`.
-- `warperYarnAmountsTx` در آن نسخه شرط مالک را با یک OR غیرمحدودکننده ترکیب می‌کرد؛ dispatch سایر مالکان با همان چله‌پیچ/هم‌بافت/نوع نخ ممکن بود در مانده مالک انتخاب‌شده لحاظ شود.
-- اصلاح و تست `TestAcceptanceWarperYarnAmountsAreScopedToOwner` در PR #144 ثبت شد.
-- انتظار تست: ارسال ۴۰kg برای مالک الف و ۶۰kg برای مالک ب به یک چله‌پیچ، در دو محاسبه جداگانه دقیقاً ۴۰kg و ۶۰kg برگرداند.
-- این تست در HEAD پیش از patch اجرا نشده بود؛ وضعیت آن پس از ثبت commit جدید **CI_PENDING** است. نتیجه موفق CI قبلی HEAD dbf04 فقط برای همان نسخه معتبر است.
