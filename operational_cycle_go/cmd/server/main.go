@@ -3335,6 +3335,20 @@ func (a *app) expenses(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &p) {
 			return
 		}
+		if p.ID > 0 {
+			var existing int
+			err := a.queryRow(`SELECT 1 FROM h_rozmare WHERE id_h_rozmare=?`, p.ID).Scan(&existing)
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, http.StatusNotFound, "رکورد هزینه پیدا نشد")
+				return
+			}
+			if err != nil {
+				writeSave(w, err)
+				return
+			}
+			fail(w, http.StatusConflict, "ویرایش هزینه عملیاتی موقتاً غیرفعال است؛ ابتدا باید سند متناظر در حسابداری با ثبت برگشت کنترل‌شده اصلاح شود")
+			return
+		}
 		hazine, err1 := a.nameByID("hazine", "id_hazine", "onvan_hazine", p.HazineID)
 		operator, err2 := a.nameByID("operator_name", "id_operator", "name_operator", p.OperatorID)
 		weaver := ""
@@ -3482,8 +3496,22 @@ func (a *app) expenseByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM h_rozmare WHERE id_h_rozmare=?`, id)))
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه هزینه معتبر نیست")
+		return
+	}
+	var existing int
+	err := a.queryRow(`SELECT 1 FROM h_rozmare WHERE id_h_rozmare=?`, id).Scan(&existing)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "رکورد هزینه پیدا نشد")
+		return
+	}
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	fail(w, http.StatusConflict, "حذف هزینه عملیاتی موقتاً غیرفعال است؛ ابتدا باید سند متناظر در حسابداری با ثبت برگشت کنترل‌شده اصلاح شود")
 }
 
 func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
