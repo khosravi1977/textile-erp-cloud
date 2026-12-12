@@ -3447,24 +3447,49 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) productionWasteByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	var machine, shom string
-	_ = a.queryRow(`SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, id).Scan(&machine, &shom)
-	tx, err := a.db.Begin()
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه ضایعات معتبر نیست")
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		fail(w, 500, err.Error())
+		writeSave(w, err)
 		return
 	}
 	defer tx.Rollback()
-	_, err = txExec(a.dialect, tx, `DELETE FROM production_waste WHERE id_waste=?`, id)
-	if err == nil {
-		err = a.rebuildConsumptionTx(tx, machine, shom)
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
 	}
+	var machine, shom string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, id).Scan(&machine, &shom); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "رکورد ضایعات پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM production_waste WHERE id_waste=?`, id)
 	if err != nil {
-		fail(w, 500, err.Error())
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "رکورد ضایعات پیدا نشد")
+		}
+		return
+	}
+	if err := a.rebuildConsumptionTx(tx, machine, shom); err != nil {
+		writeSave(w, err)
 		return
 	}
 	writeSave(w, tx.Commit())
@@ -3528,22 +3553,49 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) formulaByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	var machine string
-	_ = a.queryRow(`SELECT COALESCE(machine,'') FROM machine_formul WHERE id_formul=?`, id).Scan(&machine)
-	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM machine_formul WHERE id_formul=?`, id)
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه فرمول ماشین معتبر نیست")
+		return
 	}
-	if err == nil {
-		err = a.rebuildMachineConsumptionTx(tx, machine)
-	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		_ = tx.Rollback()
-		fail(w, 500, err.Error())
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
+	var machine string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,'') FROM machine_formul WHERE id_formul=?`, id).Scan(&machine); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "فرمول ماشین پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM machine_formul WHERE id_formul=?`, id)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "فرمول ماشین پیدا نشد")
+		}
+		return
+	}
+	if err := a.rebuildMachineConsumptionTx(tx, machine); err != nil {
+		writeSave(w, err)
 		return
 	}
 	writeSave(w, tx.Commit())
