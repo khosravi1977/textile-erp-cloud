@@ -30,13 +30,14 @@ func main() {
 	}
 	defer postgres.Close()
 
-	// Run migrations
+	// The API must not serve requests against an incomplete schema or without
+	// the required financial administrator bootstrap.
 	migrationsPath := "internal/infrastructure/persistence/postgres/migrations"
-	if err := postgres.RunMigrations(db, migrationsPath); err != nil {
-		log.Printf("⚠️  Migration warning: %v", err)
-	}
-	if err := postgres.EnsureFinancialUsers(db); err != nil {
-		log.Printf("⚠️  User seed warning: %v", err)
+	if err := runRequiredStartupTasks(
+		func() error { return postgres.RunMigrations(db, migrationsPath) },
+		func() error { return postgres.EnsureFinancialUsers(db) },
+	); err != nil {
+		log.Fatalf("Financial database initialization failed; refusing to serve requests: %v", err)
 	}
 
 	// Seed sample data (only in development)
