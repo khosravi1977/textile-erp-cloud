@@ -102,3 +102,19 @@
 - CI/Firewall آخرین HEAD `d3ee9a0...` در زمان این ثبت هنوز در حال اجرا هستند؛ نتیجه نهایی PENDING است.
 - موارد باز: PostgreSQL runtime role/RLS، fail-closed در سایر مسیرهای company context، صحت business key هم‌بافت پود (owner/yarn)، تست خطای cleanup پس از handler و Production backup/restore/reconciliation.
 - هیچ merge، deployment، migration یا تغییر Production انجام نشده است.
+
+
+## 10. هم‌زمانی تخصیص چله/ماشین، تولید و حذف طاقه/فاکتور (2026-12-12)
+
+- HEAD کد ثبت‌شده: abcb8256ec0b0a173848ab9eb707c1ab777d9832؛ PR #144 هنوز Open و روی base commit 51cf88e6 قرار دارد.
+- مسیر gere به فایل مستقل operational_cycle_go/cmd/server/gere_handlers.go منتقل شد تا Guard سقف اندازه main.go رعایت شود. main.go در HEAD فعلی 6334 خط است (سقف Guard برابر 6538).
+- ثبت/ویرایش تخصیص گره اکنون در transaction و پس از گرفتن lockSalonMaterials، رکورد قدیمی گره و چله مقصد را دوباره می‌خواند. تغییر ماشین چله‌ای که در گردش نخ سالن، تولید، ضایعات یا خروج نورد استفاده شده با 409 متوقف می‌شود.
+- nakhSalon و salon پس از lock مشترک، machine/beam identity و snapshot را دوباره بررسی می‌کنند تا داده pre-transaction stale وارد موجودی/تولید نشود.
+- تست‌های جدید: TestAcceptanceGereCannotMoveUsedChelleToAnotherMachine و TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock.
+- مسیر حذف طاقه در stock_mutation_handlers.go اکنون برای PostgreSQL همان ردیف salon را با FOR UPDATE قفل می‌کند؛ فاکتور خروج و تأیید بارگیری نیز از helper tagheForUpdate استفاده می‌کنند. پس از قفل، dependencyهای f_khor, loading_session_items, loading_reservations بازبینی می‌شوند.
+- تست جدید TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock دو pool/API مستقل را در رقابت ثبت فاکتور و حذف طاقه اجرا می‌کند؛ invariant پذیرش: فاکتور/طاقه هرگز از هم جدا نشوند.
+- CI run 48972762777 برای HEAD abcb825: مرحله Operational tests = SUCCESS؛ شامل تست‌های PostgreSQL تازه. Financial tests/migrations، Portal، UI builds قبلاً در همان job success شده‌اند. مراحل Telegram relay، Telegram proxy، Compose و Kustomize هنوز در زمان Snapshot تکمیل نشده بودند.
+- Firewall run مربوط به همان SHA 48972762782 در صف/در انتظار اجرا بود؛ نتیجه نهایی PENDING.
+- CI قبلی شکست خورد: در HEAD 9a2e772 تست قدیمی برای وضعیت چله غیرفعال 400 انتظار داشت، درحالی‌که قرارداد جدید 409 است؛ همچنین فایل main.go از سقف 6538 خط عبور کرده بود. تست با 409 هماهنگ شد، gere handlers به فایل مستقل منتقل شدند و import بلااستفاده strings حذف شد. آخرین Operational tests step موفق است.
+- یافته‌های جدید D-OPS-008 (race تخصیص چله/ماشین در برابر نخ سالن) و D-OPS-009 (race فاکتور خروج در برابر حذف طاقه) در Defect Register ثبت شدند.
+- Merge/Deployment/Production/DB زنده همچنان انجام نشده‌اند.
