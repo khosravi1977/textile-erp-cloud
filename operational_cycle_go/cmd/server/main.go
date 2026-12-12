@@ -2726,6 +2726,23 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if p.InvoiceNo != p.OldNo {
+			exceptSessionID := ""
+			if loading != nil {
+				exceptSessionID = loading.ID
+			}
+			protected, checkErr := a.completedLoadingInvoiceConflictExcept(tx, p.InvoiceNo, exceptSessionID)
+			if checkErr != nil {
+				_ = tx.Rollback()
+				writeSave(w, checkErr)
+				return
+			}
+			if protected {
+				_ = tx.Rollback()
+				fail(w, http.StatusConflict, "شماره فاکتور جدید به سابقه بارگیری فعال یا تکمیل‌شده دیگری متصل است")
+				return
+			}
+		}
 		conflict := false
 		sort.Strings(p.Items)
 		for _, code := range p.Items {
