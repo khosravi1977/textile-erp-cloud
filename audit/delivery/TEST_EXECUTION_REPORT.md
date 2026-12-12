@@ -19,6 +19,23 @@
 | `37ea16c81836f3efff2597e6c46ff0abafd658d6` / Firewall run `48950560069` | Firewall | SUCCESS | نسخه قبلی Guard را پاس کرد. |
 | HEAD فعلی پس از این Snapshot | CI / Firewall | باید از Actions بازخوانی شود | هر commit جدید run تازه ایجاد می‌کند؛ نتیجه HEAD قبلی برای HEAD جدید PASS محسوب نمی‌شود. |
 
+## تکمیل تست‌های PR #144 پس از Snapshot قبلی
+
+| Commit / Run | نوع | نتیجه | تفسیر |
+|---|---|---|---|
+| `94a97ef5fd4341dc18d2f463cfe648a74295c108` / CI run `48971463131` | CI اصلی | SUCCESS | تمام مراحل quality job شامل Operational tests، PostgreSQL tenant integration، هر دو frontend، Portal، Telegram، Compose و Kustomize پاس شدند. تست reset غیرفعال و حفظ داده نیز در همین HEAD اجرا شد. |
+| `94a97ef5fd4341dc18d2f463cfe648a74295c108` / Firewall run `48971463201` | Firewall + commit-lint | SUCCESS | Guardها و commit-lint موفق شدند. |
+| `d3ee9a0b4c6a4d32bcb389287363630758b52f49` / CI run `48971852357` | CI اصلی | IN PROGRESS | پس از افزودن PostgreSQL test برای رقابت دو نمونه API و fault-injection مربوط به search_path؛ نتیجه این SHA هنوز نهایی نشده است. |
+| `d3ee9a0b4c6a4d32bcb389287363630758b52f49` / Firewall run `48971852364` | Firewall + commit-lint | IN PROGRESS در زمان Snapshot | نتیجه همان HEAD را دوباره از Actions بررسی کنید. |
+
+### تست‌های جدید در HEAD جاری
+
+- `TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock`: دو نمونه مستقل API با دو pool مجزای PostgreSQL برای یک tenant، هم‌زمان تلاش می‌کنند ۶۰+۶۰ کیلوگرم از موجودی ۱۰۰ کیلوگرمی را به سالن تخصیص دهند. انتظار: دقیقاً یک درخواست موفق، یک درخواست ردشده، مانده انبار ۴۰kg و تخصیص کل ۶۰kg.
+- `TestOperationalSearchPathDefaultResetFailureRejectsRequest`: با تزریق خطا در انتخاب schema پیش‌فرض، انتظار 500 و عدم اجرای handler.
+- `TestOperationalSearchPathTenantSelectionFailureRejectsRequest`: با تزریق خطا در انتخاب schema tenant، انتظار تلاش برای بازگرداندن schema پیش‌فرض، پاسخ 500 و عدم اجرای handler.
+
+این سه تست به HEAD `d3ee9a0...` اضافه شده‌اند؛ تا مشاهده نتیجه run همان SHA، وضعیت آن‌ها **PENDING** است.
+
 ## Failure واقعی و اقدام اصلاحی
 
 لاگ CI run `48950353273`:
@@ -51,11 +68,11 @@
 
 ## آنچه هنوز تست نشده است
 
-- PostgreSQL concurrent writers با دو session و دو API هم‌زمان برای yarn/beam/stock.
-- Test برای خطای rollback در وسط reset چرخه.
+- PostgreSQL concurrent writers برای سایر جریان‌های yarn/beam/stock فراتر از سناریوی رقابت تخصیص سالنِ افزوده‌شده در HEAD جاری.
+- Test برای خطای rollback در مسیرهای حذف/اصلاح تراکنشی؛ reset کلی اکنون غیرفعال است و حذف عملیاتی دسته‌جمعی اجرا نمی‌شود.
 - restore واقعی backup در Stage و rollback release.
 - Tenant isolation با نقش runtime غیر-superuser و NOBYPASSRLS.
-- تزریق خطا در `search_path` و اثبات fail-closed.
+- خطای انتخاب schema پیش‌فرض و tenant با fault injection افزوده شده و منتظر نتیجه CI روی HEAD جاری است؛ خطای reset پس از پایان handler و بازیابی اتصال هنوز نیاز به تست PostgreSQL مستقل دارد.
 - Production E2E و reconciliation داده واقعی.
 
 **قاعده:** تا زمانی که run آخرین HEAD به نتیجه success نرسیده، PR #144 سبز یا آماده Merge نیست.
