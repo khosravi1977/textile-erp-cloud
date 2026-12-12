@@ -441,6 +441,23 @@ func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p.ID > 0 {
+			old, readErr := a.readWarperExitTx(tx, p.ID)
+			if readErr != nil {
+				if errors.Is(readErr, sql.ErrNoRows) {
+					fail(w, http.StatusNotFound, "رکورد خروج نخ پیدا نشد")
+				} else {
+					writeSave(w, readErr)
+				}
+				return
+			}
+			next := warperExitMovement{
+				ID: p.ID, Warper: p.MoshName, Owner: p.OwnerMosh, Hambaft: p.Hambaft,
+				Yarn: p.NakhName, Destination: p.DestinationType, Weight: p.Weight,
+			}
+			if err := a.ensureWarperExitPreservesReturnsTx(tx, old, &next); err != nil {
+				fail(w, http.StatusConflict, err.Error())
+				return
+			}
 			result, updateErr := txExec(a.dialect, tx, `UPDATE nakh_khor SET hambaft_nakh_khor=?, w_vor_nakh_khor=?, moshname_nakh_khor=?, nakh_name_nakh_khor=?, owner_mosh_nakh_khor=?, destination_type_nakh_khor=? WHERE id_nakh_khor=?`, p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType, p.ID)
 			if updateErr != nil {
 				writeSave(w, updateErr)
@@ -492,6 +509,19 @@ func (a *app) nakhKhorByID(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	if err := a.lockSalonMaterials(tx); err != nil {
 		writeSave(w, err)
+		return
+	}
+	old, err := a.readWarperExitTx(tx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "رکورد خروج نخ پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	if err := a.ensureWarperExitPreservesReturnsTx(tx, old, nil); err != nil {
+		fail(w, http.StatusConflict, err.Error())
 		return
 	}
 	result, err := txExec(a.dialect, tx, `DELETE FROM nakh_khor WHERE id_nakh_khor=?`, id)
@@ -654,4 +684,71 @@ func (a *app) resetCycle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeSave(w, tx.Commit())
+}
+
+
+type warperExitMovement struct {
+	ID          int64
+	Warper      string
+	Owner       string
+	Hambaft     string
+	Yarn        string
+	Destination string
+	Weight      float64
+}
+
+func (a *app) readWarperExitTx(tx *sql.Tx, id int64) (warperExitMovement, error) {
+	var item warperExitMovement
+	err := txQueryRow(a.dialect, tx, `SELECT id_nakh_khor,COALESCE(moshname_nakh_khor,''),COALESCE(owner_mosh_nakh_khor,''),COALESCE(hambaft_nakh_khor,''),COALESCE(nakh_name_nakh_khor,''),COALESCE(destination_type_nakh_khor,'warper'),ABS(COALESCE(w_vor_nakh_khor,0)) FROM nakh_khor WHERE id_nakh_khor=?`, id).Scan(
+		&item.ID, &item.Warper, &item.Owner, &item.Hambaft, &item.Yarn, &item.Destination, &item.Weight,
+	)
+	return item, err
+}
+
+// ensureWarperExitPreservesReturnsTx prevents deleting or changing a yarn exit
+// after a beam (chelle) has already been registered against that warper/yarn.
+// Legacy exits without owner_mosh retain the existing fallback semantics.
+func (a *app) ensureWarperExitPreservesReturnsTx(tx *sql.Tx, old warperExitMovement, replacement *warperExitMovement) error {
+	if old.Destination != "" && old.Destination != "warper" {
+		return nil
+	}
+	owners, err := tx.Query(rebind(a.dialect, `SELECT DISTINCT COALESCE(mosh_chelle,'') FROM chelle
+		WHERE pich_chelle=? AND hambaft_chelle=? AND nakh_chelle=?`), old.Warper, old.Hambaft, old.Yarn)
+	if err != nil {
+		return err
+	}
+	defer owners.Close()
+	for owners.Next() {
+		var owner string
+		if err := owners.Scan(&owner); err != nil {
+			return err
+		}
+		var sent, returned float64
+		if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
+			WHERE moshname_nakh_khor=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=?
+			AND COALESCE(destination_type_nakh_khor,'warper')='warper'
+			AND (COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=? OR COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=moshname_nakh_khor)
+			AND id_nakh_khor<>?`, old.Warper, old.Hambaft, old.Yarn, owner, old.ID).Scan(&sent); err != nil {
+			return err
+		}
+		if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(w_chelle),0) FROM chelle
+			WHERE pich_chelle=? AND mosh_chelle=? AND hambaft_chelle=? AND nakh_chelle=?`,
+			old.Warper, owner, old.Hambaft, old.Yarn).Scan(&returned); err != nil {
+			return err
+		}
+		if replacement != nil && replacement.Destination == "warper" &&
+			replacement.Warper == old.Warper && replacement.Hambaft == old.Hambaft && replacement.Yarn == old.Yarn {
+			effectiveOwner := strings.TrimSpace(replacement.Owner)
+			if effectiveOwner == "" {
+				effectiveOwner = replacement.Warper
+			}
+			if effectiveOwner == owner || effectiveOwner == replacement.Warper {
+				sent += replacement.Weight
+			}
+		}
+		if sent+0.001 < returned {
+			return fmt.Errorf("این خروج نخ مبنای ثبت چله‌های برگشتی است؛ مانده خروج پس از این تغییر %.3f کیلوگرم و وزن چله‌های ثبت‌شده %.3f کیلوگرم خواهد بود", sent, returned)
+		}
+	}
+	return owners.Err()
 }
