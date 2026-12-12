@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -169,5 +171,157 @@ func TestPostgresOperationalTenantIsolation(t *testing.T) {
 	}
 	if returnedAt == "" || returnedChelle != "CH-TEST" {
 		t.Fatalf("empty beam return was not linked: returned_at=%q chelle=%q", returnedAt, returnedChelle)
+	}
+}
+
+
+// TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock verifies the
+// stock advisory transaction lock across two independent API instances and
+// separate PostgreSQL connection pools. SQLite tests cannot prove this because
+// lockSalonMaterials intentionally becomes a no-op for SQLite.
+func TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN is not configured")
+	}
+
+	schema := fmt.Sprintf("tenant_stock_lock_%d", time.Now().UnixNano())
+	openApp := func() *app {
+		db, err := sql.Open("postgres", dsn)
+		if err != nil {
+			t.Fatalf("open PostgreSQL pool: %v", err)
+		}
+		db.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = db.Close() })
+		application := &app{
+			db: db, dialect: "postgres", dbLabel: "stock-lock-integration",
+			defaultSchema: schema, sessions: map[string]sessionInfo{},
+		}
+		if _, err := db.Exec(`CREATE SCHEMA ` + quoteIdent(schema)); err != nil {
+			t.Fatalf("create isolated schema: %v", err)
+		}
+		if err := application.setSearchPath(schema); err != nil {
+			t.Fatalf("set isolated schema: %v", err)
+		}
+		if err := application.migrate(); err != nil {
+			t.Fatalf("migrate isolated schema: %v", err)
+		}
+		return application
+	}
+
+	first := openApp()
+	// The second instance uses its own sql.DB pool/connection but the same
+	// tenant schema, simulating two replicas handling the same tenant.
+	secondDB, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = secondDB.Close() })
+	second := &app{
+		db: secondDB, dialect: "postgres", dbLabel: "stock-lock-integration-second",
+		defaultSchema: schema, sessions: map[string]sessionInfo{},
+	}
+	if err := second.setSearchPath(schema); err != nil {
+		t.Fatalf("set second instance schema: %v", err)
+	}
+	if err := second.migrate(); err != nil {
+		t.Fatalf("migrate second instance schema: %v", err)
+	}
+	defer func() {
+		_, _ = first.db.Exec(`DROP SCHEMA IF EXISTS ` + quoteIdent(schema) + ` CASCADE`)
+	}()
+
+	owner := fmt.Sprintf("owner-lock-%d", time.Now().UnixNano())
+	yarn := fmt.Sprintf("yarn-lock-%d", time.Now().UnixNano())
+	warper := fmt.Sprintf("warper-lock-%d", time.Now().UnixNano())
+	beam := fmt.Sprintf("beam-lock-%d", time.Now().UnixNano())
+	if _, err := first.exec(`INSERT INTO mosh_name(name_mosh) VALUES(?)`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.exec(`INSERT INTO nakh_name(name_nakh_name) VALUES(?)`, yarn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.exec(`INSERT INTO chellepich(name_chellepich) VALUES(?)`, warper); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.exec(`INSERT INTO kod_navard(kod_kod_navard) VALUES(?)`, beam); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.exec(`INSERT INTO nakh_vor
+		(tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor)
+		VALUES(?,?,?,?,?)`, jalaliToday(), "HB-WEFT-LOCK", 100, owner, yarn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.exec(`INSERT INTO chelle
+		(tarikh_chelle,shom_chelle,nakh_chelle,w_chelle,pich_chelle,mosh_chelle,hambaft_chelle,codnavard_chelle,machin_chelle)
+		VALUES(?,?,?,?,?,?,?,?,?)`, jalaliToday(), "CH-STOCK-LOCK", yarn, 100, warper, owner, "HB-WARP", beam, "M-LOCK"); err != nil {
+		t.Fatal(err)
+	}
+	var chelleID int64
+	if err := first.queryRow(`SELECT id_chelle FROM chelle WHERE shom_chelle=?`, "CH-STOCK-LOCK").Scan(&chelleID); err != nil {
+		t.Fatal(err)
+	}
+
+	type outcome struct {
+		status int
+		body   string
+	}
+	start := make(chan struct{})
+	outcomes := make(chan outcome, 2)
+	var wg sync.WaitGroup
+	attempt := func(application *app) {
+		defer wg.Done()
+		<-start
+		payload := map[string]any{
+			"machine": "M-LOCK", "ham_nakh": "HB-WEFT-LOCK", "weight": 60,
+			"chelle_id": chelleID, "mosh_name": owner, "nakh_name": yarn,
+			"vor_khor": "vorud",
+		}
+		body, err := json.Marshal(payload)
+		if err != nil {
+			outcomes <- outcome{status: http.StatusInternalServerError, body: err.Error()}
+			return
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/nakh-salon", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		application.nakhSalon(response, request)
+		outcomes <- outcome{status: response.Code, body: response.Body.String()}
+	}
+
+	wg.Add(2)
+	go attempt(first)
+	go attempt(second)
+	close(start)
+	wg.Wait()
+	close(outcomes)
+
+	successes, rejected := 0, 0
+	for result := range outcomes {
+		switch result.status {
+		case http.StatusOK:
+			successes++
+		case http.StatusBadRequest, http.StatusConflict:
+			rejected++
+		default:
+			t.Fatalf("unexpected allocation response: status=%d body=%s", result.status, result.body)
+		}
+	}
+	if successes != 1 || rejected != 1 {
+		t.Fatalf("expected exactly one 60kg allocation to succeed against 100kg stock; success=%d rejected=%d", successes, rejected)
+	}
+	balance := first.warehouseYarnBalance(owner, "HB-WEFT-LOCK", yarn, 0, 0)
+	if math.Abs(balance-40) > 0.001 {
+		t.Fatalf("warehouse balance after competing allocations is %.3fkg; want 40kg", balance)
+	}
+	var allocated float64
+	if err := first.queryRow(`SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon
+		WHERE mosh_name_nakh_salon=? AND ham_nakh_salon=? AND nakh_name_nakh_salon=?`,
+		owner, "HB-WEFT-LOCK", yarn).Scan(&allocated); err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(allocated-60) > 0.001 {
+		t.Fatalf("hall allocation total is %.3fkg; want 60kg", allocated)
 	}
 }
