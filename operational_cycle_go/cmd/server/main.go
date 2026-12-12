@@ -1646,15 +1646,68 @@ func (a *app) nakhVor(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "همبافت و وزن را کامل وارد کنید")
 			return
 		}
+		p.Hambaft = strings.TrimSpace(p.Hambaft)
+		tx, err := a.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		defer tx.Rollback()
+		if err := a.lockSalonMaterials(tx); err != nil {
+			writeSave(w, err)
+			return
+		}
 		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_vor SET hambaft_nakh_vor=?, w_vor_nakh_vor=?, moshname_nakh_vor=?, nakh_name_nakh_vor=? WHERE id_nakh_vor=?`, p.Hambaft, p.Weight, mosh, nakh, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_yarn_in", p.ID)
+			var oldOwner, oldHambaft, oldYarn string
+			var oldWeight float64
+			if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(moshname_nakh_vor,''),COALESCE(hambaft_nakh_vor,''),COALESCE(nakh_name_nakh_vor,''),COALESCE(w_vor_nakh_vor,0) FROM nakh_vor WHERE id_nakh_vor=?`, p.ID).Scan(&oldOwner, &oldHambaft, &oldYarn, &oldWeight); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					fail(w, http.StatusNotFound, "رکورد ورود نخ پیدا نشد")
+				} else {
+					writeSave(w, err)
+				}
+				return
+			}
+			oldBalance, err := a.warehouseYarnBalanceTx(tx, oldOwner, oldHambaft, oldYarn, 0, 0)
+			if err != nil {
+				writeSave(w, err)
+				return
+			}
+			balanceAfterEdit := oldBalance - oldWeight
+			if oldOwner == mosh && strings.TrimSpace(oldHambaft) == p.Hambaft && oldYarn == nakh {
+				balanceAfterEdit += p.Weight
+			}
+			if balanceAfterEdit < -0.001 {
+				fail(w, http.StatusConflict, "کاهش یا تغییر این ورود نخ باعث منفی شدن موجودیِ قبلاً تخصیص‌یافته می‌شود")
+				return
+			}
+			result, updateErr := txExec(a.dialect, tx, `UPDATE nakh_vor SET hambaft_nakh_vor=?, w_vor_nakh_vor=?, moshname_nakh_vor=?, nakh_name_nakh_vor=? WHERE id_nakh_vor=?`, p.Hambaft, p.Weight, mosh, nakh, p.ID)
+			if updateErr != nil {
+				writeSave(w, updateErr)
+				return
+			}
+			if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+				if rowsErr != nil {
+					writeSave(w, rowsErr)
+				} else {
+					fail(w, http.StatusNotFound, "رکورد ورود نخ پیدا نشد")
+				}
+				return
 			}
 		} else {
-			_, err = a.exec(`INSERT INTO nakh_vor (tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor) VALUES (?,?,?,?,?)`, jalaliToday(), p.Hambaft, p.Weight, mosh, nakh)
+			if _, err := txExec(a.dialect, tx, `INSERT INTO nakh_vor (tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor) VALUES (?,?,?,?,?)`, jalaliToday(), p.Hambaft, p.Weight, mosh, nakh); err != nil {
+				writeSave(w, err)
+				return
+			}
 		}
-		writeSave(w, err)
+		if err := tx.Commit(); err != nil {
+			writeSave(w, err)
+			return
+		}
+		if p.ID > 0 {
+			a.resolveMismatchReports("operational_yarn_in", p.ID)
+		}
+		writeSave(w, nil)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -2163,21 +2216,53 @@ func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "اطلاعات خروج نخ کامل نیست")
 			return
 		}
-		available := a.warehouseYarnBalance(p.OwnerMosh, p.Hambaft, p.NakhName, p.ID, 0)
-		if p.Weight > available+0.001 {
-			fail(w, 400, fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل خروج %.3f کیلوگرم", available))
+		tx, err := a.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeSave(w, err)
 			return
 		}
-		var err error
+		defer tx.Rollback()
+		if err := a.lockSalonMaterials(tx); err != nil {
+			writeSave(w, err)
+			return
+		}
+		available, err := a.warehouseYarnBalanceTx(tx, p.OwnerMosh, p.Hambaft, p.NakhName, p.ID, 0)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		if p.Weight > available+0.001 {
+			fail(w, http.StatusBadRequest, fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل خروج %.3f کیلوگرم", available))
+			return
+		}
 		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_khor SET hambaft_nakh_khor=?, w_vor_nakh_khor=?, moshname_nakh_khor=?, nakh_name_nakh_khor=?, owner_mosh_nakh_khor=?, destination_type_nakh_khor=? WHERE id_nakh_khor=?`, p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_yarn_out", p.ID)
+			result, updateErr := txExec(a.dialect, tx, `UPDATE nakh_khor SET hambaft_nakh_khor=?, w_vor_nakh_khor=?, moshname_nakh_khor=?, nakh_name_nakh_khor=?, owner_mosh_nakh_khor=?, destination_type_nakh_khor=? WHERE id_nakh_khor=?`, p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType, p.ID)
+			if updateErr != nil {
+				writeSave(w, updateErr)
+				return
+			}
+			if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+				if rowsErr != nil {
+					writeSave(w, rowsErr)
+				} else {
+					fail(w, http.StatusNotFound, "رکورد خروج نخ پیدا نشد")
+				}
+				return
 			}
 		} else {
-			_, err = a.exec(`INSERT INTO nakh_khor (tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor) VALUES (?,?,?,?,?,?,?)`, jalaliToday(), p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType)
+			if _, err := txExec(a.dialect, tx, `INSERT INTO nakh_khor (tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor) VALUES (?,?,?,?,?,?,?)`, jalaliToday(), p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType); err != nil {
+				writeSave(w, err)
+				return
+			}
 		}
-		writeSave(w, err)
+		if err := tx.Commit(); err != nil {
+			writeSave(w, err)
+			return
+		}
+		if p.ID > 0 {
+			a.resolveMismatchReports("operational_yarn_out", p.ID)
+		}
+		writeSave(w, nil)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
