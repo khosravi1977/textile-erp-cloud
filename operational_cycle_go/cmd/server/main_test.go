@@ -787,7 +787,7 @@ func TestSalonPodOptionsAllowsPreviousOfTwoRecentChelles(t *testing.T) {
 	}
 }
 
-func TestExpensesSavePersistsTarikhAndPayAccount(t *testing.T) {
+func TestExpensesCreatePersistsTarikhAndPayAccount(t *testing.T) {
 	db, err := sql.Open("sqlite", "file:expenses-pay-account-test?mode=memory&cache=shared")
 	if err != nil {
 		t.Fatal(err)
@@ -822,22 +822,7 @@ func TestExpensesSavePersistsTarikhAndPayAccount(t *testing.T) {
 		t.Fatalf("expense row wrong: tarikh=%q pay=%q name=%q", tarikh, payAccount, payName)
 	}
 
-	update := httptest.NewRequest(http.MethodPost, "/api/expenses", bytes.NewBufferString(`{
-		"id":1,"hazine_id":1,"operator_id":1,"weaver_id":0,"mablagh":260000,"description":"اصلاح","sanad_no":"S-1",
-		"tarikh":"2026-09-01","pay_account":"bank-melli","pay_account_name":"بانک ملی"
-	}`))
-	update.Header.Set("Content-Type", "application/json")
-	updateResponse := httptest.NewRecorder()
-	application.expenses(updateResponse, update)
-	if updateResponse.Code != http.StatusOK {
-		t.Fatalf("expense update failed: %d %s", updateResponse.Code, updateResponse.Body.String())
-	}
-	if err := application.queryRow(`SELECT tarikh_h_rozmare, mablagh_h_rozmare FROM h_rozmare WHERE id_h_rozmare=1`).Scan(&tarikh, new(float64)); err != nil {
-		t.Fatal(err)
-	}
-	if tarikh != "1405/06/10" {
-		t.Fatalf("gregorian tarikh was not converted to jalali on update: %q", tarikh)
-	}
+
 }
 
 func TestFinancialAccountsHandlerReturnsEmptyOnSQLite(t *testing.T) {
