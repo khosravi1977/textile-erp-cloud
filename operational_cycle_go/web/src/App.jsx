@@ -967,7 +967,7 @@ function InitialData({ lookups, refresh, notify, session }) {
 
     <BasicDataManager basicDefs={basicDefs} lookups={lookups} refresh={refresh} notify={notify} request={api} />
 
-    {String(session?.role || '').toLowerCase() === 'admin' && <section className="panel danger">
+    {String(session?.user?.role || '').toLowerCase() === 'admin' && <section className="panel danger">
 
       <h2>پاک کردن اطلاعات سیکل</h2>
 
