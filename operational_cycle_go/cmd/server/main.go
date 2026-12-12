@@ -3182,24 +3182,34 @@ func (a *app) confirmLoadingTaghe(w http.ResponseWriter, r *http.Request, sessio
 func (a *app) removeLoadingTaghe(w http.ResponseWriter, session loadingSession, code string) {
 	code = strings.TrimSpace(code)
 	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM loading_session_items WHERE session_id=? AND taghe_code=?`, session.ID, code)
+	if err != nil {
+		writeSave(w, err)
+		return
 	}
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=? AND taghe_code=?`, session.ID, code)
+	defer tx.Rollback()
+
+	lockedSession, err := a.loadingSessionByIDForUpdate(tx, session.ID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !a.loadingSessionIsActive(lockedSession)) {
+		fail(w, http.StatusGone, "جلسه بارگیری دیگر فعال نیست")
+		return
 	}
 	if err != nil {
-		if tx != nil {
-			_ = tx.Rollback()
-		}
-		fail(w, http.StatusInternalServerError, err.Error())
+		writeSave(w, err)
+		return
+	}
+	if _, err := txExec(a.dialect, tx, `DELETE FROM loading_session_items WHERE session_id=? AND taghe_code=?`, lockedSession.ID, code); err != nil {
+		writeSave(w, err)
+		return
+	}
+	if _, err := txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=? AND taghe_code=?`, lockedSession.ID, code); err != nil {
+		writeSave(w, err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	a.writeLoadingState(w, session)
+	a.writeLoadingState(w, lockedSession)
 }
 
 func (a *app) findTaghe(code string) (tagheData, error) {
