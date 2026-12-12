@@ -2085,6 +2085,19 @@ func (a *app) emptyBeamOutByID(w http.ResponseWriter, r *http.Request) {
 		writeSave(w, err)
 		return
 	}
+	var currentBeam string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(kod_navard,'') FROM empty_beam_out WHERE id_empty_beam_out=?`, id).Scan(&currentBeam); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	if currentBeam != beam {
+		fail(w, http.StatusConflict, "رکورد خروج هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+		return
+	}
 	var returned bool
 	if err := txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM empty_beam_out e WHERE e.id_empty_beam_out=? AND EXISTS(
 		SELECT 1 FROM chelle c WHERE `+emptyBeamReturnMatch+`))`, id).Scan(&returned); err != nil {
