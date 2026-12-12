@@ -134,3 +134,16 @@
 - Firewall run `48973561020` برای HEAD `776c3df...`: SUCCESS؛ guard self-tests، guards و Portal auth smoke پاس شدند.
 - یافته جدید `D-OPS-010` ثبت شد؛ evidence تست عملیاتی PASS است، اما full CI برای HEAD فعلی هنوز PENDING.
 - هیچ Merge/Deployment/Production/DB زنده‌ای انجام نشده است.
+
+
+## 12. تأیید نقص نقش PostgreSQL در Compose (2026-12-12)
+
+- `deploy/docker-compose.vps.yml:10`: `POSTGRES_USER=${DB_USER}`.
+- `deploy/docker-compose.vps.yml:71` و `:134`: هر دو API همان `DB_USER` را برای اتصال runtime می‌گیرند.
+- `deploy/.env.vps.example:6-7` متغیرهای `DB_APP_USER` و `DB_APP_PASSWORD` دارد، اما Compose آن‌ها را در service env وارد نمی‌کند.
+- `deploy/postgres-init/01-create-app-role.sh` وجود دارد اما در Compose به `/docker-entrypoint-initdb.d` متصل نشده و مسیر اجرای دیگری در این deployment تعریف نشده است. Workflow `publish-images.yml` تصویر `postgres:16-alpine` upstream را mirror می‌کند؛ script به آن image bake نشده است.
+- براساس مستندات رسمی PostgreSQL image، `POSTGRES_USER` نام superuser bootstrap است؛ PostgreSQL RLS برای superuser و BYPASSRLS bypass می‌شود. در نتیجه **Compose ثبت‌شده** API runtime را با superuser راه‌اندازی می‌کند. این نقص در source/deployment config CONFIRMED است؛ وضعیت role روی VPS زنده همچنان UNVERIFIED است.
+- Migration 012 فقط `ENABLE ROW LEVEL SECURITY` دارد و `FORCE ROW LEVEL SECURITY` در SQL فعال نشده؛ comment ابتدای migration هم این کار را برای production لازم می‌داند.
+- Defect `D-SEC-001` با severity HIGH به‌روزرسانی شد: `OPEN_BLOCKED_RUNTIME_ROLE_VERIFICATION_AND_MIGRATION_DESIGN`.
+- اصلاح مستقیم Compose یا rotation credentials انجام نشد؛ هر دو API migration را در startup با همان DB connection اجرا می‌کنند. راهکار ایمن نیازمند DB_MIGRATION_USER/owner مستقل، DB_APP_USER runtime، grants روی جداول/sequenceهای موجود و آینده، تصمیم FORCE RLS/ownership، تست tenant context، Stage clone، backup/restore/rollback است.
+- Release Readiness همچنان BLOCKED / NOT READY؛ Production/VPS/DB واقعی تغییر نکرده است.
