@@ -168,6 +168,15 @@ func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
 	if !identity.portal {
 		return true
 	}
+	// The mobileApp permission is a tenant-level device bridge. It must not
+	// grant writes through the generic v1 transactions API; native-device
+	// writes are scoped to /api/mobile/* and verified by paired-device handlers.
+	if r.Method == http.MethodPost &&
+		(r.URL.Path == "/api/v1/financial/transactions" ||
+			r.URL.Path == "/api/v1/financial/transactions/reverse") {
+		return containsPermission(identity.permissions, "bankCash") ||
+			containsPermission(identity.permissions, "accounting")
+	}
 	if allowed, exists := identity.claims["allow_financial"].(bool); exists && !allowed {
 		return false
 	}
