@@ -494,3 +494,109 @@ func TestAcceptanceYarnReceiptDeleteCannotRemoveAlreadyAllocatedQuantity(t *test
 		t.Fatalf("allocated yarn receipt was deleted: count=%d err=%v", count, err)
 	}
 }
+
+
+func TestAcceptanceWarperYarnExitCannotBeRemovedOrReducedAfterChelleReturn(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	chelleID := seedChelle(t, f, "CH-WARPER-LOCK", 50, f.beamID)
+
+	var exitID int64
+	if err := f.app.queryRow(`SELECT MAX(id_nakh_khor) FROM nakh_khor`).Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+	deleteExit := callOperationalJSON(t, f.app.nakhKhorByID, http.MethodDelete, fmt.Sprintf("/api/nakh-khor/%d", exitID), nil)
+	requireStatus(t, deleteExit, http.StatusConflict)
+
+	edit := func(weight float64, destination string, status int) {
+		t.Helper()
+		response := callOperationalJSON(t, f.app.nakhKhor, http.MethodPost, "/api/nakh-khor", map[string]any{
+			"id": exitID, "hambaft": "HB-1", "weight": weight,
+			"mosh_name": "چله‌پیچ الف", "owner_mosh": "مالک الف",
+			"nakh_name": "نخ A", "destination_type": destination,
+		})
+		requireStatus(t, response, status)
+	}
+	edit(40, "warper", http.StatusConflict)
+	edit(55, "warper", http.StatusOK)
+	edit(55, "other", http.StatusConflict)
+
+	var savedWeight float64
+	var savedDestination string
+	if err := f.app.queryRow(`SELECT w_vor_nakh_khor,COALESCE(destination_type_nakh_khor,'warper') FROM nakh_khor WHERE id_nakh_khor=?`, exitID).Scan(&savedWeight, &savedDestination); err != nil {
+		t.Fatal(err)
+	}
+	if savedWeight != -55 || savedDestination != "warper" {
+		t.Fatalf("rejected yarn exit edits changed the material ledger: weight=%v destination=%q", savedWeight, savedDestination)
+	}
+	_ = chelleID
+}
+
+func TestAcceptanceChelleDeleteRequiresValidUnreferencedRecord(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	chelleID := seedChelle(t, f, "CH-DELETE-GUARD", 30, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+
+	requireStatus(t, callOperationalJSON(t, f.app.chelleByID, http.MethodDelete, "/api/chelle/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.chelleByID, http.MethodDelete, "/api/chelle/999999", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.chelleByID, http.MethodDelete, fmt.Sprintf("/api/chelle/%d", chelleID), nil), http.StatusConflict)
+
+	var retained int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM chelle WHERE id_chelle=?`, chelleID).Scan(&retained); err != nil || retained != 1 {
+		t.Fatalf("referenced chelle was deleted: count=%d err=%v", retained, err)
+	}
+}
+
+func TestAcceptanceGereDeleteBlockedWhenChelleHasMaterialHistory(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	chelleID := seedChelle(t, f, "CH-GERE-LOCK", 30, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+	if _, err := f.app.exec(`INSERT INTO nakh_salon (tarikh_nakh_salon,shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,shom_chelle_nakh_salon,mosh_name_nakh_salon,vor_khor_nakh_salon,nakh_name_nakh_salon,chelle_id_nakh_salon) VALUES (?,?,?,?,?,?,?,?,?)`,
+		"1405/09/21", "M-1", "HB-POD", 10, "CH-GERE-LOCK", "مالک الف", "vorud", "نخ A", chelleID); err != nil {
+		t.Fatal(err)
+	}
+	var gereID int64
+	if err := f.app.queryRow(`SELECT MAX(id_gere) FROM gere WHERE chelle_id_gere=?`, chelleID).Scan(&gereID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, fmt.Sprintf("/api/gere/%d", gereID), nil), http.StatusConflict)
+	var retained int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM gere WHERE id_gere=?`, gereID).Scan(&retained); err != nil || retained != 1 {
+		t.Fatalf("gere assignment was deleted despite material history: count=%d err=%v", retained, err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, "/api/gere/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, "/api/gere/999999", nil), http.StatusNotFound)
+}
+
+func TestAcceptanceEmptyBeamDeleteBlockedAfterReturnAndRejectsBadIDs(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	seedChelle(t, f, "CH-EMPTY-BEAM-RETURN", 30, f.beamID)
+	var exitID int64
+	if err := f.app.queryRow(`SELECT MAX(id_empty_beam_out) FROM empty_beam_out`).Scan(&exitID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.emptyBeamOutByID, http.MethodDelete, "/api/empty-beam-out/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.emptyBeamOutByID, http.MethodDelete, "/api/empty-beam-out/999999", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.emptyBeamOutByID, http.MethodDelete, fmt.Sprintf("/api/empty-beam-out/%d", exitID), nil), http.StatusConflict)
+	var retained int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM empty_beam_out WHERE id_empty_beam_out=?`, exitID).Scan(&retained); err != nil || retained != 1 {
+		t.Fatalf("completed empty-beam history was deleted: count=%d err=%v", retained, err)
+	}
+}
+
+func TestAcceptanceOutgoingInvoiceDeleteIsTransactionalAndNotFoundIsExplicit(t *testing.T) {
+	f := newOperationalFixture(t)
+	if _, err := f.app.exec(`INSERT INTO f_khor(tarikh_f_khor,shom_f_khor,taghe_cod_f_khor,mosh_f_khor) VALUES('1405/09/21','INV-DELETE-1','123','مشتری الف')`); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.outInvoiceByPath, http.MethodDelete, "/api/out-invoice/INV-DELETE-1", nil), http.StatusOK)
+	requireStatus(t, callOperationalJSON(t, f.app.outInvoiceByPath, http.MethodDelete, "/api/out-invoice/INV-DELETE-1", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.outInvoiceByPath, http.MethodDelete, "/api/out-invoice/", nil), http.StatusBadRequest)
+}
