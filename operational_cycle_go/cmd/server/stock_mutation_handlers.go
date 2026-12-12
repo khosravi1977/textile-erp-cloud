@@ -677,6 +677,10 @@ func (a *app) resetCycle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
 	for _, tbl := range []string{"salon", "nakh_salon", "gere", "chelle_formul", "chelle", "nakh_vor", "machine_consumption"} {
 		if _, err := txExec(a.dialect, tx, "DELETE FROM "+quoteIdent(tbl)); err != nil {
 			writeSave(w, err)
