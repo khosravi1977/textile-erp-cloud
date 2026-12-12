@@ -1672,10 +1672,15 @@ func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه چله معتبر نیست")
+		return
+	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeSave(w, err)
@@ -1686,25 +1691,51 @@ func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 		writeSave(w, err)
 		return
 	}
+	var shom, beam string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(shom_chelle,''),COALESCE(codnavard_chelle,'') FROM chelle WHERE id_chelle=?`, id).Scan(&shom, &beam); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "چله موردنظر پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	if beam != "" {
+		if err := a.lockEmptyBeamTx(tx, beam); err != nil {
+			writeSave(w, err)
+			return
+		}
+	}
 	var referenced bool
-	err = a.materialRow(tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
-		EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle))
+	err = txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
+		EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=c.id_chelle OR (COALESCE(g.chelle_id_gere,0)=0 AND g.shom_chelle_gere=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle))
 		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=c.shom_chelle))
-		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))))`, id).Scan(&referenced)
+		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM empty_beam_out e WHERE e.chelle_id_at_exit=c.id_chelle)))`, id).Scan(&referenced)
 	if err != nil {
 		writeSave(w, err)
 		return
 	}
 	if referenced {
-		fail(w, http.StatusConflict, "این چله گردش مواد، تولید یا ضایعات ثبت‌شده دارد و قابل حذف نیست")
+		fail(w, http.StatusConflict, "این چله در سابقه گره، گردش مواد، تولید، ضایعات یا خروج نورد ثبت شده است و قابل حذف نیست")
 		return
 	}
-	_, err = txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id)
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM chelle WHERE id_chelle=?`, id)
+	if _, err := txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id); err != nil {
+		writeSave(w, err)
+		return
 	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM chelle WHERE id_chelle=?`, id)
 	if err != nil {
 		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "چله موردنظر پیدا نشد")
+		}
 		return
 	}
 	writeSave(w, tx.Commit())
@@ -1791,22 +1822,65 @@ func (a *app) gere(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) gereByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	var machine string
-	_ = a.queryRow(`SELECT COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`, id).Scan(&machine)
-	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM gere WHERE id_gere=?`, id)
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه گره معتبر نیست")
+		return
 	}
-	if err == nil {
-		err = a.activateLatestChelleForMachineTx(tx, machine, 0)
-	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		_ = tx.Rollback()
-		fail(w, 500, err.Error())
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
+	var machine, shom string
+	var chelleID int64
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(machin_gere,''),COALESCE(shom_chelle_gere,''),COALESCE(chelle_id_gere,0) FROM gere WHERE id_gere=?`, id).Scan(&machine, &shom, &chelleID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "رکورد گره پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	var referenced bool
+	if err := txQueryRow(a.dialect, tx, `SELECT
+		EXISTS(SELECT 1 FROM salon s WHERE (COALESCE(?,0)>0 AND s.chelle_id_salon=?) OR (COALESCE(?,0)=0 AND s.shom_chelle_salon=?))
+		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE (COALESCE(?,0)>0 AND n.chelle_id_nakh_salon=?) OR (COALESCE(?,0)=0 AND n.shom_chelle_nakh_salon=?))
+		OR EXISTS(SELECT 1 FROM production_waste w WHERE (COALESCE(?,0)>0 AND w.chelle_id_waste=?) OR (COALESCE(?,0)=0 AND w.shom_chelle=?))`,
+		chelleID, chelleID, chelleID, shom,
+		chelleID, chelleID, chelleID, shom,
+		chelleID, chelleID, chelleID, shom).Scan(&referenced); err != nil {
+		writeSave(w, err)
+		return
+	}
+	if referenced {
+		fail(w, http.StatusConflict, "این تخصیص چله به ماشین دارای گردش نخ، تولید یا ضایعات ثبت‌شده است و قابل حذف نیست")
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM gere WHERE id_gere=?`, id)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "رکورد گره پیدا نشد")
+		}
+		return
+	}
+	if err := a.activateLatestChelleForMachineTx(tx, machine, 0); err != nil {
+		writeSave(w, err)
 		return
 	}
 	writeSave(w, tx.Commit())
@@ -1924,11 +1998,58 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) emptyBeamOutByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM empty_beam_out WHERE id_empty_beam_out=?`, id)))
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه خروج نورد خالی معتبر نیست")
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+	var beam string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(kod_navard,'') FROM empty_beam_out WHERE id_empty_beam_out=?`, id).Scan(&beam); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	if err := a.lockEmptyBeamTx(tx, beam); err != nil {
+		writeSave(w, err)
+		return
+	}
+	var returned bool
+	if err := txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM empty_beam_out e WHERE e.id_empty_beam_out=? AND EXISTS(
+		SELECT 1 FROM chelle c WHERE `+emptyBeamReturnMatch+`))`, id).Scan(&returned); err != nil {
+		writeSave(w, err)
+		return
+	}
+	if returned {
+		fail(w, http.StatusConflict, "این نورد خالی پس از خروج، با چله جدید برگشته است؛ سابقه چرخه تکمیل‌شده قابل حذف نیست")
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM empty_beam_out WHERE id_empty_beam_out=?`, id)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+		}
+		return
+	}
+	writeSave(w, tx.Commit())
 }
 
 type recentMachineChelle struct {
