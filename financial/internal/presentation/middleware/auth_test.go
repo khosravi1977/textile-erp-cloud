@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestMobilePairingRequiresExplicitPermission(t *testing.T) {
@@ -68,5 +69,33 @@ func TestMobileAppBridgePermissionDoesNotAuthorizeGenericFinancialWrites(t *test
 	}
 	if !authorizeRequest(httptest.NewRequest(http.MethodPost, "/api/v1/financial/transactions/reverse", nil), identity) {
 		t.Fatal("bankCash permission should authorize the intended financial reversal")
+	}
+}
+
+
+func TestHesabyarLookupRoleCannotReachGenericFinancialWrites(t *testing.T) {
+	t.Setenv("HESABYAR_LOOKUP_ENABLED", "true")
+	t.Setenv("JWT_SECRET", "test-secret-with-more-than-thirty-two-bytes")
+
+	now := time.Now().Unix()
+	identity := resolvedIdentity{
+		companyID: 2,
+		userID:    10,
+		role:      HesabyarLookupRole,
+		portal:    false,
+		claims: map[string]any{
+			"allow_financial": true,
+			"company_id":      float64(2),
+			"user_id":         float64(10),
+			"iat":             float64(now),
+			"exp":             float64(now + 600),
+			"aud":             "hesabyar-lookup",
+		},
+	}
+	if authorizeRequest(httptest.NewRequest(http.MethodPost, "/api/v1/financial/transactions", nil), identity) {
+		t.Fatal("restricted HesabYar lookup identity must not post generic financial transactions")
+	}
+	if authorizeRequest(httptest.NewRequest(http.MethodPost, "/api/v1/financial/transactions/reverse", nil), identity) {
+		t.Fatal("restricted HesabYar lookup identity must not reverse generic financial transactions")
 	}
 }
