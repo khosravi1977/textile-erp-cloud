@@ -3669,6 +3669,18 @@ func (a *app) formulaByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) databaseTools(w http.ResponseWriter, r *http.Request) {
+	// Database export, backup, restore, and bulk Excel replacement operate on
+	// the tenant's complete operational dataset. A delegated `database` menu
+	// grant is not sufficient authority for these privileged operations.
+	session, ok := a.currentSession(r)
+	if !ok {
+		fail(w, http.StatusUnauthorized, "نشست شما معتبر نیست. دوباره وارد شوید.")
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(session.Role), "admin") {
+		fail(w, http.StatusForbidden, "مدیریت، خروجی و بازیابی کامل دیتابیس فقط برای مدیر سامانه مجاز است")
+		return
+	}
 	action := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/database/"), "/")
 	switch action {
 	case "summary":
