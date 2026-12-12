@@ -3066,11 +3066,31 @@ func (a *app) confirmLoadingTaghe(w http.ResponseWriter, r *http.Request, sessio
 		fail(w, http.StatusBadRequest, "کد طاقه وارد نشده است")
 		return
 	}
-	tx, err := a.db.Begin()
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	defer tx.Rollback()
+
+	// Lock and revalidate the session before locking a roll. The session state
+	// read by loadingMobile is only a routing snapshot; cancellation may have
+	// happened while the employee was scanning.
+	lockedSession, err := a.loadingSessionByIDForUpdate(tx, session.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusGone, "جلسه بارگیری دیگر وجود ندارد")
+		return
+	}
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if !a.loadingSessionIsActive(lockedSession) {
+		fail(w, http.StatusGone, "جلسه بارگیری لغو شده، تکمیل شده یا منقضی است")
+		return
+	}
+	session = lockedSession
+
 	taghe, err := a.tagheForUpdate(tx, code)
 	if err != nil {
 		_ = tx.Rollback()
