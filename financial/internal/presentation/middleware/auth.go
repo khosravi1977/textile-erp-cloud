@@ -150,6 +150,19 @@ func resolveIdentity(r *http.Request) (resolvedIdentity, bool) {
 }
 
 func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
+	// mobileApp is a tenant-level bridge permission and may be present on
+	// accountant/manager accounts even when their financial tabs are narrowed.
+	// It must not authorize writes through the generic v1 API: native-device
+	// writes use /api/mobile/*, where pairing is verified by the handler.
+	if r.Method == http.MethodPost &&
+		(r.URL.Path == "/api/v1/financial/transactions" ||
+			r.URL.Path == "/api/v1/financial/transactions/reverse") {
+		if !identity.portal {
+			return true
+		}
+		return containsPermission(identity.permissions, "bankCash") ||
+			containsPermission(identity.permissions, "accounting")
+	}
 	if strings.EqualFold(identity.role, HesabyarLookupRole) {
 		return allowHesabyarLookup(r, identity)
 	}
