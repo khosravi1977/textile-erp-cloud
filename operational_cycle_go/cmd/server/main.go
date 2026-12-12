@@ -2838,36 +2838,58 @@ func (a *app) cancelLoadingSession(w http.ResponseWriter, r *http.Request, token
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	s, err := a.loadingSessionByToken(token)
-	if err != nil {
-		fail(w, http.StatusNotFound, "جلسه بارگیری پیدا نشد")
-		return
-	}
 	employee, ok := a.currentSession(r)
 	if !ok {
 		fail(w, http.StatusUnauthorized, "نشست کارمند معتبر نیست")
 		return
 	}
-	if employee.UserID != s.CreatedBy && !strings.EqualFold(employee.Role, "admin") {
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+
+	// Lock the session before checking ownership/status or releasing its
+	// reservations. Confirmation and invoice finalization take this same
+	// session lock before taking any roll row locks.
+	session, err := a.loadingSessionByTokenForUpdate(tx, token)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "جلسه بارگیری پیدا نشد")
+		return
+	}
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if employee.UserID != session.CreatedBy && !strings.EqualFold(employee.Role, "admin") {
 		fail(w, http.StatusForbidden, "فقط ایجادکننده یا مدیر می‌تواند جلسه را لغو کند")
 		return
 	}
-	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `UPDATE loading_sessions SET status='cancelled', completed_at=? WHERE id=? AND status='active'`, time.Now().UTC().Format(time.RFC3339Nano), s.ID)
+	if !a.loadingSessionIsActive(session) {
+		fail(w, http.StatusGone, "جلسه بارگیری قبلاً بسته شده یا زمان آن پایان یافته است")
+		return
 	}
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=?`, s.ID)
-	}
+
+	result, err := txExec(a.dialect, tx, `UPDATE loading_sessions SET status='cancelled', completed_at=? WHERE id=? AND status='active'`, time.Now().UTC().Format(time.RFC3339Nano), session.ID)
 	if err != nil {
-		if tx != nil {
-			_ = tx.Rollback()
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusConflict, "وضعیت جلسه بارگیری هم‌زمان تغییر کرده است")
 		}
-		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if _, err := txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=?`, session.ID); err != nil {
+		writeSave(w, err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
+		writeSave(w, err)
 		return
 	}
 	writeJSON(w, record{"success": true})
