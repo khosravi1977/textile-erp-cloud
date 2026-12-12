@@ -5,7 +5,9 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 )
 
 type chelleEntry struct {
@@ -57,27 +59,94 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 		writeSave(w, err)
 		return
 	}
-	if err := a.lockEmptyBeamTx(tx, beam); err != nil {
-		writeSave(w, err)
-		return
-	}
-	var oldBeam, oldWarper string
+
+	oldBeam, oldWarper := "", ""
+	oldMachine, oldShom, oldYarn, oldOwner, oldHambaft := "", "", "", "", ""
+	var oldWeight float64
 	if entry.ID > 0 {
-		var machine, shom string
-		var oldWeight float64
-		err = txQueryRow(a.dialect, tx, `SELECT COALESCE(codnavard_chelle,''), COALESCE(pich_chelle,''),
-			COALESCE(machin_chelle,''), COALESCE(shom_chelle,''), COALESCE(w_chelle,0)
-			FROM chelle WHERE id_chelle=?`, entry.ID).Scan(&oldBeam, &oldWarper, &machine, &shom, &oldWeight)
-		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, http.StatusNotFound, "چلهٔ موردنظر پیدا نشد")
+		if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(codnavard_chelle,''),COALESCE(pich_chelle,''),
+			COALESCE(machin_chelle,''),COALESCE(shom_chelle,''),COALESCE(w_chelle,0),
+			COALESCE(nakh_chelle,''),COALESCE(mosh_chelle,''),COALESCE(hambaft_chelle,'')
+			FROM chelle WHERE id_chelle=?`, entry.ID).Scan(
+			&oldBeam, &oldWarper, &oldMachine, &oldShom, &oldWeight, &oldYarn, &oldOwner, &oldHambaft,
+		); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, http.StatusNotFound, "چلهٔ موردنظر پیدا نشد")
+			} else {
+				writeSave(w, err)
+			}
 			return
 		}
-		if err != nil {
+	}
+
+	// Lock both the previous and proposed beam in a deterministic order. This
+	// serializes changes to one beam and prevents deadlocks when a return is
+	// moved from one beam to another.
+	beamLocks := []string{}
+	if oldBeam != "" {
+		beamLocks = append(beamLocks, oldBeam)
+	}
+	if beam != "" && beam != oldBeam {
+		beamLocks = append(beamLocks, beam)
+	}
+	sort.Strings(beamLocks)
+	for i, lockKey := range beamLocks {
+		if i > 0 && lockKey == beamLocks[i-1] {
+			continue
+		}
+		if err := a.lockEmptyBeamTx(tx, lockKey); err != nil {
 			writeSave(w, err)
 			return
 		}
+	}
+
+	if entry.ID > 0 {
+		var currentBeam, currentWarper, currentMachine, currentShom, currentYarn, currentOwner, currentHambaft string
+		var currentWeight float64
+		if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(codnavard_chelle,''),COALESCE(pich_chelle,''),
+			COALESCE(machin_chelle,''),COALESCE(shom_chelle,''),COALESCE(w_chelle,0),
+			COALESCE(nakh_chelle,''),COALESCE(mosh_chelle,''),COALESCE(hambaft_chelle,'')
+			FROM chelle WHERE id_chelle=?`, entry.ID).Scan(
+			&currentBeam, &currentWarper, &currentMachine, &currentShom, &currentWeight, &currentYarn, &currentOwner, &currentHambaft,
+		); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, http.StatusNotFound, "چلهٔ موردنظر پیدا نشد")
+			} else {
+				writeSave(w, err)
+			}
+			return
+		}
+		if currentBeam != oldBeam || currentWarper != oldWarper || currentMachine != oldMachine ||
+			currentShom != oldShom || currentYarn != oldYarn || currentOwner != oldOwner ||
+			currentHambaft != oldHambaft || math.Abs(currentWeight-oldWeight) > salonWeftEpsilon {
+			fail(w, http.StatusConflict, "اطلاعات چله هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+			return
+		}
+
+		identityChanged := oldBeam != beam || oldWarper != warper || oldShom != entry.ShomChelle ||
+			oldYarn != yarn || oldOwner != owner || oldHambaft != entry.Hambaft ||
+			math.Abs(oldWeight-entry.Weight) > salonWeftEpsilon
+		if identityChanged {
+			var referenced bool
+			if err := txQueryRow(a.dialect, tx, `SELECT
+				EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=? OR (COALESCE(g.chelle_id_gere,0)=0 AND g.shom_chelle_gere=?))
+				OR EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=? OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=?))
+				OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=? OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=?))
+				OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=? OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=?))
+				OR EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND EXISTS(
+					SELECT 1 FROM empty_beam_out e WHERE `+emptyBeamReturnMatch+`))`,
+				entry.ID, oldShom, entry.ID, oldShom, entry.ID, oldShom, entry.ID, oldShom, entry.ID,
+			).Scan(&referenced); err != nil {
+				writeSave(w, err)
+				return
+			}
+			if referenced {
+				fail(w, http.StatusConflict, "این چله در تخصیص ماشین، گردش مواد، تولید، ضایعات یا چرخه بازگشت نورد استفاده شده است؛ اصلاح مستقیم آن مجاز نیست")
+				return
+			}
+		}
 		if entry.Weight < oldWeight-salonWeftEpsilon {
-			stock, err := a.readSalonMaterialStock(tx, machine, entry.ID, shom)
+			stock, err := a.readSalonMaterialStock(tx, oldMachine, entry.ID, oldShom)
 			if err != nil {
 				writeSave(w, err)
 				return
@@ -88,6 +157,23 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 			}
 		}
 	}
+
+	// The authoritative warper-yarn check is inside the same transaction and
+	// after the stock lock. A prior UI/API pre-check alone is race-prone.
+	sent, returned, err := a.warperYarnAmountsTx(tx, warper, owner, entry.Hambaft, yarn, entry.ID)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if sent <= 0 {
+		fail(w, http.StatusBadRequest, "برای این مالک، هم‌بافت و نوع نخ هیچ خروجی به چله‌پیچ انتخاب‌شده ثبت نشده است")
+		return
+	}
+	if returned+entry.Weight > sent+salonWeftEpsilon {
+		fail(w, http.StatusBadRequest, fmt.Sprintf("وزن چله از مانده نخ نزد چله‌پیچ بیشتر است؛ مانده قابل ثبت %.3f کیلوگرم", sent-returned))
+		return
+	}
+
 	if entry.ID == 0 || beam != oldBeam || warper != oldWarper || entry.BeamExitID > 0 {
 		query := `SELECT e.id_empty_beam_out ` + chelleReturnableExits + ` AND e.kod_navard=?`
 		args := []any{entry.ID, warper, beam}
@@ -96,27 +182,66 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 			args = append(args, entry.BeamExitID)
 		}
 		var exitID int64
-		err = txQueryRow(a.dialect, tx, query+` LIMIT 1`, args...).Scan(&exitID)
-		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, http.StatusConflict, "این نورد خروجِ باز برای چله‌پیچ انتخاب‌شده ندارد؛ فهرست نوردها را دوباره بررسی کنید")
-			return
-		}
-		if err != nil {
-			writeSave(w, err)
+		if err := txQueryRow(a.dialect, tx, query+` LIMIT 1`, args...).Scan(&exitID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, http.StatusConflict, "این نورد خروجِ باز برای چله‌پیچ انتخاب‌شده ندارد؛ فهرست نوردها را دوباره بررسی کنید")
+			} else {
+				writeSave(w, err)
+			}
 			return
 		}
 	}
+
+	var result sql.Result
 	if entry.ID > 0 {
-		_, err = txExec(a.dialect, tx, `UPDATE chelle SET shom_chelle=?, nakh_chelle=?, w_chelle=?, pich_chelle=?, mosh_chelle=?, hambaft_chelle=?, codnavard_chelle=? WHERE id_chelle=?`, entry.ShomChelle, yarn, entry.Weight, warper, owner, entry.Hambaft, beam, entry.ID)
+		result, err = txExec(a.dialect, tx, `UPDATE chelle SET shom_chelle=?, nakh_chelle=?, w_chelle=?, pich_chelle=?, mosh_chelle=?, hambaft_chelle=?, codnavard_chelle=? WHERE id_chelle=?`, entry.ShomChelle, yarn, entry.Weight, warper, owner, entry.Hambaft, beam, entry.ID)
 	} else {
-		_, err = txExec(a.dialect, tx, `INSERT INTO chelle (tarikh_chelle,shom_chelle,nakh_chelle,w_chelle,pich_chelle,mosh_chelle,hambaft_chelle,codnavard_chelle,machin_chelle) VALUES (?,?,?,?,?,?,?,?,?)`, jalaliToday(), entry.ShomChelle, yarn, entry.Weight, warper, owner, entry.Hambaft, beam, "")
+		result, err = txExec(a.dialect, tx, `INSERT INTO chelle (tarikh_chelle,shom_chelle,nakh_chelle,w_chelle,pich_chelle,mosh_chelle,hambaft_chelle,codnavard_chelle,machin_chelle) VALUES (?,?,?,?,?,?,?,?,?)`, jalaliToday(), entry.ShomChelle, yarn, entry.Weight, warper, owner, entry.Hambaft, beam, "")
 	}
 	if err != nil {
 		writeSave(w, err)
 		return
 	}
+	if entry.ID > 0 {
+		if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+			if err != nil {
+				writeSave(w, err)
+			} else {
+				fail(w, http.StatusNotFound, "چلهٔ موردنظر پیدا نشد")
+			}
+			return
+		}
+	}
+	if entry.ID == 0 {
+		var duplicate int64
+		if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM chelle WHERE shom_chelle=?`, entry.ShomChelle).Scan(&duplicate); err != nil {
+			writeSave(w, err)
+			return
+		}
+		if duplicate > 1 {
+			fail(w, http.StatusConflict, "شماره چله هم‌زمان توسط کاربر دیگری ثبت شده است")
+			return
+		}
+	}
 	if err = tx.Commit(); err == nil && entry.ID > 0 {
 		a.resolveMismatchReports("operational_chelle_in", entry.ID)
 	}
 	writeSave(w, err)
+}
+
+func (a *app) warperYarnAmountsTx(tx *sql.Tx, warper, owner, hambaft, yarn string, excludeChelleID int64) (float64, float64, error) {
+	var sent, returned float64
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
+		WHERE moshname_nakh_khor=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=?
+		AND COALESCE(destination_type_nakh_khor,'warper')='warper'
+		AND (COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=? OR COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=moshname_nakh_khor)`,
+		warper, hambaft, yarn, owner).Scan(&sent); err != nil {
+		return 0, 0, err
+	}
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(w_chelle),0) FROM chelle
+		WHERE pich_chelle=? AND mosh_chelle=? AND hambaft_chelle=? AND nakh_chelle=? AND id_chelle<>?`,
+		warper, owner, hambaft, yarn, excludeChelleID).Scan(&returned); err != nil {
+		return 0, 0, err
+	}
+	return sent, returned, nil
 }
