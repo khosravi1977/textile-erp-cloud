@@ -659,37 +659,14 @@ func (a *app) resetCycle(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "پاک‌سازی سیکل فقط برای مدیر سامانه مجاز است")
 		return
 	}
-	var p struct {
-		Confirm string `json:"confirm"`
-	}
-	if !decode(w, r, &p) {
-		return
-	}
-	if p.Confirm != "پاک شود" {
-		fail(w, http.StatusBadRequest, "برای پاک کردن اطلاعات سیکل باید عبارت «پاک شود» ارسال شود")
-		return
-	}
-	// All tables are cleared in one transaction. A failure cannot leave a
-	// partially-reset production cycle.
-	tx, err := a.db.BeginTx(r.Context(), nil)
-	if err != nil {
-		writeSave(w, err)
-		return
-	}
-	defer tx.Rollback()
-	if err := a.lockSalonMaterials(tx); err != nil {
-		writeSave(w, err)
-		return
-	}
-	for _, tbl := range []string{"salon", "nakh_salon", "gere", "chelle_formul", "chelle", "nakh_vor", "machine_consumption"} {
-		if _, err := txExec(a.dialect, tx, "DELETE FROM "+quoteIdent(tbl)); err != nil {
-			writeSave(w, err)
-			return
-		}
-	}
-	writeSave(w, tx.Commit())
+	// This endpoint historically cleared only a subset of the operational
+	// ledger. It left related yarn issues, beam history, waste, invoices and
+	// loading records behind, so even an atomic delete could corrupt lineage.
+	// Keep the API closed until a complete, recoverable maintenance workflow
+	// with tenant-scoped backup, reconciliation and explicit release controls
+	// has been designed and validated.
+	fail(w, http.StatusGone, "پاک‌سازی کلی سیکل تولید فعلاً غیرفعال است؛ برای حفظ سوابق مواد، تولید، فاکتور و بارگیری، این عملیات تا طراحی و آزمون مسیر آرشیو و بازیابی کامل قابل اجرا نیست.")
 }
-
 
 type warperExitMovement struct {
 	ID          int64
