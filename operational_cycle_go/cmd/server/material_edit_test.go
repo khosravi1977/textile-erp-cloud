@@ -321,6 +321,8 @@ func TestProductionWasteDeleteValidatesIDAndRebuildsMaterialConsumption(t *testi
 
 func TestGereDeleteValidatesIDAndRestoresMachineAssignment(t *testing.T) {
 	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 200)
+	seedWarperExit(t, f, "نخ A", 100)
 	chelleID := seedChelle(t, f, "CH-GERE-DELETE", 80, f.beamID)
 	assignChelle(t, f, chelleID, "M-1")
 	var gereID int64
