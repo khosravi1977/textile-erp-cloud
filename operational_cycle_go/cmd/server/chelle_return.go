@@ -245,7 +245,7 @@ func (a *app) warperYarnAmountsTx(tx *sql.Tx, warper, owner, hambaft, yarn strin
 	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
 		WHERE moshname_nakh_khor=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=?
 		AND COALESCE(destination_type_nakh_khor,'warper')='warper'
-		AND COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=?`,
+		AND (COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=? OR COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=moshname_nakh_khor)`,
 		warper, hambaft, yarn, owner).Scan(&sent); err != nil {
 		return 0, 0, err
 	}
