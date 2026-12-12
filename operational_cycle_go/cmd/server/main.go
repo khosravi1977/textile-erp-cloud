@@ -1814,55 +1814,103 @@ func (a *app) gere(w http.ResponseWriter, r *http.Request) {
 		}
 		machine, machineErr := canonicalMachineNumber(p.Machine)
 		if machineErr != nil {
-			fail(w, 400, machineErr.Error())
+			fail(w, http.StatusBadRequest, machineErr.Error())
 			return
 		}
 		p.Machine = machine
 		gerezan, err := a.nameByID("gerezan", "id_gerezan", "name_gerezan", p.GerezanID)
-		if err != nil || p.ChelleID == 0 || strings.TrimSpace(p.Machine) == "" {
-			fail(w, 400, "اطلاعات گره کامل نیست")
+		if err != nil || p.ChelleID <= 0 || strings.TrimSpace(p.Machine) == "" {
+			fail(w, http.StatusBadRequest, "اطلاعات گره کامل نیست")
 			return
 		}
-		var shom string
+		tx, err := a.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		defer tx.Rollback()
+		if err := a.lockSalonMaterials(tx); err != nil {
+			writeSave(w, err)
+			return
+		}
+
 		var oldChelleID int64
 		var oldMachine string
 		if p.ID > 0 {
-			_ = a.queryRow(`SELECT COALESCE(chelle_id_gere,0),COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`, p.ID).Scan(&oldChelleID, &oldMachine)
+			query := `SELECT COALESCE(chelle_id_gere,0),COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`
+			if a.dialect == "postgres" {
+				query += " FOR UPDATE"
+			}
+			err = txQueryRow(a.dialect, tx, query, p.ID).Scan(&oldChelleID, &oldMachine)
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, http.StatusNotFound, "رکورد گره پیدا نشد")
+				return
+			}
+			if err != nil {
+				writeSave(w, err)
+				return
+			}
 		}
-		var assignedMachine string
-		if err := a.queryRow(`SELECT shom_chelle,COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&shom, &assignedMachine); err != nil {
-			fail(w, 400, "چله معتبر نیست")
+
+		chelleQuery := `SELECT COALESCE(shom_chelle,''),COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`
+		if a.dialect == "postgres" {
+			chelleQuery += " FOR UPDATE"
+		}
+		var shom, assignedMachine string
+		err = txQueryRow(a.dialect, tx, chelleQuery, p.ChelleID).Scan(&shom, &assignedMachine)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusBadRequest, "چله معتبر نیست")
+			return
+		}
+		if err != nil {
+			writeSave(w, err)
 			return
 		}
 		if assignedMachine != "" && assignedMachine != p.Machine && oldChelleID != p.ChelleID {
-			fail(w, 400, "این چله هم‌اکنون روی ماشین دیگری فعال است")
+			fail(w, http.StatusConflict, "این چله هم‌اکنون روی ماشین دیگری فعال است")
 			return
 		}
-		tx, err := a.db.Begin()
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
+
 		if p.ID > 0 {
 			if oldChelleID > 0 && oldChelleID != p.ChelleID {
-				_, _ = txExec(a.dialect, tx, `UPDATE chelle SET machin_chelle='' WHERE id_chelle=?`, oldChelleID)
+				if _, err := txExec(a.dialect, tx, `UPDATE chelle SET machin_chelle='' WHERE id_chelle=?`, oldChelleID); err != nil {
+					writeSave(w, err)
+					return
+				}
 			}
-			_, err = txExec(a.dialect, tx, `UPDATE gere SET name_gere=?, shom_chelle_gere=?, machin_gere=?, tarikh_gere=?, chelle_id_gere=? WHERE id_gere=?`, gerezan, shom, p.Machine, jalaliToday(), p.ChelleID, p.ID)
+			result, updateErr := txExec(a.dialect, tx, `UPDATE gere SET name_gere=?, shom_chelle_gere=?, machin_gere=?, tarikh_gere=?, chelle_id_gere=? WHERE id_gere=?`, gerezan, shom, p.Machine, jalaliToday(), p.ChelleID, p.ID)
+			if updateErr != nil {
+				writeSave(w, updateErr)
+				return
+			}
+			affected, affectedErr := result.RowsAffected()
+			if affectedErr != nil {
+				writeSave(w, affectedErr)
+				return
+			}
+			if affected != 1 {
+				fail(w, http.StatusNotFound, "رکورد گره پیدا نشد")
+				return
+			}
 		} else {
-			_, err = txExec(a.dialect, tx, `INSERT INTO gere (name_gere, shom_chelle_gere, machin_gere, tarikh_gere, chelle_id_gere) VALUES (?,?,?,?,?)`, gerezan, shom, p.Machine, jalaliToday(), p.ChelleID)
+			if _, err := txExec(a.dialect, tx, `INSERT INTO gere (name_gere, shom_chelle_gere, machin_gere, tarikh_gere, chelle_id_gere) VALUES (?,?,?,?,?)`, gerezan, shom, p.Machine, jalaliToday(), p.ChelleID); err != nil {
+				writeSave(w, err)
+				return
+			}
 		}
-		if err == nil && oldMachine != "" && oldMachine != p.Machine {
-			err = a.activateLatestChelleForMachineTx(tx, oldMachine, 0)
+
+		if oldMachine != "" && oldMachine != p.Machine {
+			if err := a.activateLatestChelleForMachineTx(tx, oldMachine, 0); err != nil {
+				writeSave(w, err)
+				return
+			}
 		}
-		if err == nil {
-			err = a.activateLatestChelleForMachineTx(tx, p.Machine, p.ChelleID)
+		if err := a.activateLatestChelleForMachineTx(tx, p.Machine, p.ChelleID); err != nil {
+			writeSave(w, err)
+			return
 		}
-		if err == nil {
-			_, err = txExec(a.dialect, tx, `UPDATE chelle_formul SET machine=?,shom_chelle=?,updated_at=? WHERE chelle_id=?`, p.Machine, shom, time.Now().UTC().Format(time.RFC3339Nano), p.ChelleID)
-		}
-		if err != nil {
-			_ = tx.Rollback()
-			fail(w, 500, err.Error())
+		if _, err := txExec(a.dialect, tx, `UPDATE chelle_formul SET machine=?,shom_chelle=?,updated_at=? WHERE chelle_id=?`, p.Machine, shom, time.Now().UTC().Format(time.RFC3339Nano), p.ChelleID); err != nil {
+			writeSave(w, err)
 			return
 		}
 		writeSave(w, tx.Commit())
