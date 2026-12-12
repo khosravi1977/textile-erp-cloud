@@ -197,7 +197,7 @@ func TestAcceptanceSalonYarnRequiresActiveChelleOnSameMachineAndLimitsReturns(t 
 	chelleID := seedChelle(t, f, "CH-1", 50, f.beamID)
 	assignChelle(t, f, chelleID, "M-1")
 	payload := map[string]any{"machine": "M-2", "ham_nakh": "HB-1", "weight": 40, "chelle_id": chelleID, "mosh_name": "مالک الف", "nakh_name": "نخ A", "vor_khor": "vorud"}
-	requireStatus(t, callOperationalJSON(t, f.app.nakhSalon, http.MethodPost, "/api/nakh-salon", payload), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.nakhSalon, http.MethodPost, "/api/nakh-salon", payload), http.StatusConflict)
 	payload["machine"] = "M-1"
 	payload["ham_nakh"] = "HB-POD"
 	payload["mosh_name"] = "مالک نامعتبر"
