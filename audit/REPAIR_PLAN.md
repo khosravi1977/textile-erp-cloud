@@ -115,3 +115,23 @@ Production deployment در این مرحله انجام نشده و نباید �
 | P0 | صدور فاکتور در برابر حذف طاقه | DELETE ردیف salon را با FOR UPDATE قفل می‌کند؛ سپس dependencyهای فاکتور/بارگیری/رزرو را بررسی می‌کند | تست دو API مستقل؛ فاکتور یا حذف برنده می‌شود، سند یتیم ممنوع |
 
 شواهد: TestAcceptanceGereCannotMoveUsedChelleToAnotherMachine, TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock, TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock. مرحله Operational tests روی HEAD abcb8256 موفق است؛ کل CI/Firewall در زمان این ثبت هنوز کامل نشده است.
+
+
+## B4. Static financial API-key identity — HIGH / CONDITIONAL RELEASE REVIEW
+
+Source reviewed on the current financial authorization proposal:
+- `financial/internal/presentation/middleware/auth.go`, `resolveIdentity`, API-key branch.
+- If `FINANCIAL_API_KEY` is configured and matches, the identity is built from caller-supplied `X-Company-ID`, `X-User-ID`, and `X-User-Role`; missing values default to company 1, user 1, role admin.
+- The regular JWT path requires a positive company/user ID and a non-empty role.
+- The checked-in VPS and financial environment examples inspected during this audit do not declare `FINANCIAL_API_KEY` or `ALLOW_DEV_AUTH`. This does not prove that the live VPS lacks either variable.
+
+**Classification:** HIGH / DESIGN_WEAKNESS; runtime activation and integration ownership UNVERIFIED. No production exploitation or cross-tenant read/write was tested or observed.
+
+**Required next steps:**
+1. Identify every legitimate consumer of the API-key branch and verify which environments set the variable; inspect runtime configuration only with read-only authorized access.
+2. If retained, provision a fixed server-side identity mapping from key to one tenant, fixed service principal, and least-privilege permission set. Never derive tenant or role authorization from caller-supplied headers.
+3. Add positive and negative integration tests: fixed-tenant access allowed; changing `X-Company-ID` or `X-User-Role` must not change identity; missing/rotated key rejected.
+4. If there is no supported integration, remove/disable this authentication branch through a reviewed change after confirming no production consumer relies on it.
+5. Keep D-SEC-002 open until the runtime configuration and permitted integration scope are verified. No secret rotation or Production change from this audit session.
+
+**STOP:** do not disable or rotate the key on Production until its consumers, rollback and compatible release path are confirmed.
