@@ -2558,6 +2558,48 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusInternalServerError, "آماده‌سازی کنترل موجودی انجام نشد")
 			return
 		}
+
+		// The UI/API pre-check above is advisory only. Revalidate the roll
+		// snapshot and beam assignment after acquiring the same lock used by
+		// gere and yarn-to-hall mutations.
+		if p.ID > 0 {
+			var lockedBeam salonRecordedBeam
+			if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(machin_salon,''),COALESCE(shom_chelle_salon,''),COALESCE(ham_chelle_salon,''),COALESCE(chelle_id_salon,0),COALESCE(tar_percent_salon,50),COALESCE(pod_percent_salon,50) FROM salon WHERE id_salon=?`, p.ID).Scan(
+				&lockedBeam.machine, &lockedBeam.shom, &lockedBeam.hambaft, &lockedBeam.chelleID, &lockedBeam.tarPercent, &lockedBeam.podPercent,
+			); err != nil {
+				writeSalonRecordedBeamError(w, err)
+				return
+			}
+			if normalizeStoredMachine(lockedBeam.machine) != normalizeStoredMachine(savedBeam.machine) ||
+				!sameText(lockedBeam.shom, savedBeam.shom) || !sameText(lockedBeam.hambaft, savedBeam.hambaft) ||
+				lockedBeam.chelleID != savedBeam.chelleID ||
+				math.Abs(lockedBeam.tarPercent-savedBeam.tarPercent) > salonWeftEpsilon ||
+				math.Abs(lockedBeam.podPercent-savedBeam.podPercent) > salonWeftEpsilon {
+				fail(w, http.StatusConflict, "اطلاعات طاقه هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+				return
+			}
+		}
+
+		if p.ChelleID > 0 {
+			var lockedShom, lockedHambaft, lockedMachine string
+			if err := txQueryRow(a.dialect, tx, `SELECT shom_chelle,COALESCE(hambaft_chelle,''),COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&lockedShom, &lockedHambaft, &lockedMachine); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					fail(w, http.StatusConflict, "چله انتخاب‌شده دیگر وجود ندارد")
+				} else {
+					writeSave(w, err)
+				}
+				return
+			}
+			if !sameText(lockedShom, p.ShomChelle) || !sameText(lockedHambaft, p.HamChelle) ||
+				(!historicalBeam && normalizeStoredMachine(lockedMachine) != p.Machine) {
+				fail(w, http.StatusConflict, "تخصیص چله یا هم‌بافت آن هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+				return
+			}
+		} else if !historicalBeam {
+			fail(w, http.StatusConflict, "شناسه چله برای ثبت طاقه معتبر نیست")
+			return
+		}
+
 		before, err := a.readSalonMaterialStock(tx, p.Machine, p.ChelleID, p.ShomChelle)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, "بررسی مانده تار و پود انجام نشد")
