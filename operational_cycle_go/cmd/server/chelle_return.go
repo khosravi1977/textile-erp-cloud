@@ -100,6 +100,18 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 		}
 	}
 
+	// Enforce the unique chelle number under the shared material lock for
+	// both inserts and edits. The earlier UI-side check is advisory only.
+	var duplicate int64
+	if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM chelle WHERE TRIM(COALESCE(shom_chelle,''))=TRIM(?) AND id_chelle<>?`, entry.ShomChelle, entry.ID).Scan(&duplicate); err != nil {
+		writeSave(w, err)
+		return
+	}
+	if duplicate > 0 {
+		fail(w, http.StatusBadRequest, "شماره چله تکراری است؛ برای ردیابی صحیح یک شماره یکتا وارد کنید")
+		return
+	}
+
 	if entry.ID > 0 {
 		var currentBeam, currentWarper, currentMachine, currentShom, currentYarn, currentOwner, currentHambaft string
 		var currentWeight float64
@@ -209,17 +221,6 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 			} else {
 				fail(w, http.StatusNotFound, "چلهٔ موردنظر پیدا نشد")
 			}
-			return
-		}
-	}
-	if entry.ID == 0 {
-		var duplicate int64
-		if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM chelle WHERE shom_chelle=?`, entry.ShomChelle).Scan(&duplicate); err != nil {
-			writeSave(w, err)
-			return
-		}
-		if duplicate > 1 {
-			fail(w, http.StatusConflict, "شماره چله هم‌زمان توسط کاربر دیگری ثبت شده است")
 			return
 		}
 	}
