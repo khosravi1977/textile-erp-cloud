@@ -318,3 +318,29 @@ func TestProductionWasteDeleteValidatesIDAndRebuildsMaterialConsumption(t *testi
 		t.Fatalf("material consumption did not rebuild after waste deletion: %#v", status[0])
 	}
 }
+
+func TestGereDeleteValidatesIDAndRestoresMachineAssignment(t *testing.T) {
+	f := newOperationalFixture(t)
+	chelleID := seedChelle(t, f, "CH-GERE-DELETE", 80, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+	var gereID int64
+	if err := f.app.queryRow("SELECT MAX(id_gere) FROM gere").Scan(&gereID); err != nil {
+		t.Fatal(err)
+	}
+
+	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, "/api/gere/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, "/api/gere/987654", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.gereByID, http.MethodDelete, fmt.Sprintf("/api/gere/%d", gereID), nil), http.StatusOK)
+
+	var gereRows int
+	if err := f.app.queryRow("SELECT COUNT(*) FROM gere WHERE id_gere=?", gereID).Scan(&gereRows); err != nil || gereRows != 0 {
+		t.Fatalf("gere assignment row was not deleted: rows=%d err=%v", gereRows, err)
+	}
+	var activeMachine string
+	if err := f.app.queryRow("SELECT COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?", chelleID).Scan(&activeMachine); err != nil {
+		t.Fatal(err)
+	}
+	if activeMachine != "" {
+		t.Fatalf("machine assignment was not recalculated after deleting its latest gere row: %q", activeMachine)
+	}
+}
