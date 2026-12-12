@@ -21,10 +21,23 @@
         "line_end": null,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
-      "workflow": ["initial", "reset-cycle", "salon", "nakh_salon", "gere", "chelle", "nakh_vor", "machine_consumption"],
+      "workflow": [
+        "initial",
+        "reset-cycle",
+        "salon",
+        "nakh_salon",
+        "gere",
+        "chelle",
+        "nakh_vor",
+        "machine_consumption"
+      ],
       "expected": "Only an authorized administrator can run destructive cycle reset; every table mutation is atomic.",
       "actual": "The original route used requireMenu(initial), and seedMenus marks initial unrestricted by default; reset issued independent DELETE statements.",
-      "reproduction": ["Use a non-admin account with access to the initial-data page.", "POST /api/reset-cycle with the confirmation phrase.", "A multi-table partial reset was possible if a later DELETE failed."],
+      "reproduction": [
+        "Use a non-admin account with access to the initial-data page.",
+        "POST /api/reset-cycle with the confirmation phrase.",
+        "A multi-table partial reset was possible if a later DELETE failed."
+      ],
       "root_cause": "Authorization was inherited from a broad menu permission instead of checking the actual administrator role; operations were not wrapped in one transaction.",
       "evidence": {
         "test_command": "GitHub Actions CI — operational tests, head SHA recorded in PR #144",
@@ -38,9 +51,15 @@
         "financial": "UNVERIFIED",
         "security": "CONFIRMED"
       },
-      "related_assumptions": ["A-OPS-001"],
+      "related_assumptions": [
+        "A-OPS-001"
+      ],
       "proposed_fix": "Require session role admin, use one transaction plus stock advisory lock, and hide the control from non-admin UI.",
-      "acceptance_criteria": ["Non-admin receives 403 and data remains unchanged.", "Admin reset is all-or-nothing.", "Failure at any table leaves all tables unchanged."],
+      "acceptance_criteria": [
+        "Non-admin receives 403 and data remains unchanged.",
+        "Admin reset is all-or-nothing.",
+        "Failure at any table leaves all tables unchanged."
+      ],
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
@@ -61,10 +80,19 @@
         "line_end": null,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
-      "workflow": ["nakh_vor", "nakh_khor", "nakh_salon", "salon"],
+      "workflow": [
+        "nakh_vor",
+        "nakh_khor",
+        "nakh_salon",
+        "salon"
+      ],
       "expected": "The exact owner + hambaft + yarn + location/beam balance is checked after the shared stock lock and inside the same transaction that writes the allocation.",
       "actual": "The original code computed warehouse/machine balance before BeginTx and only later acquired the advisory transaction lock.",
-      "reproduction": ["Two concurrent requests read the same available balance.", "Both pass the preflight quantity check.", "Both attempt to commit allocations against the stale balance."],
+      "reproduction": [
+        "Two concurrent requests read the same available balance.",
+        "Both pass the preflight quantity check.",
+        "Both attempt to commit allocations against the stale balance."
+      ],
       "root_cause": "The balance read and stock mutation did not share one serialized transaction.",
       "evidence": {
         "test_command": "Operational acceptance tests in PR #144",
@@ -78,9 +106,15 @@
         "financial": "UNVERIFIED",
         "security": "NONE"
       },
-      "related_assumptions": ["A-OPS-002"],
+      "related_assumptions": [
+        "A-OPS-002"
+      ],
       "proposed_fix": "Move authoritative balance reads into transaction-aware helpers and call them only after lockSalonMaterials.",
-      "acceptance_criteria": ["Allocation exceeding exact current stock returns 400/409.", "Committed balance matches the movements.", "Concurrency test demonstrates no over-allocation under PostgreSQL."],
+      "acceptance_criteria": [
+        "Allocation exceeding exact current stock returns 400/409.",
+        "Committed balance matches the movements.",
+        "Concurrency test demonstrates no over-allocation under PostgreSQL."
+      ],
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
@@ -101,10 +135,20 @@
         "line_end": null,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
-      "workflow": ["salon", "f_khor", "loading_session_items", "loading_reservations", "machine_consumption"],
+      "workflow": [
+        "salon",
+        "f_khor",
+        "loading_session_items",
+        "loading_reservations",
+        "machine_consumption"
+      ],
       "expected": "A roll linked to an outgoing invoice, loading session or active reservation cannot be physically deleted.",
       "actual": "The original delete handler read machine/beam outside the transaction and deleted without checking those references or RowsAffected.",
-      "reproduction": ["Create a salon roll.", "Link it to f_khor or loading history.", "DELETE /api/salon/{id}."],
+      "reproduction": [
+        "Create a salon roll.",
+        "Link it to f_khor or loading history.",
+        "DELETE /api/salon/{id}."
+      ],
       "root_cause": "The deletion path did not enforce dependency-aware referential integrity.",
       "evidence": {
         "test_command": "Operational acceptance tests in PR #144",
@@ -118,9 +162,15 @@
         "financial": "POSSIBLE",
         "security": "NONE"
       },
-      "related_assumptions": ["A-OPS-003"],
+      "related_assumptions": [
+        "A-OPS-003"
+      ],
       "proposed_fix": "Move all reads, reference checks, delete and consumption rebuild into one transaction with the shared stock lock.",
-      "acceptance_criteria": ["Invoiced roll cannot be deleted.", "Loaded/reserved roll cannot be deleted.", "Malformed/missing ID returns 400/404, not success."],
+      "acceptance_criteria": [
+        "Invoiced roll cannot be deleted.",
+        "Loaded/reserved roll cannot be deleted.",
+        "Malformed/missing ID returns 400/404, not success."
+      ],
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
@@ -141,10 +191,19 @@
         "line_end": null,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
-      "workflow": ["nakh_vor", "nakh_khor", "chelle", "nakh_salon"],
+      "workflow": [
+        "nakh_vor",
+        "nakh_khor",
+        "chelle",
+        "nakh_salon"
+      ],
       "expected": "Deleting/reducing an inbound receipt or changing an outgoing movement must preserve the amount already sent to warpers and returned as beams.",
       "actual": "The original delete handlers directly deleted by parsed ID; receipt edits did not revalidate the allocated balance; yarn-out checks could race with other stock mutations.",
-      "reproduction": ["Receive yarn.", "Send part of the yarn to a warper or machine.", "Attempt to reduce/delete the original receipt or edit/delete the issue."],
+      "reproduction": [
+        "Receive yarn.",
+        "Send part of the yarn to a warper or machine.",
+        "Attempt to reduce/delete the original receipt or edit/delete the issue."
+      ],
       "root_cause": "No shared transaction/lock for all stock movement mutations and no downstream ledger guard.",
       "evidence": {
         "test_command": "Operational acceptance tests in PR #144",
@@ -158,9 +217,15 @@
         "financial": "UNVERIFIED",
         "security": "NONE"
       },
-      "related_assumptions": ["A-OPS-004"],
+      "related_assumptions": [
+        "A-OPS-004"
+      ],
       "proposed_fix": "Serialize inbound, outbound and allocation mutations; reject reducing/deleting source movements when downstream use is not reversed.",
-      "acceptance_criteria": ["Allocated inbound receipt cannot be removed/reduced below downstream usage.", "Warper issue cannot be reduced or rerouted below already registered beam returns.", "Failed changes leave stock unchanged."],
+      "acceptance_criteria": [
+        "Allocated inbound receipt cannot be removed/reduced below downstream usage.",
+        "Warper issue cannot be reduced or rerouted below already registered beam returns.",
+        "Failed changes leave stock unchanged."
+      ],
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
@@ -181,10 +246,18 @@
         "line_end": null,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
-      "workflow": ["nakh_khor", "empty_beam_out", "chelle"],
+      "workflow": [
+        "nakh_khor",
+        "empty_beam_out",
+        "chelle"
+      ],
       "expected": "The available yarn balance at the warper and the pending empty-beam exit must be checked under the relevant locks inside the same transaction that saves the beam return.",
       "actual": "The original chelle handler precomputed sent/returned totals before calling saveChelleReturn, which opened and locked its own transaction later.",
-      "reproduction": ["Create a yarn issue to a warper.", "Submit concurrent outgoing yarn edit/delete and beam return.", "Both pre-checks can be based on stale balances."],
+      "reproduction": [
+        "Create a yarn issue to a warper.",
+        "Submit concurrent outgoing yarn edit/delete and beam return.",
+        "Both pre-checks can be based on stale balances."
+      ],
       "root_cause": "The authoritative material check was outside the transaction boundary.",
       "evidence": {
         "test_command": "Operational tests in PR #144; final head run pending",
@@ -198,9 +271,15 @@
         "financial": "UNVERIFIED",
         "security": "NONE"
       },
-      "related_assumptions": ["A-OPS-005"],
+      "related_assumptions": [
+        "A-OPS-005"
+      ],
       "proposed_fix": "Perform authoritative warper sent/returned query inside saveChelleReturn after lockSalonMaterials and lockEmptyBeamTx.",
-      "acceptance_criteria": ["Overweight beam return is rejected inside tx.", "Duplicate chelle number is rejected inside tx.", "Identity edits of chelle with downstream references are blocked."],
+      "acceptance_criteria": [
+        "Overweight beam return is rejected inside tx.",
+        "Duplicate chelle number is rejected inside tx.",
+        "Identity edits of chelle with downstream references are blocked."
+      ],
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
@@ -221,10 +300,20 @@
         "line_end": null,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
-      "workflow": ["deployment", "PostgreSQL role", "RLS", "tenant-scoped queries"],
+      "workflow": [
+        "deployment",
+        "PostgreSQL role",
+        "RLS",
+        "tenant-scoped queries"
+      ],
       "expected": "API runtimes use a non-superuser role without BYPASSRLS; tenant policies are complete and tested under that exact role.",
       "actual": "Compose uses DB_USER for POSTGRES_USER and the same DB_USER for both API runtimes. The official Postgres image provisions POSTGRES_USER as a superuser. The low-privilege app-role init script exists but was not wired into the VPS Compose postgres service and APIs are not configured to use it. RLS migrations enable policies on several tables but do not FORCE RLS consistently.",
-      "reproduction": ["Inspect deploy/docker-compose.vps.yml.", "Inspect deploy/.env.vps.example.", "Inspect deploy/postgres-init/01-create-app-role.sh.", "Compare with financial RLS migration 012."],
+      "reproduction": [
+        "Inspect deploy/docker-compose.vps.yml.",
+        "Inspect deploy/.env.vps.example.",
+        "Inspect deploy/postgres-init/01-create-app-role.sh.",
+        "Compare with financial RLS migration 012."
+      ],
       "root_cause": "The deployment's API database role is not separated from database bootstrap/superuser privileges, making RLS ineffective as a defense-in-depth boundary for those connections.",
       "evidence": {
         "test_command": "Static configuration review only; production role not queried",
@@ -238,9 +327,17 @@
         "financial": "POSSIBLE",
         "security": "POSSIBLE"
       },
-      "related_assumptions": ["A-SEC-001", "A-SEC-002"],
+      "related_assumptions": [
+        "A-SEC-001",
+        "A-SEC-002"
+      ],
       "proposed_fix": "Separate database bootstrap/migration role from runtime roles; runtime roles must be NOSUPERUSER and NOBYPASSRLS; complete tenant policies and test cross-tenant access under the runtime role in isolated PostgreSQL.",
-      "acceptance_criteria": ["Role attributes prove NOSUPERUSER and NOBYPASSRLS.", "Every tenant table has correct USING/WITH CHECK policy.", "Cross-tenant read/write tests fail under production-equivalent runtime role.", "Migration, rollback and old release compatibility are tested."],
+      "acceptance_criteria": [
+        "Role attributes prove NOSUPERUSER and NOBYPASSRLS.",
+        "Every tenant table has correct USING/WITH CHECK policy.",
+        "Cross-tenant read/write tests fail under production-equivalent runtime role.",
+        "Migration, rollback and old release compatibility are tested."
+      ],
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
@@ -261,10 +358,18 @@
         "line_end": 422,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
-      "workflow": ["portal session", "tenant schema", "PostgreSQL connection search_path"],
+      "workflow": [
+        "portal session",
+        "tenant schema",
+        "PostgreSQL connection search_path"
+      ],
       "expected": "Tenant selection and reset are fail-closed, and a failed tenant reset cannot leave shared connection state for another request.",
       "actual": "The original middleware ignored errors from setSearchPath(defaultSchema) on entry and in defer; a shared DB handle with MaxOpenConns(1) and global mutex was used.",
-      "reproduction": ["Inject/force a search_path reset error in an isolated PostgreSQL test.", "Send requests for two tenants across the shared connection.", "Verify no schema context is inherited after a failed reset."],
+      "reproduction": [
+        "Inject/force a search_path reset error in an isolated PostgreSQL test.",
+        "Send requests for two tenants across the shared connection.",
+        "Verify no schema context is inherited after a failed reset."
+      ],
       "root_cause": "The middleware treated database session-state reset as best-effort rather than a security boundary.",
       "evidence": {
         "test_command": "Not reproduced; no Production DB access",
@@ -278,9 +383,15 @@
         "financial": "POSSIBLE",
         "security": "POSSIBLE"
       },
-      "related_assumptions": ["A-SEC-003"],
+      "related_assumptions": [
+        "A-SEC-003"
+      ],
       "proposed_fix": "Use pinned connection plus transaction-local tenant state, or fail before handler when both set/reset fail; add Postgres tenant-switch/reset-error tests.",
-      "acceptance_criteria": ["An injected set/reset error prevents any handler from running with stale tenant path.", "Cross-tenant tests remain isolated.", "Runtime connection state is reset after every request."],
+      "acceptance_criteria": [
+        "An injected set/reset error prevents any handler from running with stale tenant path.",
+        "Cross-tenant tests remain isolated.",
+        "Runtime connection state is reset after every request."
+      ],
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
@@ -301,10 +412,17 @@
         "line_end": 30,
         "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
       },
-      "workflow": ["process startup", "financial migration", "health endpoint"],
+      "workflow": [
+        "process startup",
+        "financial migration",
+        "health endpoint"
+      ],
       "expected": "Required migration failure blocks readiness/startup or exposes an explicit degraded state that cannot accept unsafe writes.",
       "actual": "RunMigrations and EnsureFinancialUsers errors are logged as warnings; HTTP API continues to start.",
-      "reproduction": ["Cause a migration to fail in isolated deployment.", "Observe that the process continues starting the HTTP server."],
+      "reproduction": [
+        "Cause a migration to fail in isolated deployment.",
+        "Observe that the process continues starting the HTTP server."
+      ],
       "root_cause": "Startup migration/seed failures are not treated as a fail-fast or readiness gate.",
       "evidence": {
         "test_command": "Static review only",
@@ -318,9 +436,80 @@
         "financial": "POSSIBLE",
         "security": "POSSIBLE"
       },
-      "related_assumptions": ["A-FIN-001"],
+      "related_assumptions": [
+        "A-FIN-001"
+      ],
       "proposed_fix": "Define required vs optional startup tasks; fail process or keep readiness false on required migration failure; do not silently serve incompatible schema.",
-      "acceptance_criteria": ["Migration failure makes readiness fail.", "No writes are served against a partially migrated schema.", "Optional seeding does not block when explicitly optional."],
+      "acceptance_criteria": [
+        "Migration failure makes readiness fail.",
+        "No writes are served against a partially migrated schema.",
+        "Optional seeding does not block when explicitly optional."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-007",
+      "title": "Admin cycle reset still deleted an incomplete subset of the operational ledger",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": "D-OPS-001",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/stock_mutation_handlers.go",
+        "symbol": "resetCycle",
+        "line_start": 647,
+        "line_end": 691,
+        "commit": "54c5abaf309ce4997e6d482f34bc04b4377cd806"
+      },
+      "workflow": [
+        "reset-cycle",
+        "nakh_vor",
+        "nakh_khor",
+        "chelle",
+        "gere",
+        "nakh_salon",
+        "salon",
+        "production_waste",
+        "machine_consumption",
+        "empty_beam_out",
+        "f_khor",
+        "loading_sessions",
+        "loading_session_items",
+        "loading_reservations"
+      ],
+      "expected": "A broad production-cycle reset must remain unavailable until a complete tenant-scoped, recoverable maintenance workflow handles every dependent stock, production, invoice and loading record. Admin requests must return 410 and leave all records unchanged.",
+      "actual": "The endpoint checked for admin and used one transaction, but deleted only salon, nakh_salon, gere, chelle_formul, chelle, nakh_vor and machine_consumption. It left related yarn issues, empty-beam history, production waste, invoices and loading history untouched, so the resulting cycle could have inconsistent material and document lineage.",
+      "reproduction": [
+        "Create a tenant with inbound yarn, yarn-to-hall movements and at least one production roll.",
+        "Create an authenticated admin session.",
+        "POST /api/reset-cycle with the confirmation phrase.",
+        "Before this fix, the endpoint returned success and deleted the listed subset while leaving related tables intact."
+      ],
+      "root_cause": "The reset feature was defined as a fixed list of tables rather than a complete, validated dependency graph with a recoverable archival or reversal model. Transaction atomicity did not make the partial business operation complete or safe.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestAcceptanceResetCycleIsDisabledAndPreservesOperationalData -count=1",
+        "test_status": "NOT_RUN",
+        "log_path": "",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "NONE"
+      },
+      "related_assumptions": [],
+      "proposed_fix": "Return HTTP 410 for admin requests, remove the destructive UI control and show an explicit disabled notice. Do not re-enable the feature until a full tenant-scoped backup/restore, archive/reversal, reconciliation and approval workflow is designed and tested.",
+      "acceptance_criteria": [
+        "A non-admin authenticated request receives 403 and changes no data.",
+        "An admin request receives 410 Gone and changes no operational data.",
+        "The UI contains no executable reset control and explains why the feature is disabled.",
+        "A future replacement must prove complete dependency coverage and restore/reconciliation before release."
+      ],
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
