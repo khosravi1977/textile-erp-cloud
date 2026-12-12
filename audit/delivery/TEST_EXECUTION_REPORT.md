@@ -76,3 +76,27 @@
 - Production E2E و reconciliation داده واقعی.
 
 **قاعده:** تا زمانی که run آخرین HEAD به نتیجه success نرسیده، PR #144 سبز یا آماده Merge نیست.
+
+
+## تکمیل تست‌های هم‌زمانی و حذف/فاکتور — کد HEAD abcb8256
+
+| Commit / Run | نوع | نتیجه | تفسیر |
+|---|---|---|---|
+| `abcb8256ec0b0a173848ab9eb707c1ab777d9832` / CI run `48972762777` | Operational tests | SUCCESS | تمام تست‌های Go عملیاتی از جمله PostgreSQL integration tests در مرحله Operational tests پاس شدند. بقیه مراحل workflow هنوز در زمان Snapshot در حال اجرا بودند. |
+| `abcb8256ec0b0a173848ab9eb707c1ab777d9832` / Firewall run `48972762782` | Firewall + portal smoke | PENDING | run هنوز در صف اجرا بود؛ نتیجه PASS نیست. |
+
+### تست‌های جدید در این HEAD
+
+- `TestAcceptanceGereCannotMoveUsedChelleToAnotherMachine`: پس از ثبت حرکت نخ سالن، تغییر ماشین همان چله به M-2 با 409 رد می‌شود و assignment قبلی و movement باقی می‌مانند.
+- `TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock`: دو API مستقل با دو pool مجزای PostgreSQL به‌صورت هم‌زمان تخصیص نخ سالن و تغییر ماشین چله را شروع می‌کنند؛ فقط یکی اجازه commit دارد و رابطه machine/beam/movement باید سازگار بماند.
+- `TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock`: صدور فاکتور و حذف طاقه در دو API مستقل رقابت می‌کنند؛ اگر invoice برنده شد roll و `f_khor` باید هر دو بمانند؛ اگر حذف برنده شد هیچ رکورد فاکتور نباید باقی بماند.
+- `TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock`: دو تخصیص 60kg در برابر موجودی 100kg؛ دقیقاً یکی موفق و مانده 40kg.
+- `TestOperationalSearchPathDefaultResetFailureRejectsRequest`, `TestOperationalSearchPathTenantSelectionFailureRejectsRequest`, `TestOperationalSearchPathCleanupFailureBlocksNextRequest`: fault injection مسیر tenant schema.
+
+### شکست‌های قبلی و اصلاح
+
+- HEAD `9a2e772...`: CI Operational tests به علت انتظار status=400 در تست قدیمی و پاسخ جدید 409 شکست خورد؛ تست با قرارداد تعارض 409 هماهنگ شد.
+- Firewall همان HEAD: `main.go` برابر 6540 خط و از سقف 6538 عبور کرده بود. handlerهای `gere` به `gere_handlers.go` منتقل شدند؛ `main.go` به 6334 خط کاهش یافت.
+- HEAD `5cb6d942...`: compile error به علت import استفاده‌نشده `strings` در `gere_handlers.go`؛ در commit `abcb825...` حذف شد. Operational tests step روی همین کد پس از اصلاح success گزارش شد.
+
+**وضعیت نهایی:** کد HEAD `abcb825...` مرحله تست عملیاتی را پاس کرده است؛ کل CI/Firewall برای HEAD فعلیِ branch پس از تغییرات مستندات باید دوباره تکمیل شود. نتیجه موفق Operational tests به‌تنهایی به معنای موفقیت کل workflow یا آمادگی Merge نیست.
