@@ -2296,6 +2296,8 @@ function Expenses({ lookups, notify, refreshLookups }) {
 
     notify={notify}
 
+    allowDelete={false}
+
     filters={[['onvan_hazine','عنوان هزینه'],['operator_name','ثبت کننده'],['weaver_name','زیرگروه'],['shomare_sanad','شماره سند']]}
 
     mapEdit={row => ({ id: row.id, hazine_id: row.hazine_id || '', operator_id: row.operator_id || '', weaver_id: row.weaver_id || '', mablagh: Number(row.mablagh || 0), description: row.tozih || '', sanad_no: row.shomare_sanad || '', tarikh: row.tarikh || '', pay_account: row.pay_account || '', pay_account_name: row.pay_account_name || '' })}
@@ -2318,7 +2320,7 @@ function Expenses({ lookups, notify, refreshLookups }) {
 
       <Input label="توضیحات" value={form.description} onChange={v => set('description', v)} />
 
-      <div className="lookup-field" style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 12, opacity: 0.75 }}>با انتخاب حساب پرداخت‌کننده و تاریخ، هزینه دقیقاً با همین مشخصات در بخش مالی (هزینه‌ها + گردش بانک/صندوق) ثبت می‌شود و نیازی به ثبت مجدد در مالی نیست.</span></div>
+      <div className="lookup-field" style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 12, opacity: 0.75 }}>با انتخاب حساب پرداخت‌کننده و تاریخ، هزینه به‌صورت خودکار در بخش مالی (هزینه‌ها و گردش بانک/صندوق) همگام می‌شود. برای جلوگیری از باقی‌ماندن سند مالی یتیم، حذف مستقیم این هزینه فعلاً غیرفعال است؛ اصلاح یا ابطال باید از مسیر کنترل‌شده مالی انجام شود.</span></div>
 
     </>}
 
@@ -4144,7 +4146,7 @@ function UsersManager({ notify }) {
 
 
 
-function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSave, mapEdit, beforeSave, filters = [], extraSections = null }) {
+function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSave, mapEdit, beforeSave, filters = [], extraSections = null, allowDelete = true }) {
 
   const [items, setItems] = useState([]);
 
@@ -4195,13 +4197,14 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
   const del = async (id) => {
 
-    await api(`${endpoint}/${id}`, { method: 'DELETE' });
-
-    await load();
-
-    afterSave && afterSave();
-
-    notify('رکورد حذف شد');
+    try {
+      await api(`${endpoint}/${id}`, { method: 'DELETE' });
+      await load();
+      afterSave && afterSave();
+      notify('رکورد حذف شد');
+    } catch (err) {
+      notify(`حذف انجام نشد: ${err?.message || 'خطای نامشخص'}`);
+    }
 
   };
 
@@ -4232,7 +4235,7 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
       <Filters filters={filters} rows={items} values={filterValues} setValues={setFilterValues} onPrint={() => printReport(`لیست ${title}`, visible, columns)} onExcel={async () => { try { exportExcel(`لیست ${title}`, filterRows(await api(`${endpoint}${endpoint.includes("?") ? "&" : "?"}all=1`), filterValues), columns); } catch (err) { notify(err?.message || "دریافت اطلاعات کامل برای خروجی اکسل انجام نشد"); } }} />
 
-      {loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={columns} onEdit={edit} onDelete={del} />}
+      {loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={columns} onEdit={edit} onDelete={del} hideDelete={!allowDelete} />}
 
     </section>
 
@@ -4287,11 +4290,11 @@ function filterOptions(rows, key) {
 
 
 
-function Table({ rows, columns, onEdit, onDelete, hideActions = false }) {
+function Table({ rows, columns, onEdit, onDelete, hideActions = false, hideDelete = false }) {
 
   if (!rows?.length) return <div className="empty">داده‌ای برای نمایش وجود ندارد.</div>;
 
-  return <div className="table-wrap"><table><thead><tr>{columns.map(c => <th key={c[0]}>{c[1]}</th>)}{!hideActions && <th>عملیات</th>}</tr></thead><tbody>{rows.map((r, i) => <tr key={r.id || `${r.machine}-${r.shom_chelle}-${i}`}>{columns.map(c => <td key={c[0]}>{display(machineKey(c[0]) ? normalizeMachineNumber(r[c[0]]) : r[c[0]])}</td>)}{!hideActions && <td className="table-actions"><button onClick={() => onEdit(r)}>ویرایش</button><button className="ghost" onClick={() => onDelete(r.id)}>حذف</button></td>}</tr>)}</tbody></table></div>;
+  return <div className="table-wrap"><table><thead><tr>{columns.map(c => <th key={c[0]}>{c[1]}</th>)}{!hideActions && <th>عملیات</th>}</tr></thead><tbody>{rows.map((r, i) => <tr key={r.id || `${r.machine}-${r.shom_chelle}-${i}`}>{columns.map(c => <td key={c[0]}>{display(machineKey(c[0]) ? normalizeMachineNumber(r[c[0]]) : r[c[0]])}</td>)}{!hideActions && <td className="table-actions"><button onClick={() => onEdit(r)}>ویرایش</button>{!hideDelete && <button className="ghost" onClick={() => onDelete(r.id)}>حذف</button>}</td>}</tr>)}</tbody></table></div>;
 
 }
 
