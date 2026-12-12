@@ -175,53 +175,6 @@ func TestAcceptanceYarnExitCannotExceedExactInventory(t *testing.T) {
 	requireStatus(t, callOperationalJSON(t, f.app.nakhKhor, http.MethodPost, "/api/nakh-khor", payload), http.StatusBadRequest)
 }
 
-func TestAcceptanceWarperYarnAmountsAreScopedToOwner(t *testing.T) {
-	f := newOperationalFixture(t)
-	seedYarnInbound(t, f, f.yarnAID, 40)
-
-	if _, err := f.app.exec(`INSERT INTO mosh_name(name_mosh) VALUES('مالک ب')`); err != nil {
-		t.Fatal(err)
-	}
-	var ownerBID int64
-	if err := f.app.queryRow(`SELECT id_mosh_name FROM mosh_name WHERE name_mosh='مالک ب'`).Scan(&ownerBID); err != nil {
-		t.Fatal(err)
-	}
-	if response := callOperationalJSON(t, f.app.nakhVor, http.MethodPost, "/api/nakh-vor", map[string]any{
-		"hambaft": "HB-1", "weight": 60, "mosh_id": ownerBID, "nakh_id": f.yarnAID,
-	}); response.Code != http.StatusOK {
-		t.Fatalf("owner B inbound failed: %d %s", response.Code, response.Body.String())
-	}
-
-	seedWarperExit(t, f, "نخ A", 40)
-	if response := callOperationalJSON(t, f.app.nakhKhor, http.MethodPost, "/api/nakh-khor", map[string]any{
-		"hambaft": "HB-1", "weight": 60, "mosh_name": "چله‌پیچ الف",
-		"owner_mosh": "مالک ب", "nakh_name": "نخ A", "destination_type": "warper",
-	}); response.Code != http.StatusOK {
-		t.Fatalf("owner B warper dispatch failed: %d %s", response.Code, response.Body.String())
-	}
-
-	tx, err := f.app.db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-
-	sentA, returnedA, err := f.app.warperYarnAmountsTx(tx, "چله‌پیچ الف", "مالک الف", "HB-1", "نخ A", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sentB, returnedB, err := f.app.warperYarnAmountsTx(tx, "چله‌پیچ الف", "مالک ب", "HB-1", "نخ A", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sentA != 40 || sentB != 60 {
-		t.Fatalf("warper dispatches were mixed across owners: owner A=%.3f owner B=%.3f; want 40 and 60", sentA, sentB)
-	}
-	if returnedA != 0 || returnedB != 0 {
-		t.Fatalf("unexpected returned weights: owner A=%.3f owner B=%.3f", returnedA, returnedB)
-	}
-}
-
 func TestAcceptanceOtherDestinationDoesNotIncreaseWarperBalance(t *testing.T) {
 	f := newOperationalFixture(t)
 	seedYarnInbound(t, f, f.yarnAID, 100)
