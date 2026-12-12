@@ -162,3 +162,14 @@
 - اقدام امن: use-case این مسیر و متغیرهای runtime باید احراز شود؛ در صورت نیاز، API key به tenant و role ثابت map شود. حذف فوری بدون شناسایی مصرف‌کننده انجام نشد.
 - D-SEC-001 همچنان Release Gate blocker است: نقش واقعی PostgreSQL روی VPS، backup/restore Stage و rollout کم‌دسترسی احراز نشده‌اند.
 - Reviewer A/B مستقل هنوز PENDING است. Production E2E، backup restore و reconciliation داده واقعی BLOCKED باقی مانده‌اند.
+
+
+## 14. تفکیک مانده چله‌پیچی بر اساس مالک نخ — یافته جدید (2026-12-12)
+
+- در بازبینی مستقل HEAD قبلی PR #144 یعنی `dbf04aff445f7a9bbfb746234d4a1306cb991697`، شرط مالک در `warperYarnAmountsTx` یک شاخه OR غیرمحدودکننده داشت: بعد از محدود کردن مقصد به چله‌پیچ موردنظر، شرط دوم `effective_owner = moshname_nakh_khor` می‌توانست خروج مالکان دیگر را هم در مانده مالک فعلی جمع کند.
+- یافته `D-OPS-011` با شدت HIGH ثبت شد. این یک نقص کد تأییدشده است؛ وجود مانده نادرست در داده واقعی یا اثر روی Production هنوز اثبات نشده است.
+- اصلاح روی همان شاخه PR #144: حذف شاخه OR و نگه‌داشتن فقط شرط مالک مؤثر `COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=?`.
+- تست رگرسیون `TestAcceptanceWarperYarnAmountsAreScopedToOwner` اضافه شد: مالک الف ۴۰kg و مالک ب ۶۰kg از همان نخ/هم‌بافت به همان چله‌پیچ می‌فرستند؛ مانده ارسالی باید به‌ترتیب ۴۰ و ۶۰kg باشد، نه ۱۰۰kg برای هر دو.
+- نتیجه این تغییر تا اجرای CI روی HEAD جدید `NOT_RUN / CI_PENDING` است. CI سبز قبلی HEAD `dbf04aff445f7a9bbfb746234d4a1306cb991697` به این commit جدید تعمیم داده نمی‌شود.
+- فرض legacy owner fallback همچنان در `A-OPS-005` و `A-DATA-002` نیازمند بررسی سابقه واقعی است؛ در این patch semantics legacy تغییر داده نشده است.
+- هیچ Production/DB/tenant data تغییری نکرده است.
