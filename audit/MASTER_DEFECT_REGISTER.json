@@ -70,7 +70,7 @@
       "title": "Yarn-to-hall stock validation occurred before acquiring the transaction lock",
       "classification": "CONFIRMED",
       "severity": "HIGH",
-      "status": "FIXED_IN_PR_CI_PENDING",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
       "agent_id": "OPS-INVENTORY",
       "parent_id": null,
       "source": {
@@ -96,8 +96,8 @@
       "root_cause": "The balance read and stock mutation did not share one serialized transaction.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock -count=1",
-        "test_status": "PENDING_ON_LATEST_HEAD",
-        "log_path": "GitHub Actions CI / PR #144 / quality job",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
+        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -348,7 +348,7 @@
       "title": "Operational tenant search_path reset failures were ignored",
       "classification": "DESIGN_WEAKNESS",
       "severity": "HIGH",
-      "status": "FIXED_IN_PR_CI_PENDING",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
       "agent_id": "SEC-TENANT",
       "parent_id": null,
       "source": {
@@ -372,9 +372,9 @@
       ],
       "root_cause": "The middleware treated database session-state reset as best-effort rather than a security boundary.",
       "evidence": {
-        "test_command": "go test ./cmd/server -run 'TestOperationalSearchPath(DefaultReset|TenantSelection)FailureRejectsRequest' -count=1",
-        "test_status": "PENDING_ON_LATEST_HEAD",
-        "log_path": "GitHub Actions CI / PR #144 / quality job",
+        "test_command": "go test ./cmd/server -run 'TestOperationalSearchPath(DefaultReset|TenantSelection|Cleanup)Failure' -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
+        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -456,7 +456,7 @@
       "title": "Admin cycle reset still deleted an incomplete subset of the operational ledger",
       "classification": "CONFIRMED",
       "severity": "HIGH",
-      "status": "FIXED_IN_PR_CI_PENDING",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
       "agent_id": "OPS-DATA-INTEGRITY",
       "parent_id": "D-OPS-001",
       "source": {
@@ -493,8 +493,8 @@
       "root_cause": "The reset feature was defined as a fixed list of tables rather than a complete, validated dependency graph with a recoverable archival or reversal model. Transaction atomicity did not make the partial business operation complete or safe.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestAcceptanceResetCycleIsDisabledAndPreservesOperationalData -count=1",
-        "test_status": "PASSED_ON_COMMIT_94A97EF_CI_48971463131",
-        "log_path": "https://github.com/khosravi1977/textile-erp-cloud/actions/runs/48971463131",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
+        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -510,6 +510,121 @@
         "An admin request receives 410 Gone and changes no operational data.",
         "The UI contains no executable reset control and explains why the feature is disabled.",
         "A future replacement must prove complete dependency coverage and restore/reconciliation before release."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-008",
+      "title": "Beam reassignment and yarn-to-hall allocation could pass stale pre-transaction checks",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "OPS-INVENTORY",
+      "parent_id": "D-OPS-002",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/gere_handlers.go",
+        "symbol": "gere",
+        "line_start": null,
+        "line_end": null,
+        "commit": "95812c16fc4a1360201674ea08dd287230a53082"
+      },
+      "workflow": [
+        "gere",
+        "chelle",
+        "nakh_salon",
+        "salon",
+        "production_waste",
+        "empty_beam_out"
+      ],
+      "expected": "Beam assignment changes and yarn-to-hall allocations for a tenant must use the same transaction-scoped material lock. The selected beam's active machine and historical downstream links must be revalidated after the lock is acquired.",
+      "actual": "The original gere handler read the old assignment and target beam before the transaction and did not acquire the shared stock advisory lock. Concurrent API instances could therefore race a beam reassignment against a yarn-to-hall allocation. The hall allocation's former pre-transaction beam check was also stale by the time the transaction committed.",
+      "reproduction": [
+        "Create one active chelle on machine M-1 with inbound yarn stock.",
+        "Start two separate Operational API instances using separate PostgreSQL pools for the same tenant schema.",
+        "Concurrently allocate hall yarn to the beam on M-1 and edit the gere assignment to move the same chelle to M-2.",
+        "Without a shared lock and post-lock revalidation, both operations could commit from stale state."
+      ],
+      "root_cause": "The gere assignment path and yarn-to-hall path did not share one transaction serialization boundary; the hall path trusted a pre-transaction active-machine check.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run 'TestAcceptanceGereCannotMoveUsedChelleToAnotherMachine|TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock' -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
+        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "UNVERIFIED",
+        "security": "NONE"
+      },
+      "related_assumptions": [],
+      "proposed_fix": "Acquire lockSalonMaterials inside gere's transaction before reading assignment/beam state; re-read state inside the transaction; block reassignment if downstream yarn, production, waste or empty-beam records depend on the existing machine/beam identity; revalidate the selected active machine in nakhSalon after acquiring the same lock.",
+      "acceptance_criteria": [
+        "An already-used chelle cannot be moved to another machine.",
+        "For concurrent gere reassignment versus hall yarn allocation, exactly one operation commits.",
+        "The resulting chelle machine and downstream nakh_salon movement must agree.",
+        "Warehouse yarn balance is reconciled to committed movements."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-009",
+      "title": "Roll deletion did not acquire the row lock used by invoice creation and loading confirmation",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": "D-OPS-003",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/stock_mutation_handlers.go",
+        "symbol": "salonByPath DELETE",
+        "line_start": null,
+        "line_end": null,
+        "commit": "e0f8b4fe3ab8b03c5cf541e8303cd6adf9fd644f"
+      },
+      "workflow": [
+        "salon",
+        "outInvoice",
+        "tagheForUpdate",
+        "confirmLoadingTaghe",
+        "f_khor",
+        "loading_session_items",
+        "loading_reservations"
+      ],
+      "expected": "A roll delete must serialize on the same production-roll row lock used by invoice creation and loading confirmation before checking references. Either the invoice/loading reference is committed and deletion is rejected, or deletion commits first and invoice/loading creation observes that the roll is absent.",
+      "actual": "Invoice creation and loading confirmation used tagheForUpdate with PostgreSQL FOR UPDATE, but salonByPath DELETE read the roll inside its transaction without FOR UPDATE. The dependency check and invoice insert could therefore race.",
+      "reproduction": [
+        "Create a production roll in a PostgreSQL tenant schema.",
+        "From two separate Operational API instances/pools, concurrently create an outgoing invoice for the roll and DELETE the same roll.",
+        "Before the fix, the delete path did not participate in the row-lock protocol used by invoice creation/loading confirmation."
+      ],
+      "root_cause": "The roll delete transaction protected stock rebuilds with an advisory material lock but did not lock the target salon row. Invoice/loading flows use a distinct row-level FOR UPDATE lock.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
+        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "NONE"
+      },
+      "related_assumptions": [],
+      "proposed_fix": "In salonByPath DELETE, acquire the row using SELECT ... FOR UPDATE for PostgreSQL, then inspect f_khor, loading_session_items and loading_reservations within the same transaction before delete/rebuild.",
+      "acceptance_criteria": [
+        "Invoice creation and roll delete use the same row-level lock.",
+        "Concurrent invoice and delete requests result in exactly one successful operation.",
+        "If invoice succeeds, roll and f_khor row both remain.",
+        "If delete succeeds, neither roll nor f_khor row remains.",
+        "Loading confirmation continues to use the same tagheForUpdate lock path."
       ],
       "review": {
         "reviewer_a": "PENDING",
