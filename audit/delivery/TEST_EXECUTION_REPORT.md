@@ -139,3 +139,13 @@
 - PostgreSQL docs تصریح می‌کند superuserها RLS را bypass می‌کنند. مرجع رسمی: https://www.postgresql.org/docs/current/ddl-rowsecurity.html و https://docs.docker.com/guides/postgresql/immediate-setup-and-data-persistence/.
 
 **وضعیت:** کد Operational روی HEAD `d2a9534...` پاس شده؛ PR کامل هنوز تا اتمام full CI و حل Release Gate امنیت نقش runtime، بازبینی مستقل و Stage backup/restore آماده Merge یا Production نیست.
+
+
+## New PostgreSQL concurrency regression — waste vs. beam reassignment
+
+- Test: `TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock`.
+- Setup: two independent PostgreSQL pools and an isolated tenant schema; the waste API request is deliberately blocked behind the same tenant-scoped advisory lock used by stock/beam writers.
+- Race: while waste is waiting, a second transaction changes the gere/chelle assignment from M-1 to M-2 and commits.
+- Expected: stale M-1 waste request returns HTTP 409, writes no production_waste row, and M-2 remains the active machine.
+- Code guard: exact chelle ID/number/machine relationship is rechecked in the waste transaction immediately after acquiring the stock lock.
+- Execution status: **CI_PENDING** on the latest PR #151 commit; no PASS claim until GitHub Actions records the test as successful.
