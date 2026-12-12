@@ -447,9 +447,19 @@ func TestAcceptanceYarnReceiptCannotBeEditedBelowAlreadyAllocatedStock(t *testin
 	}
 }
 
-func TestAcceptanceResetCycleIsAdminOnlyAndAtomic(t *testing.T) {
+func TestAcceptanceResetCycleIsDisabledAndPreservesOperationalData(t *testing.T) {
 	f := newOperationalFixture(t)
 	seedYarnInbound(t, f, f.yarnAID, 100)
+	if _, err := f.app.exec(`INSERT INTO nakh_salon
+		(tarikh_nakh_salon,shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,shom_chelle_nakh_salon,mosh_name_nakh_salon,vor_khor_nakh_salon,nakh_name_nakh_salon)
+		VALUES ('1405/09/21','M-1','HB-POD',25,'CH-RESET-TEST','مالک الف','vorud','نخ A')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.exec(`INSERT INTO salon
+		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
+		VALUES (901,10,5,'M-1','admin','1405/09/21','پارچه تست','HB-POD','HB-TAR','CH-RESET-TEST')`); err != nil {
+		t.Fatal(err)
+	}
 
 	callAs := func(role string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -467,16 +477,25 @@ func TestAcceptanceResetCycleIsAdminOnlyAndAtomic(t *testing.T) {
 		return response
 	}
 
-	requireStatus(t, callAs("manager"), http.StatusForbidden)
-	var count int
-	if err := f.app.queryRow(`SELECT COUNT(*) FROM nakh_vor`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("non-admin reset changed data: count=%d err=%v", count, err)
+	assertRetained := func() {
+		t.Helper()
+		for _, table := range []string{"nakh_vor", "nakh_salon", "salon"} {
+			var count int
+			if err := f.app.queryRow("SELECT COUNT(*) FROM "+table).Scan(&count); err != nil {
+				t.Fatalf("count %s: %v", table, err)
+			}
+			if count != 1 {
+				t.Fatalf("disabled reset changed %s: got %d rows, want 1", table, count)
+			}
+		}
 	}
 
-	requireStatus(t, callAs("admin"), http.StatusOK)
-	if err := f.app.queryRow(`SELECT COUNT(*) FROM nakh_vor`).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("admin reset did not complete: count=%d err=%v", count, err)
-	}
+	requireStatus(t, callAs("manager"), http.StatusForbidden)
+	assertRetained()
+
+	// Admin privileges no longer make an incomplete multi-table reset safe.
+	requireStatus(t, callAs("admin"), http.StatusGone)
+	assertRetained()
 }
 
 func TestAcceptanceYarnReceiptDeleteCannotRemoveAlreadyAllocatedQuantity(t *testing.T) {
