@@ -642,3 +642,40 @@ func TestAcceptanceFormulaDeleteUsesStockLockAndExplicitIDs(t *testing.T) {
 		t.Fatalf("formula remains after successful delete: count=%d err=%v", retained, err)
 	}
 }
+
+
+func TestAcceptanceEmptyBeamEditRequiresExistingPendingExit(t *testing.T) {
+	pending := newOperationalFixture(t)
+	exitID := seedBeamExit(t, pending.app, pending.beamID, pending.warperID, "خروج اولیه")
+	requireStatus(t, callOperationalJSON(t, pending.app.emptyBeamOut, http.MethodPost, "/api/empty-beam-out", map[string]any{
+		"id": exitID, "beam_id": pending.beamID, "warper_id": pending.warperID, "description": "اصلاح توضیح خروج",
+	}), http.StatusOK)
+	var description string
+	if err := pending.app.queryRow(`SELECT description FROM empty_beam_out WHERE id_empty_beam_out=?`, exitID).Scan(&description); err != nil || description != "اصلاح توضیح خروج" {
+		t.Fatalf("pending empty-beam exit was not updated: description=%q err=%v", description, err)
+	}
+	requireStatus(t, callOperationalJSON(t, pending.app.emptyBeamOut, http.MethodPost, "/api/empty-beam-out", map[string]any{
+		"id": 999999, "beam_id": pending.beamID, "warper_id": pending.warperID, "description": "نباید ساخته شود",
+	}), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, pending.app.emptyBeamOut, http.MethodPost, "/api/empty-beam-out", map[string]any{
+		"id": -1, "beam_id": pending.beamID, "warper_id": pending.warperID, "description": "شناسه منفی",
+	}), http.StatusBadRequest)
+
+	completed := newOperationalFixture(t)
+	seedYarnInbound(t, completed, completed.yarnAID, 100)
+	seedWarperExit(t, completed, "نخ A", 60)
+	seedChelle(t, completed, "CH-EMPTY-BEAM-EDIT", 30, completed.beamID)
+	var completedExitID int64
+	if err := completed.app.queryRow(`SELECT MAX(id_empty_beam_out) FROM empty_beam_out`).Scan(&completedExitID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, completed.app.emptyBeamOut, http.MethodPost, "/api/empty-beam-out", map[string]any{
+		"id": completedExitID, "beam_id": completed.beamID, "warper_id": completed.warperID, "description": "ویرایش سابقه برگشت‌شده",
+	}), http.StatusConflict)
+	if err := completed.app.queryRow(`SELECT description FROM empty_beam_out WHERE id_empty_beam_out=?`, completedExitID).Scan(&description); err != nil {
+		t.Fatal(err)
+	}
+	if description != "ارسال برای چله‌پیچی" {
+		t.Fatalf("completed empty-beam history was modified: %q", description)
+	}
+}
