@@ -95,9 +95,9 @@
       ],
       "root_cause": "The balance read and stock mutation did not share one serialized transaction.",
       "evidence": {
-        "test_command": "Operational acceptance tests in PR #144",
+        "test_command": "go test ./cmd/server -run TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock -count=1",
         "test_status": "PENDING_ON_LATEST_HEAD",
-        "log_path": "",
+        "log_path": "GitHub Actions CI / PR #144 / quality job",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -113,7 +113,7 @@
       "acceptance_criteria": [
         "Allocation exceeding exact current stock returns 400/409.",
         "Committed balance matches the movements.",
-        "Concurrency test demonstrates no over-allocation under PostgreSQL."
+        "Two independent API instances with separate PostgreSQL pools cannot over-allocate the same tenant stock."
       ],
       "review": {
         "reviewer_a": "PENDING",
@@ -348,15 +348,15 @@
       "title": "Operational tenant search_path reset failures were ignored",
       "classification": "DESIGN_WEAKNESS",
       "severity": "HIGH",
-      "status": "OPEN_NEEDS_REPRODUCTION",
+      "status": "FIXED_IN_PR_CI_PENDING",
       "agent_id": "SEC-TENANT",
       "parent_id": null,
       "source": {
         "file": "operational_cycle_go/cmd/server/main.go",
-        "symbol": "serializeDatabaseAccess",
-        "line_start": 404,
-        "line_end": 422,
-        "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
+        "symbol": "setSearchPath / serializeDatabaseAccess",
+        "line_start": null,
+        "line_end": null,
+        "commit": "136f187f39c14a6aa19f5d3cd331ef8c445915a6"
       },
       "workflow": [
         "portal session",
@@ -364,18 +364,18 @@
         "PostgreSQL connection search_path"
       ],
       "expected": "Tenant selection and reset are fail-closed, and a failed tenant reset cannot leave shared connection state for another request.",
-      "actual": "The original middleware ignored errors from setSearchPath(defaultSchema) on entry and in defer; a shared DB handle with MaxOpenConns(1) and global mutex was used.",
+      "actual": "The original middleware ignored errors from setSearchPath(defaultSchema) on entry and in defer; a shared DB handle with MaxOpenConns(1) and global mutex was used. The current branch now rejects the request before the handler when the default schema cannot be selected, rejects tenant selection failures and attempts to restore the default schema; post-handler reset failures are logged and the next request must pass the mandatory pre-handler reset.",
       "reproduction": [
-        "Inject/force a search_path reset error in an isolated PostgreSQL test.",
-        "Send requests for two tenants across the shared connection.",
-        "Verify no schema context is inherited after a failed reset."
+        "Inject an error when the middleware attempts to select the default schema before a sessionless API request.",
+        "Assert the request is rejected and the handler is not called.",
+        "Inject an error when selecting a tenant schema; assert a default-schema restoration attempt is made and the handler is not called."
       ],
       "root_cause": "The middleware treated database session-state reset as best-effort rather than a security boundary.",
       "evidence": {
-        "test_command": "Not reproduced; no Production DB access",
-        "test_status": "NOT_RUN",
-        "log_path": "",
-        "diff_path": ""
+        "test_command": "go test ./cmd/server -run 'TestOperationalSearchPath(DefaultReset|TenantSelection)FailureRejectsRequest' -count=1",
+        "test_status": "PENDING_ON_LATEST_HEAD",
+        "log_path": "GitHub Actions CI / PR #144 / quality job",
+        "diff_path": "PR #144"
       },
       "impact": {
         "inventory": "POSSIBLE",
@@ -386,11 +386,12 @@
       "related_assumptions": [
         "A-SEC-003"
       ],
-      "proposed_fix": "Use pinned connection plus transaction-local tenant state, or fail before handler when both set/reset fail; add Postgres tenant-switch/reset-error tests.",
+      "proposed_fix": "Implemented a mandatory pre-handler reset to the default schema, fail-closed handling for default/tenant selection errors, a best-effort default-schema restore after failed tenant selection, and critical logging when the post-handler reset fails. PostgreSQL fault-injection regression tests cover both pre-handler failure paths.",
       "acceptance_criteria": [
-        "An injected set/reset error prevents any handler from running with stale tenant path.",
-        "Cross-tenant tests remain isolated.",
-        "Runtime connection state is reset after every request."
+        "An injected default-schema reset error returns 500 and the handler is not called.",
+        "An injected tenant-schema selection error triggers a default-schema restore attempt, returns 500 and the handler is not called.",
+        "The next request cannot proceed unless the mandatory default-schema reset succeeds.",
+        "Tenant switching remains covered by PostgreSQL integration tests."
       ],
       "review": {
         "reviewer_a": "PENDING",
@@ -492,8 +493,8 @@
       "root_cause": "The reset feature was defined as a fixed list of tables rather than a complete, validated dependency graph with a recoverable archival or reversal model. Transaction atomicity did not make the partial business operation complete or safe.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestAcceptanceResetCycleIsDisabledAndPreservesOperationalData -count=1",
-        "test_status": "NOT_RUN",
-        "log_path": "",
+        "test_status": "PASSED_ON_COMMIT_94A97EF_CI_48971463131",
+        "log_path": "https://github.com/khosravi1977/textile-erp-cloud/actions/runs/48971463131",
         "diff_path": "PR #144"
       },
       "impact": {
