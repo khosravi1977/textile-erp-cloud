@@ -600,3 +600,45 @@ func TestAcceptanceOutgoingInvoiceDeleteIsTransactionalAndNotFoundIsExplicit(t *
 	requireStatus(t, callOperationalJSON(t, f.app.outInvoiceByPath, http.MethodDelete, "/api/out-invoice/INV-DELETE-1", nil), http.StatusNotFound)
 	requireStatus(t, callOperationalJSON(t, f.app.outInvoiceByPath, http.MethodDelete, "/api/out-invoice/", nil), http.StatusBadRequest)
 }
+
+
+func TestAcceptanceWasteDeleteUsesStockLockAndExplicitIDs(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	chelleID := seedChelle(t, f, "CH-WASTE-DELETE", 30, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+	if _, err := f.app.exec(`INSERT INTO production_waste(waste_date,machine,shom_chelle,waste_type,weight,reason,chelle_id_waste) VALUES(?,?,?,?,?,?,?)`,
+		"1405/09/21", "M-1", "CH-WASTE-DELETE", "tar", 2, "پارگی تار", chelleID); err != nil {
+		t.Fatal(err)
+	}
+	var wasteID int64
+	if err := f.app.queryRow(`SELECT MAX(id_waste) FROM production_waste`).Scan(&wasteID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.productionWasteByID, http.MethodDelete, "/api/production-waste/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.productionWasteByID, http.MethodDelete, "/api/production-waste/999999", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.productionWasteByID, http.MethodDelete, fmt.Sprintf("/api/production-waste/%d", wasteID), nil), http.StatusOK)
+	var retained int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM production_waste WHERE id_waste=?`, wasteID).Scan(&retained); err != nil || retained != 0 {
+		t.Fatalf("waste record remains after successful delete: count=%d err=%v", retained, err)
+	}
+}
+
+func TestAcceptanceFormulaDeleteUsesStockLockAndExplicitIDs(t *testing.T) {
+	f := newOperationalFixture(t)
+	requireStatus(t, callOperationalJSON(t, f.app.formulas, http.MethodPost, "/api/formulas", map[string]any{
+		"machine": "M-1", "tar_percent": 60, "pod_percent": 40,
+	}), http.StatusOK)
+	var formulaID int64
+	if err := f.app.queryRow(`SELECT MAX(id_formul) FROM machine_formul WHERE machine=?`, "M-1").Scan(&formulaID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.formulaByID, http.MethodDelete, "/api/formulas/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.formulaByID, http.MethodDelete, "/api/formulas/999999", nil), http.StatusNotFound)
+	requireStatus(t, callOperationalJSON(t, f.app.formulaByID, http.MethodDelete, fmt.Sprintf("/api/formulas/%d", formulaID), nil), http.StatusOK)
+	var retained int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM machine_formul WHERE id_formul=?`, formulaID).Scan(&retained); err != nil || retained != 0 {
+		t.Fatalf("formula remains after successful delete: count=%d err=%v", retained, err)
+	}
+}
