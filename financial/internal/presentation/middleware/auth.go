@@ -150,6 +150,18 @@ func resolveIdentity(r *http.Request) (resolvedIdentity, bool) {
 }
 
 func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
+	if strings.EqualFold(identity.role, HesabyarLookupRole) {
+		return allowHesabyarLookup(r, identity)
+	}
+	if isHesabyarPrivatePath(r.URL.Path) {
+		return false
+	}
+	if strings.EqualFold(identity.role, "mobile") {
+		return strings.HasPrefix(r.URL.Path, "/api/mobile/") && r.URL.Path != "/api/mobile/pairing"
+	}
+	if !identity.portal {
+		return true
+	}
 	// mobileApp is a tenant-level bridge permission and may be present on
 	// accountant/manager accounts even when their financial tabs are narrowed.
 	// It must not authorize writes through the generic v1 API: native-device
@@ -162,18 +174,6 @@ func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
 		}
 		return containsPermission(identity.permissions, "bankCash") ||
 			containsPermission(identity.permissions, "accounting")
-	}
-	if strings.EqualFold(identity.role, HesabyarLookupRole) {
-		return allowHesabyarLookup(r, identity)
-	}
-	if isHesabyarPrivatePath(r.URL.Path) {
-		return false
-	}
-	if strings.EqualFold(identity.role, "mobile") {
-		return strings.HasPrefix(r.URL.Path, "/api/mobile/") && r.URL.Path != "/api/mobile/pairing"
-	}
-	if !identity.portal {
-		return true
 	}
 	if allowed, exists := identity.claims["allow_financial"].(bool); exists && !allowed {
 		return false
