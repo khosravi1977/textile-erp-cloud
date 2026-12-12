@@ -241,31 +241,8 @@ func (a *app) nakhSalon(w http.ResponseWriter, r *http.Request) {
 		p.HamNakh = strings.TrimSpace(p.HamNakh)
 		p.MoshName = strings.TrimSpace(p.MoshName)
 		p.NakhName = strings.TrimSpace(p.NakhName)
-		if p.Machine == "" || p.HamNakh == "" || p.Weight <= 0 || p.ChelleID == 0 || p.MoshName == "" || p.NakhName == "" || (p.VorKhor != "vorud" && p.VorKhor != "khoroj") {
+		if p.ID < 0 || p.Machine == "" || p.HamNakh == "" || p.Weight <= 0 || p.ChelleID <= 0 || p.MoshName == "" || p.NakhName == "" || (p.VorKhor != "vorud" && p.VorKhor != "khoroj") {
 			fail(w, 400, "اطلاعات نخ سالن کامل نیست")
-			return
-		}
-		var shom, activeMachine, chelleOwner string
-		if err := a.queryRow(`SELECT shom_chelle,COALESCE(machin_chelle,''),COALESCE(mosh_chelle,'') FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&shom, &activeMachine, &chelleOwner); err != nil {
-			fail(w, 400, "چله معتبر نیست")
-			return
-		}
-		activeMachine = normalizeStoredMachine(activeMachine)
-		if activeMachine == "" || activeMachine != p.Machine {
-			fail(w, 400, "چله انتخاب‌شده روی این ماشین فعال نیست")
-			return
-		}
-		if strings.TrimSpace(chelleOwner) != "" && strings.TrimSpace(chelleOwner) != p.MoshName && !p.AllowOwnerMismatch {
-			fail(w, 409, fmt.Sprintf("مالک نخ با مالک چله متفاوت است؛ تأیید مغایرت لازم است (مالک چله: %s)", chelleOwner))
-			return
-		}
-		// Hall yarn is weft yarn. Its hambaft is an independent inventory
-		// dimension and must not be forced to match the warp/beam hambaft.
-		var ownerExists, yarnExists int64
-		_ = a.queryRow(`SELECT COUNT(*) FROM mosh_name WHERE name_mosh=?`, p.MoshName).Scan(&ownerExists)
-		_ = a.queryRow(`SELECT COUNT(*) FROM nakh_name WHERE name_nakh_name=?`, p.NakhName).Scan(&yarnExists)
-		if ownerExists == 0 || yarnExists == 0 {
-			fail(w, 400, "مالک نخ یا نوع نخ در اطلاعات اولیه معتبر نیست")
 			return
 		}
 		finalWeight := p.Weight
@@ -280,6 +257,43 @@ func (a *app) nakhSalon(w http.ResponseWriter, r *http.Request) {
 		defer tx.Rollback()
 		if err = a.lockSalonMaterials(tx); err != nil {
 			writeSave(w, err)
+			return
+		}
+
+		// Re-read the selected beam and master-data references after the shared
+		// lock. A concurrent gere assignment on another API instance must not
+		// invalidate a pre-transaction machine/beam check.
+		var shom, activeMachine, chelleOwner string
+		if err := txQueryRow(a.dialect, tx, `SELECT shom_chelle,COALESCE(machin_chelle,''),COALESCE(mosh_chelle,'') FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&shom, &activeMachine, &chelleOwner); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, http.StatusBadRequest, "چله معتبر نیست")
+			} else {
+				writeSave(w, err)
+			}
+			return
+		}
+		activeMachine = normalizeStoredMachine(activeMachine)
+		if activeMachine == "" || activeMachine != p.Machine {
+			fail(w, http.StatusConflict, "چله انتخاب‌شده پس از شروع درخواست روی این ماشین فعال نیست؛ فهرست را تازه‌سازی کنید")
+			return
+		}
+		if strings.TrimSpace(chelleOwner) != "" && strings.TrimSpace(chelleOwner) != p.MoshName && !p.AllowOwnerMismatch {
+			fail(w, http.StatusConflict, fmt.Sprintf("مالک نخ با مالک چله متفاوت است؛ تأیید مغایرت لازم است (مالک چله: %s)", chelleOwner))
+			return
+		}
+		// Hall yarn is weft yarn. Its hambaft is an independent inventory
+		// dimension and must not be forced to match the warp/beam hambaft.
+		var ownerExists, yarnExists int64
+		if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM mosh_name WHERE name_mosh=?`, p.MoshName).Scan(&ownerExists); err != nil {
+			writeSave(w, err)
+			return
+		}
+		if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM nakh_name WHERE name_nakh_name=?`, p.NakhName).Scan(&yarnExists); err != nil {
+			writeSave(w, err)
+			return
+		}
+		if ownerExists == 0 || yarnExists == 0 {
+			fail(w, http.StatusBadRequest, "مالک نخ یا نوع نخ در اطلاعات اولیه معتبر نیست")
 			return
 		}
 		// Check stock inside the locked transaction, not before acquiring it.
