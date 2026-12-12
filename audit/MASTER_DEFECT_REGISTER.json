@@ -96,8 +96,8 @@
       "root_cause": "The balance read and stock mutation did not share one serialized transaction.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
-        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
+        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -373,8 +373,8 @@
       "root_cause": "The middleware treated database session-state reset as best-effort rather than a security boundary.",
       "evidence": {
         "test_command": "go test ./cmd/server -run 'TestOperationalSearchPath(DefaultReset|TenantSelection|Cleanup)Failure' -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
-        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
+        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -493,8 +493,8 @@
       "root_cause": "The reset feature was defined as a fixed list of tables rather than a complete, validated dependency graph with a recoverable archival or reversal model. Transaction atomicity did not make the partial business operation complete or safe.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestAcceptanceResetCycleIsDisabledAndPreservesOperationalData -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
-        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
+        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -550,8 +550,8 @@
       "root_cause": "The gere assignment path and yarn-to-hall path did not share one transaction serialization boundary; the hall path trusted a pre-transaction active-machine check.",
       "evidence": {
         "test_command": "go test ./cmd/server -run 'TestAcceptanceGereCannotMoveUsedChelleToAnotherMachine|TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock' -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
-        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
+        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -607,8 +607,8 @@
       "root_cause": "The roll delete transaction protected stock rebuilds with an advisory material lock but did not lock the target salon row. Invoice/loading flows use a distinct row-level FOR UPDATE lock.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48972762777_HEAD_ABCB",
-        "log_path": "GitHub Actions CI run 48972762777 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
+        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -625,6 +625,70 @@
         "If invoice succeeds, roll and f_khor row both remain.",
         "If delete succeeds, neither roll nor f_khor row remains.",
         "Loading confirmation continues to use the same tagheForUpdate lock path."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-010",
+      "title": "Loading-session confirmation, cancellation and invoice finalization could race on a stale active-session snapshot",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": "D-OPS-003",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "loadingMobile / confirmLoadingTaghe / cancelLoadingSession / outInvoice",
+        "line_start": 2734,
+        "line_end": 3160,
+        "commit": "d093f9b92bd5f47e84e52bea0fba23a211ece71f"
+      },
+      "workflow": [
+        "createLoadingSession",
+        "loadingMobile",
+        "scanLoadingTaghe",
+        "confirmLoadingTaghe",
+        "cancelLoadingSession",
+        "removeLoadingTaghe",
+        "outInvoice",
+        "loading_reservations",
+        "loading_session_items",
+        "f_khor"
+      ],
+      "expected": "A loading session must be re-read and locked inside the same transaction before any reservation, invoice or cancellation mutation. Session state and its related roll locks must use a consistent lock order. Confirmation and invoice finalization must reject a session that was cancelled or completed while the client was scanning.",
+      "actual": "loadingMobile checked session status before the write transaction. confirmLoadingTaghe locked the roll but did not lock/re-read the session. cancelLoadingSession read the session outside its transaction, then updated status and released reservations without checking RowsAffected. outInvoice also validated a session snapshot before its transaction, locked rolls first, and ignored whether the status update actually completed one active session row. These different lock orders allowed a stale active snapshot to race cancellation/finalization.",
+      "reproduction": [
+        "Create a PostgreSQL loading session and a production roll.",
+        "Hold the loading_sessions row lock in one PostgreSQL transaction.",
+        "Start a confirmation/invoice/cancellation request through a separate API pool using the stale active session snapshot.",
+        "Change the session to cancelled/completed and commit the first transaction.",
+        "The concurrent writer must wait, re-read the status under FOR UPDATE, and reject the stale request without adding a late reservation or outgoing invoice."
+      ],
+      "root_cause": "The loading workflow treated the session object passed from the request router as authoritative after leaving the request's initial validation. Session row-level locks were missing or acquired after roll row locks, while cancellation and finalization did not consistently check RowsAffected.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
+        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "NONE"
+      },
+      "related_assumptions": [],
+      "proposed_fix": "Introduce locked loading-session readers by ID/token. In confirmation, cancellation, loading-item removal and invoice finalization, re-read session status/expiry/ownership under SELECT FOR UPDATE inside the mutation transaction. Use one lock order: session row first, then production-roll rows. Require RowsAffected==1 when changing active to cancelled/completed and release reservations only after the state transition succeeds.",
+      "acceptance_criteria": [
+        "Confirmation waits behind a concurrent cancellation and returns 410 after the session is no longer active.",
+        "A stale loading-session snapshot cannot create a loading_reservation or loading_session_item after cancellation.",
+        "Invoice finalization waits behind cancellation and cannot insert f_khor for a cancelled session.",
+        "A stale cancellation cannot overwrite a completed session.",
+        "Cancellation releases reservations only when its own active-to-cancelled transition succeeds.",
+        "All loading writers use the same session-before-roll lock order."
       ],
       "review": {
         "reviewer_a": "PENDING",
