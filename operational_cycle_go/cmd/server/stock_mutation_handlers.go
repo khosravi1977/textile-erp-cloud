@@ -717,12 +717,23 @@ func (a *app) ensureWarperExitPreservesReturnsTx(tx *sql.Tx, old warperExitMovem
 	if err != nil {
 		return err
 	}
-	defer owners.Close()
+	ownerNames := []string{}
 	for owners.Next() {
 		var owner string
 		if err := owners.Scan(&owner); err != nil {
+			owners.Close()
 			return err
 		}
+		ownerNames = append(ownerNames, owner)
+	}
+	if err := owners.Err(); err != nil {
+		owners.Close()
+		return err
+	}
+	if err := owners.Close(); err != nil {
+		return err
+	}
+	for _, owner := range ownerNames {
 		var sent, returned float64
 		if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
 			WHERE moshname_nakh_khor=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=?
@@ -750,5 +761,5 @@ func (a *app) ensureWarperExitPreservesReturnsTx(tx *sql.Tx, old warperExitMovem
 			return fmt.Errorf("این خروج نخ مبنای ثبت چله‌های برگشتی است؛ مانده خروج پس از این تغییر %.3f کیلوگرم و وزن چله‌های ثبت‌شده %.3f کیلوگرم خواهد بود", sent, returned)
 		}
 	}
-	return owners.Err()
+	return nil
 }
