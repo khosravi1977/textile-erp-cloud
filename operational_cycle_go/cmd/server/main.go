@@ -2535,10 +2535,30 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 			}
 			loading = &s
 		}
-		tx, err := a.db.Begin()
+		tx, err := a.db.BeginTx(r.Context(), nil)
 		if err != nil {
 			fail(w, 500, err.Error())
 			return
+		}
+		defer tx.Rollback()
+
+		// Use a single lock order across loading confirmation/finalization:
+		// loading session first, then production-roll rows.
+		if loading != nil {
+			lockedSession, lockErr := a.loadingSessionByIDForUpdate(tx, loading.ID)
+			if errors.Is(lockErr, sql.ErrNoRows) || (lockErr == nil && !a.loadingSessionIsActive(lockedSession)) {
+				fail(w, http.StatusGone, "جلسه بارگیری دیگر فعال نیست؛ فاکتور خروج ثبت نشد")
+				return
+			}
+			if lockErr != nil {
+				writeSave(w, lockErr)
+				return
+			}
+			if lockedSession.InvoiceNo != p.InvoiceNo || !sameText(lockedSession.Customer, p.Customer) || !sameText(lockedSession.Kala, p.Kala) {
+				fail(w, http.StatusConflict, "مشخصات جلسه بارگیری با فاکتور جاری یکسان نیست")
+				return
+			}
+			loading = &lockedSession
 		}
 		conflict := false
 		sort.Strings(p.Items)
@@ -2585,7 +2605,15 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil && loading != nil {
 			now := time.Now().UTC().Format(time.RFC3339Nano)
-			_, err = txExec(a.dialect, tx, `UPDATE loading_sessions SET status='completed', completed_at=? WHERE id=? AND status='active'`, now, loading.ID)
+			var result sql.Result
+			result, err = txExec(a.dialect, tx, `UPDATE loading_sessions SET status='completed', completed_at=? WHERE id=? AND status='active'`, now, loading.ID)
+			if err == nil {
+				if affected, rowsErr := result.RowsAffected(); rowsErr != nil {
+					err = rowsErr
+				} else if affected != 1 {
+					err = errors.New("جلسه بارگیری هم‌زمان بسته شده است")
+				}
+			}
 			if err == nil {
 				_, err = txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=?`, loading.ID)
 			}
