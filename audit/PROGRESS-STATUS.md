@@ -40,15 +40,15 @@
 5. یکتایی شماره چله در تراکنش و پس از قفل کنترل می‌شود؛ تغییر هویت چله دارای وابستگی‌های پایین‌دست متوقف می‌شود.
 6. حذف چله/گره، طاقه، خروج نورد خالی، ضایعات، فرمول ماشین و فاکتور خروج، شناسه و وجود رکورد و وابستگی‌های مهم را کنترل می‌کند؛ بازسازی مصرف در تراکنش انجام می‌شود.
 7. حذف و ویرایش خروج نورد خالی پس از ثبت چله برگشتی محافظت می‌شود؛ ویرایش نورد قبلی/جدید با قفل‌های مرتب‌شده انجام می‌شود.
-8. پاک‌سازی سیکل فقط برای نقش admin مجاز و در یک تراکنش همراه با قفل مشترک انجام می‌شود؛ UI نیز مطابق ساختار واقعی `session.user.role` تنظیم شده است.
+8. پاک‌سازی کلی سیکل تولید برای admin نیز با HTTP 410 غیرفعال شد؛ پیاده‌سازی قبلی فقط بخشی از جداول را حذف می‌کرد و می‌توانست تاریخچه نخ، نورد، ضایعات، فاکتور و بارگیری را ناسازگار کند. UI کنترل اجرایی ندارد و علت غیرفعال بودن را نشان می‌دهد.
 9. برای حفظ Guard سقف اندازه فایل، توابع mutation از `main.go` به `stock_mutation_handlers.go` منتقل شدند.
 
 ## 4. فایل‌های کد مهم برای ادامه
 
-- `operational_cycle_go/cmd/server/stock_mutation_handlers.go`: کنترل موجودی و mutationهای نخ/سالن/طاقه/پاک‌سازی.
+- `operational_cycle_go/cmd/server/stock_mutation_handlers.go`: کنترل موجودی و mutationهای نخ/سالن/طاقه؛ reset-cycle اکنون fail-closed با 410 است.
 - `operational_cycle_go/cmd/server/chelle_return.go`: ثبت و ویرایش چله، قفل نورد، کنترل مانده نخ چله‌پیچ و یکتایی شماره چله.
 - `operational_cycle_go/cmd/server/main.go`: مسیرهای حذف چله، گره، نورد خالی، ضایعات، فرمول و فاکتور خروج.
-- `operational_cycle_go/web/src/App.jsx`: نمایش کنترل پاک‌سازی برای مدیر.
+- `operational_cycle_go/web/src/App.jsx`: نمایش پیام غیرفعال بودن reset برای مدیر، بدون دکمه یا ورودی تأیید.
 - `operational_cycle_go/cmd/server/operations_acceptance_test.go`: تست‌های رگرسیون افزوده‌شده.
 
 ## 5. ریسک‌های باز با اولویت
@@ -76,3 +76,15 @@
 - تکمیل نگاشت F01–F11 و Relation Map برای تمام جدول‌ها و APIهای عملیاتی/مالی.
 - تکمیل گزارش Tenant Isolation، DB Role و fail-closed search_path در محیط ایزوله.
 - ادامه ممیزی 20 حوزه تخصصی به‌صورت Workstreamهای مشخص؛ استقلال Agent جداگانه ادعا نشود.
+
+
+## 8. اصلاح تکمیلی — بستن reset ناقص (2026-12-12)
+
+- PR: #144 — branch `fix/operational-stock-and-delete-safety`.
+- اصلاح backend: `stock_mutation_handlers.go` — `resetCycle` برای درخواست admin پس از احراز نشست/نقش با `410 Gone` خاتمه می‌یابد؛ هیچ DELETE یا transaction مخرب اجرا نمی‌شود.
+- اصلاح UI: بخش اجرایی reset حذف شد و فقط دلیل غیرفعال بودن نمایش داده می‌شود.
+- تست جدید: `TestAcceptanceResetCycleIsDisabledAndPreservesOperationalData`؛ انتظار 403 برای manager و 410 برای admin و حفظ ردیف‌های `nakh_vor`, `nakh_salon`, `salon`.
+- Commits کد ثبت‌شده: `a7f6fc32f60ba4f5520e3e4db4a1f67e7a5d530b`, `1b18a03db75eb13e128466eec416a995b5f1b075`, `cae955966d10825ff3d83dfe55b3727dd83eb2b4`.
+- CI/Firewall برای HEAD پس از این اصلاح باید جداگانه بررسی شود؛ تا مشاهده runهای همان SHA، وضعیت تست این تغییر NOT_RUN است.
+- Defect جدید `D-OPS-007` به علت ناقص بودن dependency graph ثبت شد؛ این یافته از D-OPS-001 (کنترل دسترسی) تفکیک شده است.
+- هیچ merge، deployment یا عملیات روی Production انجام نشده است.
