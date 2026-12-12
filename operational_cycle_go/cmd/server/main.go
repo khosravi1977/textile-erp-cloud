@@ -3520,6 +3520,29 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 			writeSave(w, err)
 			return
 		}
+
+		// The initial chelle lookup above is only a pre-check. A beam may be
+		// reassigned while this request waits for the shared stock lock. Recheck
+		// the exact chelle/machine relationship inside the transaction so a
+		// stale waste entry cannot be committed against the previous machine.
+		var stillAssigned bool
+		if err := txQueryRow(a.dialect, tx, `SELECT EXISTS(
+			SELECT 1 FROM chelle c
+			WHERE c.id_chelle=? AND c.shom_chelle=?
+			  AND (
+				COALESCE(c.machin_chelle,'')=?
+				OR EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=c.id_chelle AND g.machin_gere=?)
+				OR EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle AND s.machin_salon=?)
+			  )
+		)`, p.ChelleID, p.ShomChelle, p.Machine, p.Machine, p.Machine).Scan(&stillAssigned); err != nil {
+			writeSave(w, err)
+			return
+		}
+		if !stillAssigned {
+			fail(w, http.StatusConflict, "تخصیص چله به ماشین هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+			return
+		}
+
 		before, err := a.readSalonMaterialStock(tx, p.Machine, p.ChelleID, p.ShomChelle)
 		if err != nil {
 			writeSave(w, err)
