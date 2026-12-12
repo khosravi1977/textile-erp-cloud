@@ -99,6 +99,7 @@ func (stock salonMaterialStock) rollConflict(after salonMaterialStock) string {
 
 type hallStockKey struct {
 	machine, shom, code string
+	owner, yarn         string
 	chelleID            int64
 }
 
@@ -106,9 +107,10 @@ func (a *app) readHallStockEntry(tx *sql.Tx, id int64) (hallStockKey, float64, e
 	var key hallStockKey
 	var weight float64
 	err := a.materialRow(tx, `SELECT COALESCE(shom_machin_nakh_salon,''),TRIM(COALESCE(shom_chelle_nakh_salon,'')),
-		TRIM(COALESCE(ham_nakh_salon,'')),
-		COALESCE(chelle_id_nakh_salon,0),COALESCE(w_nakh_salon,0) FROM nakh_salon WHERE id_nakh_salon=?`, id).
-		Scan(&key.machine, &key.shom, &key.code, &key.chelleID, &weight)
+		TRIM(COALESCE(ham_nakh_salon,'')),COALESCE(chelle_id_nakh_salon,0),
+		TRIM(COALESCE(mosh_name_nakh_salon,'')),TRIM(COALESCE(nakh_name_nakh_salon,'')),
+		COALESCE(w_nakh_salon,0) FROM nakh_salon WHERE id_nakh_salon=?`, id).
+		Scan(&key.machine, &key.shom, &key.code, &key.chelleID, &key.owner, &key.yarn, &weight)
 	key.machine = normalizeStoredMachine(key.machine)
 	if err == nil && key.chelleID == 0 && key.shom != "" {
 		err = a.materialRow(tx, `SELECT COALESCE(MAX(id_chelle),0) FROM chelle WHERE TRIM(shom_chelle)=?`, key.shom).Scan(&key.chelleID)
@@ -118,7 +120,10 @@ func (a *app) readHallStockEntry(tx *sql.Tx, id int64) (hallStockKey, float64, e
 
 func (key hallStockKey) sameBatch(other hallStockKey) bool {
 	return key.machine == other.machine && key.chelleID == other.chelleID &&
-		strings.TrimSpace(key.shom) == strings.TrimSpace(other.shom) && key.code == other.code
+		strings.TrimSpace(key.shom) == strings.TrimSpace(other.shom) &&
+		strings.TrimSpace(key.code) == strings.TrimSpace(other.code) &&
+		strings.TrimSpace(key.owner) == strings.TrimSpace(other.owner) &&
+		strings.TrimSpace(key.yarn) == strings.TrimSpace(other.yarn)
 }
 
 func (a *app) hallReductionConflict(tx *sql.Tx, key hallStockKey, reduction float64) (string, error) {
