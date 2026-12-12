@@ -3335,6 +3335,9 @@ func (a *app) expenses(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &p) {
 			return
 		}
+		if p.ID > 0 && a.rejectOperationalExpenseMutation(w, p.ID) {
+			return
+		}
 		hazine, err1 := a.nameByID("hazine", "id_hazine", "onvan_hazine", p.HazineID)
 		operator, err2 := a.nameByID("operator_name", "id_operator", "name_operator", p.OperatorID)
 		weaver := ""
@@ -3475,15 +3478,6 @@ func normalizeExpenseTarikh(value string) (string, error) {
 		return "", fmt.Errorf("invalid jalali date %q", value)
 	}
 	return fmt.Sprintf("%04d/%02d/%02d", year, month, day), nil
-}
-
-func (a *app) expenseByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM h_rozmare WHERE id_h_rozmare=?`, id)))
 }
 
 func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {

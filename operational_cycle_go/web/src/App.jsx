@@ -2292,6 +2292,10 @@ function Expenses({ lookups, notify, refreshLookups }) {
 
     endpoint="/expenses"
 
+    hideRowActions
+
+    extraSections={<div className="lookup-field" style={{ marginTop: 12 }}><span style={{ fontSize: 12 }}>ویرایش و حذف هزینه‌های ثبت‌شده موقتاً غیرفعال است تا اصلاح سند متناظر در حسابداری از مسیر برگشت کنترل‌شده انجام شود. ثبت هزینه جدید همچنان فعال است.</span></div>}
+
     empty={{ hazine_id: '', operator_id: '', weaver_id: '', mablagh: '', description: '', sanad_no: '', tarikh: '', pay_account: '', pay_account_name: '' }}
 
     notify={notify}
@@ -4144,7 +4148,7 @@ function UsersManager({ notify }) {
 
 
 
-function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSave, mapEdit, beforeSave, filters = [], extraSections = null }) {
+function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSave, mapEdit, beforeSave, filters = [], extraSections = null, hideRowActions = false }) {
 
   const [items, setItems] = useState([]);
 
@@ -4232,7 +4236,7 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
       <Filters filters={filters} rows={items} values={filterValues} setValues={setFilterValues} onPrint={() => printReport(`لیست ${title}`, visible, columns)} onExcel={async () => { try { exportExcel(`لیست ${title}`, filterRows(await api(`${endpoint}${endpoint.includes("?") ? "&" : "?"}all=1`), filterValues), columns); } catch (err) { notify(err?.message || "دریافت اطلاعات کامل برای خروجی اکسل انجام نشد"); } }} />
 
-      {loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={columns} onEdit={edit} onDelete={del} />}
+      {loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={columns} onEdit={edit} onDelete={del} hideActions={hideRowActions} />}
 
     </section>
 

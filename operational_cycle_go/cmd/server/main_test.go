@@ -787,7 +787,7 @@ func TestSalonPodOptionsAllowsPreviousOfTwoRecentChelles(t *testing.T) {
 	}
 }
 
-func TestExpensesSavePersistsTarikhAndPayAccount(t *testing.T) {
+func TestExpensesCreatePersistsTarikhAndPayAccount(t *testing.T) {
 	db, err := sql.Open("sqlite", "file:expenses-pay-account-test?mode=memory&cache=shared")
 	if err != nil {
 		t.Fatal(err)
@@ -822,22 +822,7 @@ func TestExpensesSavePersistsTarikhAndPayAccount(t *testing.T) {
 		t.Fatalf("expense row wrong: tarikh=%q pay=%q name=%q", tarikh, payAccount, payName)
 	}
 
-	update := httptest.NewRequest(http.MethodPost, "/api/expenses", bytes.NewBufferString(`{
-		"id":1,"hazine_id":1,"operator_id":1,"weaver_id":0,"mablagh":260000,"description":"اصلاح","sanad_no":"S-1",
-		"tarikh":"2026-09-01","pay_account":"bank-melli","pay_account_name":"بانک ملی"
-	}`))
-	update.Header.Set("Content-Type", "application/json")
-	updateResponse := httptest.NewRecorder()
-	application.expenses(updateResponse, update)
-	if updateResponse.Code != http.StatusOK {
-		t.Fatalf("expense update failed: %d %s", updateResponse.Code, updateResponse.Body.String())
-	}
-	if err := application.queryRow(`SELECT tarikh_h_rozmare, mablagh_h_rozmare FROM h_rozmare WHERE id_h_rozmare=1`).Scan(&tarikh, new(float64)); err != nil {
-		t.Fatal(err)
-	}
-	if tarikh != "1405/06/10" {
-		t.Fatalf("gregorian tarikh was not converted to jalali on update: %q", tarikh)
-	}
+
 }
 
 func TestFinancialAccountsHandlerReturnsEmptyOnSQLite(t *testing.T) {
@@ -954,5 +939,60 @@ func TestLabelHeaderSettingDefaultsAndPersists(t *testing.T) {
 	}
 	if got := decodeHeader(call(http.MethodGet, "")); got != "" {
 		t.Fatalf("rejected label header must not change stored value, got %q", got)
+	}
+}
+
+
+func TestOperationalExpenseEditAndDeleteFailClosedUntilLedgerReversal(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:operational-expense-reversal-guard-test?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	application := &app{db: db, dialect: "sqlite", dbLabel: "test"}
+	if err := application.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := application.exec(`INSERT INTO h_rozmare (tarikh_h_rozmare,onvan_hazine,operator_name,weaver_name,mablagh_h_rozmare,tozih_h_rozmare,shomare_sanad) VALUES ('1405/09/21','برق','اپراتور تست','بافنده تست',125000,'هزینه اولیه','SANAD-EXP-1')`); err != nil {
+		t.Fatal(err)
+	}
+	var expenseID int64
+	if err := application.queryRow(`SELECT id_h_rozmare FROM h_rozmare WHERE shomare_sanad='SANAD-EXP-1'`).Scan(&expenseID); err != nil {
+		t.Fatal(err)
+	}
+
+	callDelete := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodDelete, path, nil)
+		response := httptest.NewRecorder()
+		application.expenseByID(response, request)
+		return response
+	}
+	if got := callDelete("/api/expenses/not-a-number").Code; got != http.StatusBadRequest {
+		t.Fatalf("malformed expense id status=%d, want %d", got, http.StatusBadRequest)
+	}
+	if got := callDelete("/api/expenses/987654").Code; got != http.StatusNotFound {
+		t.Fatalf("missing expense id status=%d, want %d", got, http.StatusNotFound)
+	}
+	if got := callDelete("/api/expenses/"+strconv.FormatInt(expenseID, 10)).Code; got != http.StatusConflict {
+		t.Fatalf("existing expense delete status=%d, want %d", got, http.StatusConflict)
+	}
+
+	updateRequest := httptest.NewRequest(http.MethodPost, "/api/expenses", strings.NewReader(`{"id":`+strconv.FormatInt(expenseID, 10)+`, "mablagh":1}`))
+	updateResponse := httptest.NewRecorder()
+	application.expenses(updateResponse, updateRequest)
+	if updateResponse.Code != http.StatusConflict {
+		t.Fatalf("existing expense edit status=%d, want %d; body=%s", updateResponse.Code, http.StatusConflict, updateResponse.Body.String())
+	}
+
+	var count int
+	var amount float64
+	if err := application.queryRow(`SELECT COUNT(*),COALESCE(MAX(mablagh_h_rozmare),0) FROM h_rozmare WHERE id_h_rozmare=?`, expenseID).Scan(&count, &amount); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || amount != 125000 {
+		t.Fatalf("blocked edit/delete changed source expense: count=%d amount=%v", count, amount)
 	}
 }
