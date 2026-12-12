@@ -221,9 +221,6 @@ func TestHallAllocationCannotChangeOwnerOrYarnAfterSameHambaftWasConsumed(t *tes
 	if _, err := fixture.app.exec(`INSERT INTO mosh_name(name_mosh) VALUES(?)`, ownerB); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixture.app.exec(`INSERT INTO nakh_name(name_nakh_name) VALUES(?)`, yarnB); err != nil {
-		t.Fatal(err)
-	}
 	for _, movement := range []struct {
 		owner string
 		yarn  string
