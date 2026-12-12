@@ -212,7 +212,7 @@ func TestHallReturnCannotUseConsumedWeft(t *testing.T) {
 func TestHallAllocationCannotChangeOwnerOrYarnAfterSameHambaftWasConsumed(t *testing.T) {
 	fixture := newOperationalFixture(t)
 	seedYarnInbound(t, fixture, fixture.yarnAID, 200)
-	seedWarperExit(t, fixture, "نخ A", 60)
+	seedWarperExit(t, fixture, "نخ A", 100)
 	chelleID := seedChelle(t, fixture, "CH-OWNER-YARN", 80, fixture.beamID)
 	assignChelle(t, fixture, chelleID, "M-1")
 
