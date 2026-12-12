@@ -7,6 +7,7 @@ import (
 	"github.com/erpsystem/textile-erp/internal/application/telegramreport"
 	"github.com/erpsystem/textile-erp/internal/infrastructure/persistence/postgres"
 	"github.com/erpsystem/textile-erp/internal/presentation/handler"
+	"github.com/erpsystem/textile-erp/internal/presentation/middleware"
 	"github.com/erpsystem/textile-erp/internal/presentation/router"
 	"log"
 	"net/http"
@@ -16,6 +17,10 @@ import (
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
+
+	if err := middleware.ValidateJWTSecret(); err != nil {
+		log.Fatalf("Invalid JWT configuration: %v", err)
+	}
 
 	// Database connection
 	cfg := postgres.LoadConfig()
