@@ -540,17 +540,21 @@ func (a *app) deleteEmptyBeamOut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) completedLoadingInvoiceConflict(tx *sql.Tx, invoiceNo string) (bool, error) {
+	return a.completedLoadingInvoiceConflictExcept(tx, invoiceNo, "")
+}
+
+func (a *app) completedLoadingInvoiceConflictExcept(tx *sql.Tx, invoiceNo, exceptSessionID string) (bool, error) {
 	var found bool
 	err := txQueryRow(a.dialect, tx, `SELECT EXISTS(
 		SELECT 1 FROM loading_sessions ls
-		WHERE ls.invoice_no=? AND (
+		WHERE ls.invoice_no=? AND (?='' OR ls.id<>?) AND (
 			ls.status='active' OR (
 				ls.status='completed' AND EXISTS(
 					SELECT 1 FROM loading_session_items li WHERE li.session_id=ls.id
 				)
 			)
 		)
-	)`, strings.TrimSpace(invoiceNo)).Scan(&found)
+	)`, strings.TrimSpace(invoiceNo), exceptSessionID, exceptSessionID).Scan(&found)
 	return found, err
 }
 
