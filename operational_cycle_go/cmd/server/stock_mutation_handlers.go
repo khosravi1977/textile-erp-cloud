@@ -318,7 +318,10 @@ func (a *app) nakhSalon(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		key := hallStockKey{machine: p.Machine, shom: shom, code: p.HamNakh, chelleID: p.ChelleID}
+		key := hallStockKey{
+			machine: p.Machine, shom: shom, code: p.HamNakh, chelleID: p.ChelleID,
+			owner: p.MoshName, yarn: p.NakhName,
+		}
 		message, err := a.hallChangeConflict(tx, p.ID, key, finalWeight)
 		if err != nil {
 			writeSave(w, err)
