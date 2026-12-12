@@ -214,3 +214,51 @@ func TestLoadingSessionRejectsItemsAlreadyInDesktopInvoice(t *testing.T) {
 		t.Fatalf("desktop item reserved by loading session must finalize: %d %s", finalRec.Code, finalRec.Body.String())
 	}
 }
+
+
+func TestLoadingSessionCancellationReleasesReservationAndRejectsLateConfirmation(t *testing.T) {
+	a, mux, employeeSession := newLoadingTestApp(t)
+	createdRec := loadingRequest(t, mux, http.MethodPost, "/api/out-invoice/loading", employeeSession, map[string]any{
+		"invoice_no": "OUT-CANCEL-100", "sanad_no": "000010", "customer": "مشتری تست", "kala": "پارچه تست",
+	})
+	if createdRec.Code != http.StatusOK {
+		t.Fatalf("create loading session: %d %s", createdRec.Code, createdRec.Body.String())
+	}
+	token := decodeLoadingResponse(t, createdRec)["token"].(string)
+
+	confirmRec := loadingRequest(t, mux, http.MethodPost, "/api/loading/"+token+"/confirm", employeeSession, map[string]string{"code": "101"})
+	if confirmRec.Code != http.StatusOK {
+		t.Fatalf("confirm roll before cancellation: %d %s", confirmRec.Code, confirmRec.Body.String())
+	}
+	var reservations int
+	if err := a.queryRow(`SELECT COUNT(*) FROM loading_reservations WHERE taghe_code='101'`).Scan(&reservations); err != nil || reservations != 1 {
+		t.Fatalf("expected one active reservation before cancellation, count=%d err=%v", reservations, err)
+	}
+
+	cancelRec := loadingRequest(t, mux, http.MethodDelete, "/api/out-invoice/loading/"+token, employeeSession, nil)
+	if cancelRec.Code != http.StatusOK {
+		t.Fatalf("cancel loading session: %d %s", cancelRec.Code, cancelRec.Body.String())
+	}
+	var status string
+	if err := a.queryRow(`SELECT status FROM loading_sessions WHERE token_hash=?`, loadingTokenHash(token)).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "cancelled" {
+		t.Fatalf("loading session status after cancellation is %q, want cancelled", status)
+	}
+	if err := a.queryRow(`SELECT COUNT(*) FROM loading_reservations WHERE session_id=(SELECT id FROM loading_sessions WHERE token_hash=?)`, loadingTokenHash(token)).Scan(&reservations); err != nil || reservations != 0 {
+		t.Fatalf("cancellation did not release all session reservations: count=%d err=%v", reservations, err)
+	}
+
+	lateConfirm := loadingRequest(t, mux, http.MethodPost, "/api/loading/"+token+"/confirm", employeeSession, map[string]string{"code": "101"})
+	if lateConfirm.Code != http.StatusGone {
+		t.Fatalf("confirmation after cancellation must return 410, got %d %s", lateConfirm.Code, lateConfirm.Body.String())
+	}
+	var invoiceRows int
+	if err := a.queryRow(`SELECT COUNT(*) FROM f_khor WHERE taghe_cod_f_khor='101'`).Scan(&invoiceRows); err != nil {
+		t.Fatal(err)
+	}
+	if invoiceRows != 0 {
+		t.Fatalf("cancelled loading session unexpectedly created %d outgoing invoice rows", invoiceRows)
+	}
+}
