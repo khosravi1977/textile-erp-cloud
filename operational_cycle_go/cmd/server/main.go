@@ -1939,6 +1939,10 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &p) {
 			return
 		}
+		if p.ID < 0 {
+			fail(w, http.StatusBadRequest, "شناسه خروج نورد خالی معتبر نیست")
+			return
+		}
 		beam := strings.TrimSpace(p.BeamCode)
 		warper := strings.TrimSpace(p.WarperName)
 		var err error
@@ -1949,28 +1953,75 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 			warper, err = a.nameByID("chellepich", "id_chellepich", "name_chellepich", p.WarperID)
 		}
 		if err != nil || beam == "" || warper == "" {
-			fail(w, 400, "اطلاعات خروج نورد خالی کامل نیست")
+			fail(w, http.StatusBadRequest, "اطلاعات خروج نورد خالی کامل نیست")
 			return
 		}
-		tx, err := a.db.Begin()
+		tx, err := a.db.BeginTx(r.Context(), nil)
 		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
+			writeSave(w, err)
 			return
 		}
 		defer tx.Rollback()
-		if err = a.lockEmptyBeamTx(tx, beam); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
+
+		oldBeam := ""
+		oldWarper := ""
+		if p.ID > 0 {
+			if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(kod_navard,''),COALESCE(chellepich_name,'') FROM empty_beam_out WHERE id_empty_beam_out=?`, p.ID).Scan(&oldBeam, &oldWarper); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+				} else {
+					writeSave(w, err)
+				}
+				return
+			}
+		}
+		lockKeys := []string{beam}
+		if oldBeam != "" && oldBeam != beam {
+			lockKeys = append(lockKeys, oldBeam)
+		}
+		sort.Strings(lockKeys)
+		for i, key := range lockKeys {
+			if i > 0 && key == lockKeys[i-1] {
+				continue
+			}
+			if err := a.lockEmptyBeamTx(tx, key); err != nil {
+				writeSave(w, err)
+				return
+			}
+		}
+		if p.ID > 0 {
+			var currentBeam, currentWarper string
+			if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(kod_navard,''),COALESCE(chellepich_name,'') FROM empty_beam_out WHERE id_empty_beam_out=?`, p.ID).Scan(&currentBeam, &currentWarper); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+				} else {
+					writeSave(w, err)
+				}
+				return
+			}
+			if currentBeam != oldBeam || currentWarper != oldWarper {
+				fail(w, http.StatusConflict, "رکورد خروج هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+				return
+			}
+			var returned bool
+			if err := txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM empty_beam_out e WHERE e.id_empty_beam_out=? AND EXISTS(
+				SELECT 1 FROM chelle c WHERE `+emptyBeamReturnMatch+`))`, p.ID).Scan(&returned); err != nil {
+				writeSave(w, err)
+				return
+			}
+			if returned {
+				fail(w, http.StatusConflict, "این نورد پس از خروج، با چله جدید برگشته است؛ سابقه چرخه تکمیل‌شده قابل ویرایش نیست")
+				return
+			}
 		}
 		var unresolved int
-		err = txQueryRow(a.dialect, tx, `
+		if err := txQueryRow(a.dialect, tx, `
 			SELECT COUNT(*)
 			FROM empty_beam_out e
 			WHERE e.kod_navard=? AND e.id_empty_beam_out<>?
 			  AND `+emptyBeamPendingMatch+`
-		`, beam, p.ID).Scan(&unresolved)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
+		`, beam, p.ID).Scan(&unresolved); err != nil {
+			writeSave(w, err)
 			return
 		}
 		if unresolved > 0 {
@@ -1978,20 +2029,28 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p.ID > 0 {
-			_, err = txExec(a.dialect, tx, `UPDATE empty_beam_out SET kod_navard=?, chellepich_name=?, description=? WHERE id_empty_beam_out=?`, beam, warper, strings.TrimSpace(p.Description), p.ID)
+			result, updateErr := txExec(a.dialect, tx, `UPDATE empty_beam_out SET kod_navard=?, chellepich_name=?, description=? WHERE id_empty_beam_out=?`, beam, warper, strings.TrimSpace(p.Description), p.ID)
+			if updateErr != nil {
+				writeSave(w, updateErr)
+				return
+			}
+			if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+				if err != nil {
+					writeSave(w, err)
+				} else {
+					fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+				}
+				return
+			}
 		} else {
-			_, err = txExec(a.dialect, tx, `INSERT INTO empty_beam_out (tarikh_empty_beam_out,kod_navard,chellepich_name,description,chelle_id_at_exit) VALUES (?,?,?,?,(SELECT COALESCE(MAX(id_chelle),0) FROM chelle))`, jalaliToday(), beam, warper, strings.TrimSpace(p.Description))
+			if _, err := txExec(a.dialect, tx, `INSERT INTO empty_beam_out (tarikh_empty_beam_out,kod_navard,chellepich_name,description,chelle_id_at_exit) VALUES (?,?,?,?,(SELECT COALESCE(MAX(id_chelle),0) FROM chelle))`, jalaliToday(), beam, warper, strings.TrimSpace(p.Description)); err != nil {
+				writeSave(w, err)
+				return
+			}
 		}
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if err = tx.Commit(); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, record{"success": true})
+		writeSave(w, tx.Commit())
 	default:
+		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
 }
