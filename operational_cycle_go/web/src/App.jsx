@@ -537,7 +537,7 @@ function App() {
           </div>
         )}
 
-        <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} />
+        <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} session={session} />
 
       </main>
 
@@ -549,13 +549,13 @@ function App() {
 
 
 
-function ActiveTab({ tab, lookups, notify, refreshLookups }) {
+function ActiveTab({ tab, lookups, notify, refreshLookups, session }) {
 
   switch (tab) {
 
     case 'advisor': return <OperationalAdvisor />;
 
-    case 'initial': return <InitialData lookups={lookups} refresh={refreshLookups} notify={notify} />;
+    case 'initial': return <InitialData lookups={lookups} refresh={refreshLookups} notify={notify} session={session} />;
 
     case 'nakh-vor': return <NakhVor lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
 
@@ -949,31 +949,33 @@ function buildMonthlyMachineTrend(rows) {
 
 
 
-function InitialData({ lookups, refresh, notify }) {
+function InitialData({ lookups, refresh, notify, session }) {
 
   const [confirm, setConfirm] = useState('');
 
   const reset = async () => {
-
-    await api('/reset-cycle', { method: 'POST', body: { confirm } });
-
-    notify('اطلاعات سیکل تولید پاک شد');
-
+    try {
+      await api('/reset-cycle', { method: 'POST', body: { confirm } });
+      setConfirm('');
+      notify('اطلاعات سیکل تولید پاک شد');
+    } catch (err) {
+      notify(err?.message || 'پاک‌سازی سیکل انجام نشد');
+    }
   };
 
   return <Page title="اطلاعات اولیه">
 
     <BasicDataManager basicDefs={basicDefs} lookups={lookups} refresh={refresh} notify={notify} request={api} />
 
-    <section className="panel danger">
+    {String(session?.role || '').toLowerCase() === 'admin' && <section className="panel danger">
 
       <h2>پاک کردن اطلاعات سیکل</h2>
 
-      <p>فقط رکوردهای ورود نخ، ورود چله، گره، نخ سالن و سالن تولید پاک می‌شود؛ اطلاعات پایه باقی می‌ماند.</p>
+      <p>این عملیات فقط برای مدیر سامانه فعال است. پیش از اجرا، از اطلاعات عملیاتی پشتیبان معتبر تهیه کنید.</p>
 
       <div className="row"><input value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="برای تایید بنویس: پاک شود" /><button onClick={reset}>پاک کردن سیکل</button></div>
 
-    </section>
+    </section>}
 
   </Page>;
 
