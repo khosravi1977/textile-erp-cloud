@@ -208,3 +208,111 @@ func TestHallReturnCannotUseConsumedWeft(t *testing.T) {
 		t.Fatalf("denied adjustments changed the ledger: %v (%v)", net, err)
 	}
 }
+
+func TestHallAllocationCannotChangeOwnerOrYarnAfterSameHambaftWasConsumed(t *testing.T) {
+	fixture := newOperationalFixture(t)
+	seedYarnInbound(t, fixture, fixture.yarnAID, 200)
+	seedWarperExit(t, fixture, "نخ A", 100)
+	chelleID := seedChelle(t, fixture, "CH-OWNER-YARN", 80, fixture.beamID)
+	assignChelle(t, fixture, chelleID, "M-1")
+
+	const ownerB = "مالک ب"
+	const yarnB = "نخ B"
+	if _, err := fixture.app.exec(`INSERT INTO mosh_name(name_mosh) VALUES(?)`, ownerB); err != nil {
+		t.Fatal(err)
+	}
+	for _, movement := range []struct {
+		owner string
+		yarn  string
+	}{
+		{owner: "مالک الف", yarn: "نخ A"},
+		{owner: ownerB, yarn: yarnB},
+	} {
+		if _, err := fixture.app.exec(`INSERT INTO nakh_vor
+			(tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor)
+			VALUES(?,?,?,?,?)`, jalaliToday(), "HB-POD", 100, movement.owner, movement.yarn); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	created := callOperationalJSON(t, fixture.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+		"machine": "M-1", "ham_nakh": "HB-POD", "weight": 100, "chelle_id": chelleID,
+		"mosh_name": "مالک الف", "nakh_name": "نخ A", "vor_khor": "vorud",
+	})
+	requireStatus(t, created, http.StatusOK)
+	var allocationID int64
+	if err := fixture.app.queryRow(`SELECT MAX(id_nakh_salon) FROM nakh_salon`).Scan(&allocationID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 160 kg production at a 50% weft ratio consumes 80 kg from this
+	// hambaft. Only 20 kg of the original 100 kg allocation remains.
+	if _, err := fixture.app.exec(`INSERT INTO salon
+		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,
+		 ham_pod_salon,ham_chelle_salon,shom_chelle_salon,chelle_id_salon,tar_percent_salon,pod_percent_salon)
+		VALUES (901,100,160,'M-1','operator',?,'Fabric','HB-POD','HB-1','CH-OWNER-YARN',?,50,50)`,
+		jalaliToday(), chelleID); err != nil {
+		t.Fatal(err)
+	}
+
+	// The hambaft, machine, and beam remain unchanged, but ownership and
+	// yarn type are changed. This is a different inventory batch, not a
+	// same-batch weight edit, and must not bypass the consumed-stock guard.
+	edited := callOperationalJSON(t, fixture.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+		"id": allocationID, "machine": "M-1", "ham_nakh": "HB-POD", "weight": 100,
+		"chelle_id": chelleID, "mosh_name": ownerB, "nakh_name": yarnB,
+		"vor_khor": "vorud", "allow_owner_mismatch": true,
+	})
+	requireStatus(t, edited, http.StatusConflict)
+
+	var savedOwner, savedYarn string
+	var savedWeight float64
+	if err := fixture.app.queryRow(`SELECT mosh_name_nakh_salon,nakh_name_nakh_salon,w_nakh_salon
+		FROM nakh_salon WHERE id_nakh_salon=?`, allocationID).Scan(&savedOwner, &savedYarn, &savedWeight); err != nil {
+		t.Fatal(err)
+	}
+	if savedOwner != "مالک الف" || savedYarn != "نخ A" || math.Abs(savedWeight-100) > salonWeftEpsilon {
+		t.Fatalf("rejected batch reassignment changed the stock ledger: owner=%q yarn=%q weight=%.3f", savedOwner, savedYarn, savedWeight)
+	}
+}
+
+func TestCarryoverBlocksSharedHambaftWithMultipleOwnersOrYarnTypes(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	for _, statement := range []string{
+		`INSERT INTO chelle(id_chelle,shom_chelle,machin_chelle,w_chelle,tarikh_chelle)
+			VALUES (11,'OLD-SHARED','15',400,'1405/01/01'),(12,'NEW-SHARED','15',400,'1405/01/02')`,
+		`INSERT INTO nakh_salon(id_nakh_salon,shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,
+			shom_chelle_nakh_salon,chelle_id_nakh_salon,mosh_name_nakh_salon,nakh_name_nakh_salon)
+			VALUES (1,'15','HB-SHARED',100,'OLD-SHARED',11,'مالک الف','نخ A'),
+			       (2,'15','HB-SHARED',100,'OLD-SHARED',11,'مالک ب','نخ B')`,
+	} {
+		if _, err := application.exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	query, args := salonWeftBalances("15", 11, "OLD-SHARED")
+	var owner, yarn string
+	var balance float64
+	if err := application.queryRow(query+`SELECT owner,yarn,balance FROM balances WHERE hambaft='HB-SHARED'`, args...).Scan(&owner, &yarn, &balance); err != nil {
+		t.Fatal(err)
+	}
+	if owner != "" || yarn != "" || math.Abs(balance-200) > salonWeftEpsilon {
+		t.Fatalf("shared hambaft did not surface ambiguous ownership/type: owner=%q yarn=%q balance=%.3f", owner, yarn, balance)
+	}
+
+	response := callOperationalJSON(t, application.podCarryover, http.MethodPost, "/api/salon/pod-carryover", map[string]any{
+		"machine": "15", "old_chelle": "OLD-SHARED", "new_chelle": "NEW-SHARED", "action": "assign_new",
+	})
+	requireStatus(t, response, http.StatusConflict)
+
+	var count int
+	var total float64
+	if err := application.queryRow(`SELECT COUNT(*),COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon`).Scan(&count, &total); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 || math.Abs(total-200) > salonWeftEpsilon {
+		t.Fatalf("ambiguous carryover changed the material ledger: count=%d total=%.3f", count, total)
+	}
+}
+

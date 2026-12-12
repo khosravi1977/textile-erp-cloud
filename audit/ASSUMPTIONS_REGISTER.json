@@ -1,0 +1,96 @@
+{
+  "schema_version": "1.0",
+  "repository": "khosravi1977/textile-erp-cloud",
+  "base_commit": "51cf88e6d93a66930abc124033304fc311d970a0",
+  "generated_at": "2026-12-12",
+  "assumptions": [
+    {
+      "id": "A-OPS-001",
+      "statement": "A non-admin user can be assigned access to the initial-data menu unless an explicit restriction is configured.",
+      "status": "CONFIRMED_FROM_SOURCE",
+      "verification_needed": "Inspect all role/menu grants in a restored tenant; do not infer actual Production users' menu access from defaults.",
+      "owner": "OPS-ACCESS",
+      "related_defects": ["D-OPS-001"]
+    },
+    {
+      "id": "A-OPS-002",
+      "statement": "All stock-changing operational endpoints must serialize against the shared material lock for the current tenant.",
+      "status": "BUSINESS_INVARIANT_TO_CONFIRM",
+      "verification_needed": "Review all endpoints/import jobs/background tasks that mutate yarn, beam, hall, roll, consumption or waste.",
+      "owner": "OPS-INVENTORY",
+      "related_defects": ["D-OPS-002", "D-OPS-004", "D-OPS-005"]
+    },
+    {
+      "id": "A-OPS-003",
+      "statement": "A roll with an invoice link, mobile loading history or active reservation must not be physically deleted.",
+      "status": "BUSINESS_INVARIANT_SUPPORTED_BY_WORKFLOW",
+      "verification_needed": "Confirm whether the business needs a controlled void/reversal flow rather than permanent deletion.",
+      "owner": "OPS-DATA-INTEGRITY",
+      "related_defects": ["D-OPS-003"]
+    },
+    {
+      "id": "A-OPS-004",
+      "statement": "A yarn receipt cannot be reduced/deleted below yarn already issued, returned as a beam, assigned to hall or otherwise consumed.",
+      "status": "BUSINESS_INVARIANT_TO_CONFIRM",
+      "verification_needed": "Compare this invariant with owner/lot/hambaft/yarn semantics and actual ERP records; no unit conversion may be guessed.",
+      "owner": "TEXTILE-INDUSTRY",
+      "related_defects": ["D-OPS-004"]
+    },
+    {
+      "id": "A-OPS-005",
+      "statement": "The beam weight returned from a warper cannot exceed the remaining yarn issued to that warper for the same owner, hambaft and yarn identity.",
+      "status": "BUSINESS_INVARIANT_SUPPORTED_BY_SOURCE_RULE",
+      "verification_needed": "Validate owner fallback and historical records with textile business owner and live reconciliation.",
+      "owner": "TEXTILE-INDUSTRY",
+      "related_defects": ["D-OPS-005"]
+    },
+    {
+      "id": "A-SEC-001",
+      "statement": "The live PostgreSQL runtime role is the same superuser created by the DB_USER/POSTGRES_USER compose configuration.",
+      "status": "UNVERIFIED_IN_PRODUCTION",
+      "verification_needed": "Query role attributes from Production using an approved read-only DBA channel; do not infer from .env example.",
+      "owner": "SEC-TENANT",
+      "related_defects": ["D-SEC-001"]
+    },
+    {
+      "id": "A-SEC-002",
+      "statement": "The deployed Postgres image is built from the official postgres image with no additional role initialization hidden in the image.",
+      "status": "SOURCE_CONFIRMED_FOR_WORKFLOW",
+      "verification_needed": "Verify digest/deployed image and runtime roles on the actual VPS before changing credentials.",
+      "owner": "DEVOPS",
+      "related_defects": ["D-SEC-001"]
+    },
+    {
+      "id": "A-SEC-003",
+      "statement": "A failed search_path reset can leave the next request on an incorrect tenant schema.",
+      "status": "PROBABLE_NOT_REPRODUCED",
+      "verification_needed": "Inject reset error in isolated PostgreSQL integration test and assert fail-closed behavior.",
+      "owner": "SEC-TENANT",
+      "related_defects": ["D-OPS-006"]
+    },
+    {
+      "id": "A-FIN-001",
+      "statement": "A financial API migration failure can leave a schema state incompatible with the running API.",
+      "status": "PROBABLE_NOT_REPRODUCED",
+      "verification_needed": "Test partial migration failure and health/readiness semantics in a disposable PostgreSQL environment.",
+      "owner": "FIN-DEVOPS",
+      "related_defects": ["D-FIN-001"]
+    },
+    {
+      "id": "A-DATA-001",
+      "statement": "All inventory quantities in the operational flow are stored in kilograms for yarn and beams, while fabric length is stored in metres.",
+      "status": "UNVERIFIED_AS_GLOBAL_RULE",
+      "verification_needed": "Inspect every schema/API field and confirm product-specific units; do not aggregate cross-unit values.",
+      "owner": "TEXTILE-INDUSTRY",
+      "related_defects": []
+    },
+    {
+      "id": "A-DATA-002",
+      "statement": "Owner, hambaft, yarn specification and beam identity are necessary dimensions for yarn balance reconciliation.",
+      "status": "SUPPORTED_BY_SOURCE_QUERIES",
+      "verification_needed": "Confirm exact business treatment of legacy owner-missing movements and lot/specification granularity.",
+      "owner": "TEXTILE-INDUSTRY",
+      "related_defects": ["D-OPS-002", "D-OPS-004", "D-OPS-005"]
+    }
+  ]
+}

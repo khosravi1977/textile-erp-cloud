@@ -537,7 +537,7 @@ function App() {
           </div>
         )}
 
-        <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} />
+        <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} session={session} />
 
       </main>
 
@@ -549,13 +549,13 @@ function App() {
 
 
 
-function ActiveTab({ tab, lookups, notify, refreshLookups }) {
+function ActiveTab({ tab, lookups, notify, refreshLookups, session }) {
 
   switch (tab) {
 
     case 'advisor': return <OperationalAdvisor />;
 
-    case 'initial': return <InitialData lookups={lookups} refresh={refreshLookups} notify={notify} />;
+    case 'initial': return <InitialData lookups={lookups} refresh={refreshLookups} notify={notify} session={session} />;
 
     case 'nakh-vor': return <NakhVor lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
 
@@ -949,37 +949,20 @@ function buildMonthlyMachineTrend(rows) {
 
 
 
-function InitialData({ lookups, refresh, notify }) {
-
-  const [confirm, setConfirm] = useState('');
-
-  const reset = async () => {
-
-    await api('/reset-cycle', { method: 'POST', body: { confirm } });
-
-    notify('اطلاعات سیکل تولید پاک شد');
-
-  };
+function InitialData({ lookups, refresh, notify, session }) {
 
   return <Page title="اطلاعات اولیه">
 
     <BasicDataManager basicDefs={basicDefs} lookups={lookups} refresh={refresh} notify={notify} request={api} />
 
-    <section className="panel danger">
-
-      <h2>پاک کردن اطلاعات سیکل</h2>
-
-      <p>فقط رکوردهای ورود نخ، ورود چله، گره، نخ سالن و سالن تولید پاک می‌شود؛ اطلاعات پایه باقی می‌ماند.</p>
-
-      <div className="row"><input value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="برای تایید بنویس: پاک شود" /><button onClick={reset}>پاک کردن سیکل</button></div>
-
-    </section>
+    {String(session?.user?.role || '').toLowerCase() === 'admin' && <section className="panel danger">
+      <h2>پاک‌سازی کلی سیکل تولید غیرفعال است</h2>
+      <p>این عملیات فقط بخشی از سوابق عملیاتی را حذف می‌کرد و می‌توانست ارتباط موجودی نخ، چله، تولید، ضایعات، فاکتور خروج و بارگیری را ناسازگار کند. تا آماده شدن فرایند کامل آرشیو، پشتیبان‌گیری و بازیابی، امکان پاک‌سازی کلی وجود ندارد.</p>
+    </section>}
 
   </Page>;
 
 }
-
-
 
 function NakhVor({ lookups, notify, refreshLookups }) {
 
