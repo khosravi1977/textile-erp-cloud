@@ -59,7 +59,7 @@ Routes اصلی در `operational_cycle_go/cmd/server/main.go`:
 | فرمول تولید | `/api/formulas`, `/api/salon/formula` | نسبت تار/پود |
 | گزارش | `/api/management-report`, `/api/management-lineage` | گزارش مدیریتی و ردیابی |
 | مدیریت DB | `/api/database/` | summary/backup/restore/import/export |
-| reset | `/api/reset-cycle` | پاک‌سازی مجموعه رکوردهای سیکل؛ اکنون در PR #144 admin-only و transactional شده است. |
+| reset | `/api/reset-cycle` | endpoint احراز هویت می‌خواهد؛ برای admin با HTTP 410 غیرفعال است، زیرا reset قبلی فقط بخشی از dependency graph را حذف می‌کرد. UI فقط پیام توضیحی نشان می‌دهد. |
 
 فهرست routeها کامل‌تر از این جدول در `main.go → routes` قابل مشاهده است؛ این جدول گروه‌بندی عملیاتی است، نه شمارش نهایی API coverage.
 
