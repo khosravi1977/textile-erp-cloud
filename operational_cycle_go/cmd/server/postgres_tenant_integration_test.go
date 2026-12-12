@@ -610,3 +610,132 @@ func TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock(t *testing.T) {
 		t.Fatalf("warehouse balance after hall allocation is %.3fkg; want 90kg", balance)
 	}
 }
+
+
+// TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock verifies that invoice
+// creation and roll deletion share the same FOR UPDATE lock. Exactly one
+// operation may commit: either the invoice keeps its roll, or deletion wins
+// and invoice creation observes that the roll no longer exists.
+func TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN is not configured")
+	}
+
+	schema := fmt.Sprintf("tenant_invoice_delete_%d", time.Now().UnixNano())
+	openApp := func(label string) *app {
+		db, err := sql.Open("postgres", dsn)
+		if err != nil {
+			t.Fatalf("open PostgreSQL pool: %v", err)
+		}
+		db.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = db.Close() })
+		application := &app{
+			db: db, dialect: "postgres", dbLabel: label,
+			defaultSchema: schema, sessions: map[string]sessionInfo{},
+		}
+		return application
+	}
+
+	first := openApp("invoice-delete-first")
+	if _, err := first.db.Exec(`CREATE SCHEMA ` + quoteIdent(schema)); err != nil {
+		t.Fatalf("create isolated schema: %v", err)
+	}
+	if err := first.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.migrate(); err != nil {
+		t.Fatalf("migrate isolated schema: %v", err)
+	}
+	second := openApp("invoice-delete-second")
+	if err := second.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = first.db.Exec(`DROP SCHEMA IF EXISTS ` + quoteIdent(schema) + ` CASCADE`)
+	}()
+
+	const rollID = int64(901)
+	if _, err := first.exec(`INSERT INTO salon
+		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
+		VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		rollID, 10, 5, "M-1", "admin", jalaliToday(), "Fabric A", "HB-POD", "HB-WARP", "CH-INVOICE-DELETE"); err != nil {
+		t.Fatalf("seed production roll: %v", err)
+	}
+
+	type outcome struct {
+		operation string
+		status    int
+		body      string
+	}
+	start := make(chan struct{})
+	outcomes := make(chan outcome, 2)
+	var wg sync.WaitGroup
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		body, err := json.Marshal(map[string]any{
+			"invoice_no": "INV-CONCURRENT-DELETE",
+			"customer": "Customer A",
+			"kala": "Fabric A",
+			"items": []string{fmt.Sprint(rollID)},
+		})
+		if err != nil {
+			outcomes <- outcome{operation: "invoice", status: http.StatusInternalServerError, body: err.Error()}
+			return
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/out-invoice", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		first.outInvoice(response, request)
+		outcomes <- outcome{operation: "invoice", status: response.Code, body: response.Body.String()}
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		request := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/salon/%d", rollID), nil)
+		response := httptest.NewRecorder()
+		second.salonByPath(response, request)
+		outcomes <- outcome{operation: "delete", status: response.Code, body: response.Body.String()}
+	}()
+
+	close(start)
+	wg.Wait()
+	close(outcomes)
+
+	results := map[string]outcome{}
+	for result := range outcomes {
+		results[result.operation] = result
+	}
+	if len(results) != 2 {
+		t.Fatalf("missing concurrent operation result: %#v", results)
+	}
+	if results["invoice"].status != http.StatusOK && results["invoice"].status != http.StatusBadRequest {
+		t.Fatalf("unexpected invoice result: %d %s", results["invoice"].status, results["invoice"].body)
+	}
+	if results["delete"].status != http.StatusOK && results["delete"].status != http.StatusConflict {
+		t.Fatalf("unexpected roll delete result: %d %s", results["delete"].status, results["delete"].body)
+	}
+	if (results["invoice"].status == http.StatusOK) == (results["delete"].status == http.StatusOK) {
+		t.Fatalf("expected exactly one operation to commit; invoice=%#v delete=%#v", results["invoice"], results["delete"])
+	}
+
+	var rollCount, invoiceCount int
+	if err := first.queryRow(`SELECT COUNT(*) FROM salon WHERE id_salon=?`, rollID).Scan(&rollCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.queryRow(`SELECT COUNT(*) FROM f_khor WHERE taghe_cod_f_khor=?`, fmt.Sprint(rollID)).Scan(&invoiceCount); err != nil {
+		t.Fatal(err)
+	}
+	if results["invoice"].status == http.StatusOK {
+		if rollCount != 1 || invoiceCount != 1 {
+			t.Fatalf("invoice won but roll/invoice lineage is inconsistent: rolls=%d invoice_rows=%d", rollCount, invoiceCount)
+		}
+	} else if rollCount != 0 || invoiceCount != 0 {
+		t.Fatalf("delete won but invoice/roll lineage is inconsistent: rolls=%d invoice_rows=%d", rollCount, invoiceCount)
+	}
+}
