@@ -63,6 +63,13 @@ Routes اصلی در `operational_cycle_go/cmd/server/main.go`:
 
 فهرست routeها کامل‌تر از این جدول در `main.go → routes` قابل مشاهده است؛ این جدول گروه‌بندی عملیاتی است، نه شمارش نهایی API coverage.
 
+### تفکیک فایل‌های handler پس از اصلاحات PR #144
+
+- `operational_cycle_go/cmd/server/main.go`: راه‌اندازی، route registration و handlerهای عمومی/مالی عملیاتی.
+- `operational_cycle_go/cmd/server/gere_handlers.go`: ایجاد/ویرایش و حذف تخصیص گره و اتصال چله به ماشین؛ mutation با قفل مشترک مواد.
+- `operational_cycle_go/cmd/server/stock_mutation_handlers.go`: ورود/خروج نخ، تخصیص نخ به سالن، حذف طاقه و کنترل فاکتور/بارگیری/رزرو قبل از حذف.
+- `operational_cycle_go/cmd/server/postgres_tenant_integration_test.go`: تست‌های PostgreSQL چندنمونه‌ای برای رقابت موجودی، تخصیص چله/ماشین، حذف طاقه/فاکتور و fault injection مربوط به search_path.
+
 ## 4. جداول کلیدی Operational
 
 - موجودی/حرکت نخ: `nakh_vor`, `nakh_khor`, `nakh_salon`
