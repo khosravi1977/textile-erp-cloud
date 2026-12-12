@@ -607,7 +607,14 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var machine, shom string
-		if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(machin_salon,''),COALESCE(shom_chelle_salon,'') FROM salon WHERE id_salon=?`, id).Scan(&machine, &shom); err != nil {
+		rollQuery := `SELECT COALESCE(machin_salon,''),COALESCE(shom_chelle_salon,'') FROM salon WHERE id_salon=?`
+		if a.dialect == "postgres" {
+			// Invoice creation and loading confirmation lock this same roll row.
+			// The delete path must participate in that lock protocol before it
+			// checks downstream invoice/loading dependencies.
+			rollQuery += " FOR UPDATE"
+		}
+		if err := txQueryRow(a.dialect, tx, rollQuery, id).Scan(&machine, &shom); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				fail(w, http.StatusNotFound, "طاقه موردنظر پیدا نشد")
 			} else {
