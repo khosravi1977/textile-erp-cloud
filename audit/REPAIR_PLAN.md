@@ -1,0 +1,82 @@
+# برنامه اصلاحات — Textile ERP v4.1
+
+## اصول اجرایی
+
+- هیچ اصلاحی روی `main` یا Production بدون PR، CI، rollback plan و Gateهای امنیتی انجام نمی‌شود.
+- هر تغییر باید تست بازتولید، Regression و بررسی اثر بر داده تاریخی داشته باشد.
+- قبل از تغییرات DB/Role/Migration، backup معتبر و restore آزمایش‌شده در Stage الزامی است.
+- مواردی که به فرضیه کسب‌وکار PENDING وابسته‌اند، تا تأیید مالک فرایند نساجی Verified Fixed نمی‌شوند.
+
+## فاز A — اصلاحات عملیاتی فوری (در PR #144)
+
+| اولویت | مورد | اقدام | پذیرش |
+|---|---|---|---|
+| P0 | دسترسی پاک‌سازی سیکل | admin-only در API/UI، یک تراکنش، قفل مشترک | non-admin = 403 و داده بدون تغییر؛ admin = atomic |
+| P0 | Race در تخصیص نخ سالن | موجودی داخل tx پس از قفل | مقدار تخصیص‌شده از مانده دقیق بیشتر نشود |
+| P0 | Race در خروج/ورود نخ | عملیات stock mutation مشترک و transactional | مانده منفی یا حذف/ویرایش ناسازگار ممنوع |
+| P0 | کنترل مانده چله‌پیچ | محاسبه ارسال/برگشت در tx قفل‌شده | وزن چله از موجودی ارسال‌شده بیشتر نشود |
+| P1 | حذف طاقه | کنترل فاکتور، بارگیری و رزرو | رکورد دارای dependency حذف نشود |
+| P1 | حذف/ویرایش چله، گره و نورد | قفل، کنترل dependency و RowsAffected | سابقه پایین‌دست قابل شکستن نباشد |
+| P1 | حذف ضایعات/فرمول | قفل و بازسازی مصرف در همان تراکنش | rebuild اتمیک و 404 برای نبود رکورد |
+| P1 | خروج فاکتور | تراکنش و پاسخ 404 برای مورد ناموجود | no-op success ممنوع |
+
+**وضعیت:** کد در PR #144. Firewall روی HEADهای اخیر موفق شده است؛ CI اصلی برای آخرین HEAD باید نتیجه نهایی خود را گزارش کند. PR هنوز ادغام نشده است.
+
+## فاز B — جداسازی Tenant و امنیت دیتابیس
+
+### B1. Runtime PostgreSQL roles — HIGH
+
+1. نقش bootstrap/migration و نقش API runtime را جدا کن.
+2. نقش runtime برای هر سرویس حداقل دسترسی لازم را داشته باشد؛ باید `NOSUPERUSER`، `NOCREATEDB`، `NOCREATEROLE` و `NOBYPASSRLS` باشد.
+3. جدول‌ها، sequenceها، functionها، schemaها و default privileges را برای role runtime کامل کن.
+4. RLS policies را برای تمام جدول‌های tenant-scoped inventory، production، journals، settlements، reports و audit logs map کن.
+5. درباره FORCE RLS تصمیم بگیر؛ مالک جدول، role و مسیر migration را به‌دقت مدیریت کن.
+6. تست‌های مثبت و منفی cross-tenant را با همان role runtime اجرا کن.
+7. rollout سازگار با نسخه قبل، credential rotation، backup/restore و rollback را در Stage ثابت کن.
+
+**STOP:** تا وقتی role واقعی Production، image digest، ownership، backup و restore مشخص نیست، Compose و رمزهای Production را تغییر نده.
+
+### B2. Operational search_path — HIGH
+
+1. مسیرهای `SET search_path` در login/session middleware را trace کن.
+2. خطای reset را دیگر ignore نکن؛ هر شکست tenant selection/reset باید درخواست را fail-closed کند.
+3. ترجیحاً از connection pinning و transaction-local search_path / set_config استفاده کن.
+4. تست PostgreSQL با دو tenant و تزریق خطای reset بنویس.
+5. تست parallel request با tenantهای متفاوت اجرا کن؛ هیچ request نباید context درخواست قبلی را به ارث ببرد.
+
+### B3. CompanyID context — HIGH
+
+1. تمام call-siteهای `normalizeCompanyID` و `requestctx.CompanyID` را inventory کن.
+2. fallback شرکت 1 را برای مسیرهای API/async بررسی کن.
+3. tenant context نامعتبر باید fail-closed باشد، مگر یک internal migration path صریح و مجاز.
+4. تست JWT، API key، background worker، Telegram و portal bridge را با context خالی/نامعتبر انجام بده.
+
+## فاز C — Financial startup/readiness
+
+1. `RunMigrations` و عملیات seed را به required/optional طبقه‌بندی کن.
+2. خطای required migration باید سرویس را از readiness خارج کند یا startup را fail کند.
+3. تست failure وسط migration و retry/idempotency بساز.
+4. یک migration status/health check قابل مشاهده داشته باش.
+5. تغییرات را در Stage با نسخه قبل و rollback plan اجرا کن.
+
+## فاز D — پوشش کامل گردش مواد و داده
+
+1. تمام جداول/endpointهای تغییر‌دهنده stock را استخراج و مبدأ/مقصد تراکنش‌ها را map کن.
+2. جریان F01–F11 را مطابق v4.1 تکمیل کن.
+3. دانه‌بندی reconciliation: Owner + Hambaft + Yarn + Beam + Machine + Unit + تاریخ + هر Lot/Specification موجود.
+4. مرز هر تبدیل واحد را مستند کن؛ هیچ تبدیل Ne/Nm/Denier/وزن/متراژ بدون ضریب تأییدشده ایجاد نکن.
+5. تراکنش، rollback، idempotency، duplicate submissions و concurrency در PostgreSQL تست شوند.
+6. تطبیق موجودی افتتاحیه، ورودی‌ها، خروجی‌ها، چله، نخ سالن، مصرف، ضایعات، طاقه و فاکتور خروج انجام شود.
+7. خروجی کنترل اختلاف باید شامل کلید هویت، واحد اصلی، سند مبدأ، سند مقصد و evidence باشد.
+
+## Release Gate
+
+Merge فقط وقتی مجاز است که:
+- آخرین HEAD PR، تمام CI/Firewall/commit-lint را پاس کرده باشد.
+- reviewer مستقل/Adversarial تغییرات را بررسی کرده باشد.
+- تست‌های PostgreSQL، concurrency و regression موفق باشند.
+- DB role، tenant isolation و backup/restore Gateها برای Release مربوط به آن بررسی شده باشند.
+- rollback راه‌اندازی/تست شده باشد.
+- مالک پروژه Release را تأیید کند.
+
+Production deployment در این مرحله انجام نشده و نباید از وضعیت CI به‌عنوان تأیید سلامت Production برداشت شود.
