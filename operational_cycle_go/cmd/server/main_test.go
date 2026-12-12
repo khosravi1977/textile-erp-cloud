@@ -991,11 +991,11 @@ func TestOperationalExpenseEditAndDeleteFailClosedUntilLedgerReversal(t *testing
 	if got := callDelete("/api/expenses/987654").Code; got != http.StatusNotFound {
 		t.Fatalf("missing expense id status=%d, want %d", got, http.StatusNotFound)
 	}
-	if got := callDelete(fmt.Sprintf("/api/expenses/%d", expenseID)).Code; got != http.StatusConflict {
+	if got := callDelete("/api/expenses/"+strconv.FormatInt(expenseID, 10)).Code; got != http.StatusConflict {
 		t.Fatalf("existing expense delete status=%d, want %d", got, http.StatusConflict)
 	}
 
-	updateRequest := httptest.NewRequest(http.MethodPost, "/api/expenses", strings.NewReader(fmt.Sprintf(`{"id":%d,"mablagh":1}`, expenseID)))
+	updateRequest := httptest.NewRequest(http.MethodPost, "/api/expenses", strings.NewReader(`{"id":`+strconv.FormatInt(expenseID, 10)+`, "mablagh":1}`))
 	updateResponse := httptest.NewRecorder()
 	application.expenses(updateResponse, updateRequest)
 	if updateResponse.Code != http.StatusConflict {
