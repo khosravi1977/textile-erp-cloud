@@ -35,6 +35,14 @@
 - وجود 20 عنوان Agent به معنی 20 عامل مستقل واقعی نیست.
 - Reviewer A/B مستقل هنوز به‌صورت مستقل انسانی/سامانه‌ای ثبت نشده‌اند؛ وضعیت بازبینی مستقل PENDING است.
 
+## نقص تأییدشده در Compose و محدودیت runtime role
+
+- در `deploy/docker-compose.vps.yml`، نقش `DB_USER` هم برای `POSTGRES_USER` و هم برای Financial/Operational API runtime استفاده شده است.
+- Docker Compose فایل `deploy/postgres-init/01-create-app-role.sh` را به `/docker-entrypoint-initdb.d` متصل نمی‌کند و `DB_APP_USER` / `DB_APP_PASSWORD` را به کانتینرها تحویل نمی‌دهد.
+- بنابراین Compose ثبت‌شده API runtime را با نقش bootstrap superuser اجرا می‌کند و PostgreSQL RLS برای آن نقش enforce نمی‌شود. این نتیجه از source/config می‌آید؛ current runtime روی VPS هنوز query نشده و نباید درباره role زنده حکم قطعی داد.
+- هر دو API migration را هنگام startup اجرا می‌کنند؛ تغییر یک‌طرفه به runtime user کم‌دسترسی ممکن است migration را از کار بیندازد. جداسازی owner/migration/runtime نیازمند طراحی و تست Stage است.
+- RLS migration 012 `ENABLE` دارد، اما `FORCE ROW LEVEL SECURITY` را اعمال نمی‌کند.
+
 ## Gateهای لازم پیش از Release
 
 1. دریافت نتیجه نهایی CI و Firewall برای آخرین HEAD.
