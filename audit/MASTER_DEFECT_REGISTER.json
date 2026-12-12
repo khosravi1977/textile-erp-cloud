@@ -1,0 +1,789 @@
+{
+  "schema_version": "1.0",
+  "repository": "khosravi1977/textile-erp-cloud",
+  "base_commit": "51cf88e6d93a66930abc124033304fc311d970a0",
+  "audit_branch": "fix/operational-stock-and-delete-safety",
+  "pr": 144,
+  "generated_at": "2026-12-12",
+  "defects": [
+    {
+      "id": "D-OPS-001",
+      "title": "Destructive production-cycle reset was gated only by a menu permission",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_CI_PENDING",
+      "agent_id": "OPS-ACCESS",
+      "parent_id": null,
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "resetCycle / routes",
+        "line_start": null,
+        "line_end": null,
+        "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
+      },
+      "workflow": [
+        "initial",
+        "reset-cycle",
+        "salon",
+        "nakh_salon",
+        "gere",
+        "chelle",
+        "nakh_vor",
+        "machine_consumption"
+      ],
+      "expected": "Only an authorized administrator can run destructive cycle reset; every table mutation is atomic.",
+      "actual": "The original route used requireMenu(initial), and seedMenus marks initial unrestricted by default; reset issued independent DELETE statements.",
+      "reproduction": [
+        "Use a non-admin account with access to the initial-data page.",
+        "POST /api/reset-cycle with the confirmation phrase.",
+        "A multi-table partial reset was possible if a later DELETE failed."
+      ],
+      "root_cause": "Authorization was inherited from a broad menu permission instead of checking the actual administrator role; operations were not wrapped in one transaction.",
+      "evidence": {
+        "test_command": "GitHub Actions CI — operational tests, head SHA recorded in PR #144",
+        "test_status": "PENDING_ON_LATEST_HEAD",
+        "log_path": "",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "UNVERIFIED",
+        "security": "CONFIRMED"
+      },
+      "related_assumptions": [
+        "A-OPS-001"
+      ],
+      "proposed_fix": "Require session role admin, use one transaction plus stock advisory lock, and hide the control from non-admin UI.",
+      "acceptance_criteria": [
+        "Non-admin receives 403 and data remains unchanged.",
+        "Admin reset is all-or-nothing.",
+        "Failure at any table leaves all tables unchanged."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-002",
+      "title": "Yarn-to-hall stock validation occurred before acquiring the transaction lock",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "OPS-INVENTORY",
+      "parent_id": null,
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "nakhSalon",
+        "line_start": null,
+        "line_end": null,
+        "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
+      },
+      "workflow": [
+        "nakh_vor",
+        "nakh_khor",
+        "nakh_salon",
+        "salon"
+      ],
+      "expected": "The exact owner + hambaft + yarn + location/beam balance is checked after the shared stock lock and inside the same transaction that writes the allocation.",
+      "actual": "The original code computed warehouse/machine balance before BeginTx and only later acquired the advisory transaction lock.",
+      "reproduction": [
+        "Two concurrent requests read the same available balance.",
+        "Both pass the preflight quantity check.",
+        "Both attempt to commit allocations against the stale balance."
+      ],
+      "root_cause": "The balance read and stock mutation did not share one serialized transaction.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "UNVERIFIED",
+        "security": "NONE"
+      },
+      "related_assumptions": [
+        "A-OPS-002"
+      ],
+      "proposed_fix": "Move authoritative balance reads into transaction-aware helpers and call them only after lockSalonMaterials.",
+      "acceptance_criteria": [
+        "Allocation exceeding exact current stock returns 400/409.",
+        "Committed balance matches the movements.",
+        "Two independent API instances with separate PostgreSQL pools cannot over-allocate the same tenant stock."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-003",
+      "title": "Production roll deletion did not protect invoice and loading references",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": null,
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "salonByPath",
+        "line_start": null,
+        "line_end": null,
+        "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
+      },
+      "workflow": [
+        "salon",
+        "f_khor",
+        "loading_session_items",
+        "loading_reservations",
+        "machine_consumption"
+      ],
+      "expected": "A roll linked to an outgoing invoice, loading session or active reservation cannot be physically deleted.",
+      "actual": "The original delete handler read machine/beam outside the transaction and deleted without checking those references or RowsAffected.",
+      "reproduction": [
+        "Create a salon roll.",
+        "Link it to f_khor or loading history.",
+        "DELETE /api/salon/{id}."
+      ],
+      "root_cause": "The deletion path did not enforce dependency-aware referential integrity.",
+      "evidence": {
+        "test_command": "Operational acceptance tests in PR #144",
+        "test_status": "PENDING_ON_LATEST_HEAD",
+        "log_path": "",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "CONFIRMED",
+        "financial": "POSSIBLE",
+        "security": "NONE"
+      },
+      "related_assumptions": [
+        "A-OPS-003"
+      ],
+      "proposed_fix": "Move all reads, reference checks, delete and consumption rebuild into one transaction with the shared stock lock.",
+      "acceptance_criteria": [
+        "Invoiced roll cannot be deleted.",
+        "Loaded/reserved roll cannot be deleted.",
+        "Malformed/missing ID returns 400/404, not success."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-004",
+      "title": "Yarn receipt/outgoing movements could be deleted or edited without proving downstream balances remain valid",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_CI_PENDING",
+      "agent_id": "OPS-INVENTORY",
+      "parent_id": null,
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "nakhVorByID / nakhKhorByID / nakhVor / nakhKhor",
+        "line_start": null,
+        "line_end": null,
+        "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
+      },
+      "workflow": [
+        "nakh_vor",
+        "nakh_khor",
+        "chelle",
+        "nakh_salon"
+      ],
+      "expected": "Deleting/reducing an inbound receipt or changing an outgoing movement must preserve the amount already sent to warpers and returned as beams.",
+      "actual": "The original delete handlers directly deleted by parsed ID; receipt edits did not revalidate the allocated balance; yarn-out checks could race with other stock mutations.",
+      "reproduction": [
+        "Receive yarn.",
+        "Send part of the yarn to a warper or machine.",
+        "Attempt to reduce/delete the original receipt or edit/delete the issue."
+      ],
+      "root_cause": "No shared transaction/lock for all stock movement mutations and no downstream ledger guard.",
+      "evidence": {
+        "test_command": "Operational acceptance tests in PR #144",
+        "test_status": "PENDING_ON_LATEST_HEAD",
+        "log_path": "",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "UNVERIFIED",
+        "security": "NONE"
+      },
+      "related_assumptions": [
+        "A-OPS-004"
+      ],
+      "proposed_fix": "Serialize inbound, outbound and allocation mutations; reject reducing/deleting source movements when downstream use is not reversed.",
+      "acceptance_criteria": [
+        "Allocated inbound receipt cannot be removed/reduced below downstream usage.",
+        "Warper issue cannot be reduced or rerouted below already registered beam returns.",
+        "Failed changes leave stock unchanged."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-005",
+      "title": "Beam return yarn validation ran before the stock transaction",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_CI_PENDING",
+      "agent_id": "OPS-WARPING",
+      "parent_id": null,
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "chelle / saveChelleReturn",
+        "line_start": null,
+        "line_end": null,
+        "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
+      },
+      "workflow": [
+        "nakh_khor",
+        "empty_beam_out",
+        "chelle"
+      ],
+      "expected": "The available yarn balance at the warper and the pending empty-beam exit must be checked under the relevant locks inside the same transaction that saves the beam return.",
+      "actual": "The original chelle handler precomputed sent/returned totals before calling saveChelleReturn, which opened and locked its own transaction later.",
+      "reproduction": [
+        "Create a yarn issue to a warper.",
+        "Submit concurrent outgoing yarn edit/delete and beam return.",
+        "Both pre-checks can be based on stale balances."
+      ],
+      "root_cause": "The authoritative material check was outside the transaction boundary.",
+      "evidence": {
+        "test_command": "Operational tests in PR #144; final head run pending",
+        "test_status": "PENDING_ON_LATEST_HEAD",
+        "log_path": "",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "UNVERIFIED",
+        "security": "NONE"
+      },
+      "related_assumptions": [
+        "A-OPS-005"
+      ],
+      "proposed_fix": "Perform authoritative warper sent/returned query inside saveChelleReturn after lockSalonMaterials and lockEmptyBeamTx.",
+      "acceptance_criteria": [
+        "Overweight beam return is rejected inside tx.",
+        "Duplicate chelle number is rejected inside tx.",
+        "Identity edits of chelle with downstream references are blocked."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-SEC-001",
+      "title": "Database runtime credentials appear to bypass the RLS protection layer",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "OPEN_BLOCKED_RUNTIME_ROLE_VERIFICATION_AND_MIGRATION_DESIGN",
+      "agent_id": "SEC-TENANT",
+      "parent_id": null,
+      "source": {
+        "file": "deploy/docker-compose.vps.yml",
+        "symbol": "postgres / financial-api / operational-app environment",
+        "line_start": 7,
+        "line_end": 140,
+        "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
+      },
+      "workflow": [
+        "deployment",
+        "PostgreSQL role",
+        "RLS",
+        "tenant-scoped queries"
+      ],
+      "expected": "API runtimes use a non-superuser role without BYPASSRLS; tenant policies are complete and tested under that exact role.",
+      "actual": "The checked-in VPS Compose file sets POSTGRES_USER=${DB_USER} on the PostgreSQL 16 image (line 10) and passes the same DB_USER to financial-api (line 71) and operational-app (line 134). The official PostgreSQL container defines POSTGRES_USER as the bootstrap superuser. The checked-in .env.vps.example also defines DB_APP_USER/DB_APP_PASSWORD, but the Compose file does not pass those variables to the postgres container, does not mount deploy/postgres-init/01-create-app-role.sh into /docker-entrypoint-initdb.d, and neither API uses DB_APP_USER. The publish-images workflow mirrors the upstream postgres:16-alpine image without building a custom init image. Migration 012 enables RLS but does not enable FORCE RLS; its opening comment explicitly says FORCE should be enabled in production. Therefore, under the checked-in VPS Compose path, API connections use a superuser and bypass RLS; whether the running VPS currently uses this exact release/configuration remains unverified.",
+      "reproduction": [
+        "Inspect deploy/docker-compose.vps.yml lines 7-14: POSTGRES_USER receives DB_USER.",
+        "Inspect deploy/docker-compose.vps.yml lines 63-75 and 124-138: financial-api and operational-app receive DB_USER.",
+        "Inspect deploy/.env.vps.example lines 6-7: DB_APP_USER and DB_APP_PASSWORD are present but not referenced by service configuration.",
+        "Inspect deploy/postgres-init/01-create-app-role.sh: the least-privilege role initializer exists but is not mounted or invoked by the VPS postgres service.",
+        "Inspect .github/workflows/publish-images.yml base-images: the mirrored Postgres image is upstream postgres:16-alpine.",
+        "Inspect migration 012: RLS is ENABLED on tenant tables but FORCE is not enabled."
+      ],
+      "root_cause": "The deployment has no enforced separation between bootstrap/DDL ownership and API runtime identity. The least-privilege role script is orphaned from the Compose lifecycle, runtime APIs use the bootstrap role, and migrations still run from application startup using the same DB connection.",
+      "evidence": {
+        "test_command": "Static deployment/source review; live pg_roles/rolsuper/rolbypassrls and current_database() identity query not available.",
+        "test_status": "CONFIRMED_IN_CHECKED_IN_COMPOSE; LIVE_RUNTIME_UNVERIFIED",
+        "log_path": "",
+        "diff_path": "deploy/docker-compose.vps.yml; deploy/.env.vps.example; deploy/postgres-init/01-create-app-role.sh; .github/workflows/publish-images.yml; financial/internal/infrastructure/persistence/postgres/migrations/012_012_tenant_rls_policies.up.sql"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "POSSIBLE"
+      },
+      "related_assumptions": [
+        "A-SEC-001",
+        "A-SEC-002"
+      ],
+      "proposed_fix": "Design a tested two-identity deployment before any production change: (1) DB_BOOTSTRAP/DB_MIGRATION role owns schemas/tables and executes migrations in an explicit migration job or dedicated migration connection; (2) DB_APP_USER is NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT, does not own tenant tables, receives only required DML/sequence privileges, and is used by Financial and Operational runtime connections. Wire the init script into /docker-entrypoint-initdb.d or an idempotent provisioning job, grant rights on existing and future objects, add FORCE ROW LEVEL SECURITY to intended financial tenant tables after verifying all code paths set tenant context, and run cross-tenant read/write tests using the exact runtime role. Test migration, rollback, backup/restore and old-release compatibility before deployment.",
+      "acceptance_criteria": [
+        "Production-equivalent DB runtime identity is proven NOSUPERUSER and NOBYPASSRLS using pg_roles/current_user.",
+        "Runtime role does not own protected tenant tables and has no implicit membership in an owner/superuser role.",
+        "Runtime role can perform required operational/financial DML but cannot perform DDL or access other tenants.",
+        "All tenant tables have complete USING and WITH CHECK policies; FORCE ROW LEVEL SECURITY is enabled where required and compatible with the migration design.",
+        "Financial and operational APIs connect with DB_APP_USER; migrations run separately under DB_MIGRATION_USER.",
+        "Cross-tenant read/write tests fail under the exact runtime role across API, reports, exports, and background workers.",
+        "Init path works on a clean DB; upgrade path works on an existing DB with existing data; rollback and restore are exercised in isolated Staging."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-006",
+      "title": "Operational tenant search_path reset failures were ignored",
+      "classification": "DESIGN_WEAKNESS",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "SEC-TENANT",
+      "parent_id": null,
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "setSearchPath / serializeDatabaseAccess",
+        "line_start": null,
+        "line_end": null,
+        "commit": "136f187f39c14a6aa19f5d3cd331ef8c445915a6"
+      },
+      "workflow": [
+        "portal session",
+        "tenant schema",
+        "PostgreSQL connection search_path"
+      ],
+      "expected": "Tenant selection and reset are fail-closed, and a failed tenant reset cannot leave shared connection state for another request.",
+      "actual": "The original middleware ignored errors from setSearchPath(defaultSchema) on entry and in defer; a shared DB handle with MaxOpenConns(1) and global mutex was used. The current branch now rejects the request before the handler when the default schema cannot be selected, rejects tenant selection failures and attempts to restore the default schema; post-handler reset failures are logged and the next request must pass the mandatory pre-handler reset.",
+      "reproduction": [
+        "Inject an error when the middleware attempts to select the default schema before a sessionless API request.",
+        "Assert the request is rejected and the handler is not called.",
+        "Inject an error when selecting a tenant schema; assert a default-schema restoration attempt is made and the handler is not called."
+      ],
+      "root_cause": "The middleware treated database session-state reset as best-effort rather than a security boundary.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run 'TestOperationalSearchPath(DefaultReset|TenantSelection|Cleanup)Failure' -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "POSSIBLE"
+      },
+      "related_assumptions": [
+        "A-SEC-003"
+      ],
+      "proposed_fix": "Implemented a mandatory pre-handler reset to the default schema, fail-closed handling for default/tenant selection errors, a best-effort default-schema restore after failed tenant selection, and critical logging when the post-handler reset fails. PostgreSQL fault-injection regression tests cover both pre-handler failure paths.",
+      "acceptance_criteria": [
+        "An injected default-schema reset error returns 500 and the handler is not called.",
+        "An injected tenant-schema selection error triggers a default-schema restore attempt, returns 500 and the handler is not called.",
+        "The next request cannot proceed unless the mandatory default-schema reset succeeds.",
+        "Tenant switching remains covered by PostgreSQL integration tests."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-FIN-001",
+      "title": "Financial API startup continues after migration/seed failures",
+      "classification": "DESIGN_WEAKNESS",
+      "severity": "MEDIUM",
+      "status": "FIXED_IN_PR_150_CI_FIREWALL_SUCCESS_REVIEW_PENDING",
+      "agent_id": "FIN-DEVOPS",
+      "parent_id": null,
+      "source": {
+        "file": "financial/cmd/api/main.go",
+        "symbol": "main",
+        "line_start": 20,
+        "line_end": 30,
+        "commit": "51cf88e6d93a66930abc124033304fc311d970a0"
+      },
+      "workflow": [
+        "process startup",
+        "financial migration",
+        "health endpoint"
+      ],
+      "expected": "Required migration failure blocks readiness/startup or exposes an explicit degraded state that cannot accept unsafe writes.",
+      "actual": "RunMigrations and EnsureFinancialUsers errors are logged as warnings; HTTP API continues to start.",
+      "reproduction": [
+        "Cause a migration to fail in isolated deployment.",
+        "Observe that the process continues starting the HTTP server."
+      ],
+      "root_cause": "Startup migration/seed failures are not treated as a fail-fast or readiness gate.",
+      "evidence": {
+        "test_command": "Static review only",
+        "test_status": "NOT_RUN",
+        "log_path": "",
+        "diff_path": ""
+      },
+      "impact": {
+        "inventory": "NONE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "POSSIBLE"
+      },
+      "related_assumptions": [
+        "A-FIN-001"
+      ],
+      "proposed_fix": "Define required vs optional startup tasks; fail process or keep readiness false on required migration failure; do not silently serve incompatible schema.",
+      "acceptance_criteria": [
+        "Migration failure makes readiness fail.",
+        "No writes are served against a partially migrated schema.",
+        "Optional seeding does not block when explicitly optional."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      },
+      "fix": {
+        "pull_request": 150,
+        "branch": "fix/financial-startup-fail-fast-20261212",
+        "head_commit": "715aeee5e4a526aed31bda36525b9b2bf1d4dc79",
+        "ci_run": 48980738414,
+        "firewall_run": 48980738442
+      }
+    },
+    {
+      "id": "D-OPS-007",
+      "title": "Admin cycle reset still deleted an incomplete subset of the operational ledger",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": "D-OPS-001",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/stock_mutation_handlers.go",
+        "symbol": "resetCycle",
+        "line_start": 647,
+        "line_end": 691,
+        "commit": "54c5abaf309ce4997e6d482f34bc04b4377cd806"
+      },
+      "workflow": [
+        "reset-cycle",
+        "nakh_vor",
+        "nakh_khor",
+        "chelle",
+        "gere",
+        "nakh_salon",
+        "salon",
+        "production_waste",
+        "machine_consumption",
+        "empty_beam_out",
+        "f_khor",
+        "loading_sessions",
+        "loading_session_items",
+        "loading_reservations"
+      ],
+      "expected": "A broad production-cycle reset must remain unavailable until a complete tenant-scoped, recoverable maintenance workflow handles every dependent stock, production, invoice and loading record. Admin requests must return 410 and leave all records unchanged.",
+      "actual": "The endpoint checked for admin and used one transaction, but deleted only salon, nakh_salon, gere, chelle_formul, chelle, nakh_vor and machine_consumption. It left related yarn issues, empty-beam history, production waste, invoices and loading history untouched, so the resulting cycle could have inconsistent material and document lineage.",
+      "reproduction": [
+        "Create a tenant with inbound yarn, yarn-to-hall movements and at least one production roll.",
+        "Create an authenticated admin session.",
+        "POST /api/reset-cycle with the confirmation phrase.",
+        "Before this fix, the endpoint returned success and deleted the listed subset while leaving related tables intact."
+      ],
+      "root_cause": "The reset feature was defined as a fixed list of tables rather than a complete, validated dependency graph with a recoverable archival or reversal model. Transaction atomicity did not make the partial business operation complete or safe.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestAcceptanceResetCycleIsDisabledAndPreservesOperationalData -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "NONE"
+      },
+      "related_assumptions": [],
+      "proposed_fix": "Return HTTP 410 for admin requests, remove the destructive UI control and show an explicit disabled notice. Do not re-enable the feature until a full tenant-scoped backup/restore, archive/reversal, reconciliation and approval workflow is designed and tested.",
+      "acceptance_criteria": [
+        "A non-admin authenticated request receives 403 and changes no data.",
+        "An admin request receives 410 Gone and changes no operational data.",
+        "The UI contains no executable reset control and explains why the feature is disabled.",
+        "A future replacement must prove complete dependency coverage and restore/reconciliation before release."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-008",
+      "title": "Beam reassignment and yarn-to-hall allocation could pass stale pre-transaction checks",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "OPS-INVENTORY",
+      "parent_id": "D-OPS-002",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/gere_handlers.go",
+        "symbol": "gere",
+        "line_start": null,
+        "line_end": null,
+        "commit": "95812c16fc4a1360201674ea08dd287230a53082"
+      },
+      "workflow": [
+        "gere",
+        "chelle",
+        "nakh_salon",
+        "salon",
+        "production_waste",
+        "empty_beam_out"
+      ],
+      "expected": "Beam assignment changes and yarn-to-hall allocations for a tenant must use the same transaction-scoped material lock. The selected beam's active machine and historical downstream links must be revalidated after the lock is acquired.",
+      "actual": "The original gere handler read the old assignment and target beam before the transaction and did not acquire the shared stock advisory lock. Concurrent API instances could therefore race a beam reassignment against a yarn-to-hall allocation. The hall allocation's former pre-transaction beam check was also stale by the time the transaction committed.",
+      "reproduction": [
+        "Create one active chelle on machine M-1 with inbound yarn stock.",
+        "Start two separate Operational API instances using separate PostgreSQL pools for the same tenant schema.",
+        "Concurrently allocate hall yarn to the beam on M-1 and edit the gere assignment to move the same chelle to M-2.",
+        "Without a shared lock and post-lock revalidation, both operations could commit from stale state."
+      ],
+      "root_cause": "The gere assignment path and yarn-to-hall path did not share one transaction serialization boundary; the hall path trusted a pre-transaction active-machine check.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run 'TestAcceptanceGereCannotMoveUsedChelleToAnotherMachine|TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock' -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "UNVERIFIED",
+        "security": "NONE"
+      },
+      "related_assumptions": [],
+      "proposed_fix": "Acquire lockSalonMaterials inside gere's transaction before reading assignment/beam state; re-read state inside the transaction; block reassignment if downstream yarn, production, waste or empty-beam records depend on the existing machine/beam identity; revalidate the selected active machine in nakhSalon after acquiring the same lock.",
+      "acceptance_criteria": [
+        "An already-used chelle cannot be moved to another machine.",
+        "For concurrent gere reassignment versus hall yarn allocation, exactly one operation commits.",
+        "The resulting chelle machine and downstream nakh_salon movement must agree.",
+        "Warehouse yarn balance is reconciled to committed movements."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-009",
+      "title": "Roll deletion did not acquire the row lock used by invoice creation and loading confirmation",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": "D-OPS-003",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/stock_mutation_handlers.go",
+        "symbol": "salonByPath DELETE",
+        "line_start": null,
+        "line_end": null,
+        "commit": "e0f8b4fe3ab8b03c5cf541e8303cd6adf9fd644f"
+      },
+      "workflow": [
+        "salon",
+        "outInvoice",
+        "tagheForUpdate",
+        "confirmLoadingTaghe",
+        "f_khor",
+        "loading_session_items",
+        "loading_reservations"
+      ],
+      "expected": "A roll delete must serialize on the same production-roll row lock used by invoice creation and loading confirmation before checking references. Either the invoice/loading reference is committed and deletion is rejected, or deletion commits first and invoice/loading creation observes that the roll is absent.",
+      "actual": "Invoice creation and loading confirmation used tagheForUpdate with PostgreSQL FOR UPDATE, but salonByPath DELETE read the roll inside its transaction without FOR UPDATE. The dependency check and invoice insert could therefore race.",
+      "reproduction": [
+        "Create a production roll in a PostgreSQL tenant schema.",
+        "From two separate Operational API instances/pools, concurrently create an outgoing invoice for the roll and DELETE the same roll.",
+        "Before the fix, the delete path did not participate in the row-lock protocol used by invoice creation/loading confirmation."
+      ],
+      "root_cause": "The roll delete transaction protected stock rebuilds with an advisory material lock but did not lock the target salon row. Invoice/loading flows use a distinct row-level FOR UPDATE lock.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "NONE"
+      },
+      "related_assumptions": [],
+      "proposed_fix": "In salonByPath DELETE, acquire the row using SELECT ... FOR UPDATE for PostgreSQL, then inspect f_khor, loading_session_items and loading_reservations within the same transaction before delete/rebuild.",
+      "acceptance_criteria": [
+        "Invoice creation and roll delete use the same row-level lock.",
+        "Concurrent invoice and delete requests result in exactly one successful operation.",
+        "If invoice succeeds, roll and f_khor row both remain.",
+        "If delete succeeds, neither roll nor f_khor row remains.",
+        "Loading confirmation continues to use the same tagheForUpdate lock path."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-010",
+      "title": "Loading-session confirmation, cancellation and invoice finalization could race on a stale active-session snapshot",
+      "classification": "CONFIRMED",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_FULL_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": "D-OPS-003",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "loadingMobile / confirmLoadingTaghe / cancelLoadingSession / outInvoice",
+        "line_start": 2734,
+        "line_end": 3160,
+        "commit": "d093f9b92bd5f47e84e52bea0fba23a211ece71f"
+      },
+      "workflow": [
+        "createLoadingSession",
+        "loadingMobile",
+        "scanLoadingTaghe",
+        "confirmLoadingTaghe",
+        "cancelLoadingSession",
+        "removeLoadingTaghe",
+        "outInvoice",
+        "loading_reservations",
+        "loading_session_items",
+        "f_khor"
+      ],
+      "expected": "A loading session must be re-read and locked inside the same transaction before any reservation, invoice or cancellation mutation. Session state and its related roll locks must use a consistent lock order. Confirmation and invoice finalization must reject a session that was cancelled or completed while the client was scanning.",
+      "actual": "loadingMobile checked session status before the write transaction. confirmLoadingTaghe locked the roll but did not lock/re-read the session. cancelLoadingSession read the session outside its transaction, then updated status and released reservations without checking RowsAffected. outInvoice also validated a session snapshot before its transaction, locked rolls first, and ignored whether the status update actually completed one active session row. These different lock orders allowed a stale active snapshot to race cancellation/finalization.",
+      "reproduction": [
+        "Create a PostgreSQL loading session and a production roll.",
+        "Hold the loading_sessions row lock in one PostgreSQL transaction.",
+        "Start a confirmation/invoice/cancellation request through a separate API pool using the stale active session snapshot.",
+        "Change the session to cancelled/completed and commit the first transaction.",
+        "The concurrent writer must wait, re-read the status under FOR UPDATE, and reject the stale request without adding a late reservation or outgoing invoice."
+      ],
+      "root_cause": "The loading workflow treated the session object passed from the request router as authoritative after leaving the request's initial validation. Session row-level locks were missing or acquired after roll row locks, while cancellation and finalization did not consistently check RowsAffected.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice -count=1",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
+        "diff_path": "PR #144"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "POSSIBLE",
+        "security": "NONE"
+      },
+      "related_assumptions": [],
+      "proposed_fix": "Introduce locked loading-session readers by ID/token. In confirmation, cancellation, loading-item removal and invoice finalization, re-read session status/expiry/ownership under SELECT FOR UPDATE inside the mutation transaction. Use one lock order: session row first, then production-roll rows. Require RowsAffected==1 when changing active to cancelled/completed and release reservations only after the state transition succeeds.",
+      "acceptance_criteria": [
+        "Confirmation waits behind a concurrent cancellation and returns 410 after the session is no longer active.",
+        "A stale loading-session snapshot cannot create a loading_reservation or loading_session_item after cancellation.",
+        "Invoice finalization waits behind cancellation and cannot insert f_khor for a cancelled session.",
+        "A stale cancellation cannot overwrite a completed session.",
+        "Cancellation releases reservations only when its own active-to-cancelled transition succeeds.",
+        "All loading writers use the same session-before-roll lock order."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-SEC-002",
+      "title": "Static API-key identity trusts caller-supplied tenant ID and role",
+      "severity": "HIGH",
+      "status": "OPEN_BLOCKED_RUNTIME_CONFIGURATION_AND_INTEGRATION_SCOPE_VERIFICATION",
+      "classification": "DESIGN_WEAKNESS",
+      "source": {
+        "file": "financial/internal/presentation/middleware/auth.go",
+        "symbol": "resolveIdentity API-key branch",
+        "line_start": 126,
+        "line_end": 128,
+        "commit": "fec0da4693de926ffe1fc655a7926e4277dff42b"
+      },
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-OPS-011",
+      "title": "Production waste could be recorded against a stale beam-machine assignment after waiting for the stock lock",
+      "classification": "DESIGN_WEAKNESS",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": "D-OPS-008",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "productionWaste POST",
+        "line_start": 3500,
+        "line_end": 3570,
+        "commit": "1e6644d74f601098a0c1fb39f0659343e4f6ea08"
+      },
+      "workflow": [
+        "gere",
+        "productionWaste",
+        "production_waste",
+        "rebuildConsumptionTx",
+        "machine_consumption"
+      ],
+      "expected": "After acquiring the shared tenant stock lock, the waste transaction must revalidate that the selected chelle is still linked to the requested machine (direct assignment, current gere assignment, or recorded production history) before recording waste.",
+      "actual": "The original handler resolved chelle/machine before opening the write transaction and before acquiring lockSalonMaterials. After waiting for that lock, it read material balances and inserted production_waste without rechecking the chelle-machine relationship. A concurrent gere reassignment could therefore complete while the waste request waited, leaving the request with a stale pre-lock selection.",
+      "reproduction": [
+        "Create an isolated PostgreSQL tenant schema with chelle CH-WASTE-LOCK active on M-1 and a gere assignment to M-1.",
+        "Hold the tenant-scoped advisory stock lock in a separate PostgreSQL transaction.",
+        "Start a productionWaste request for CH-WASTE-LOCK on M-1; wait until pg_locks confirms the request is blocked on the same advisory lock.",
+        "While still holding the lock, move the gere and chelle assignment from M-1 to M-2, then commit.",
+        "Release the waiting waste request. It must return 409 and leave no production_waste row for the old machine."
+      ],
+      "root_cause": "The handler treated a pre-transaction chelle lookup as authoritative after a potentially blocking wait for the shared stock lock. Unlike the hall-yarn and salon-production write paths, it lacked a post-lock beam identity/eligibility check.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock -count=1",
+        "test_status": "CI_PENDING",
+        "log_path": "GitHub Actions CI for PR #151 on current HEAD",
+        "diff_path": "PR #151"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "UNVERIFIED",
+        "security": "NONE"
+      },
+      "related_assumptions": [
+        "A-OPS-002",
+        "A-DATA-002"
+      ],
+      "proposed_fix": "Inside the waste transaction, immediately after lockSalonMaterials, repeat the chelle ID/number/machine eligibility predicate (active chelle machine OR current gere assignment OR historical salon machine) before reading stock or writing the waste row. Return HTTP 409 when the pre-lock selection is stale.",
+      "acceptance_criteria": [
+        "The deterministic PostgreSQL integration test proves the waste request waits behind the shared advisory lock.",
+        "After a concurrent M-1 to M-2 beam move commits, the stale M-1 waste request returns 409.",
+        "No production_waste row is written for the stale machine and the chelle remains assigned to M-2.",
+        "Existing waste registration, update, reporting and consumption rebuild tests continue to pass."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    }
+  ]
+}

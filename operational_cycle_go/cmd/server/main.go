@@ -39,6 +39,9 @@ type app struct {
 	sessions      map[string]sessionInfo
 	mu            sync.Mutex
 	dbMu          sync.Mutex
+	// searchPathSetter is nil in production; tests use it to inject PostgreSQL
+	// tenant-selection failures without requiring a live database fault.
+	searchPathSetter func(string) error
 }
 
 type sessionInfo struct {
@@ -260,6 +263,9 @@ func (a *app) setSearchPath(schema string) error {
 	if a.dialect != "postgres" {
 		return nil
 	}
+	if a.searchPathSetter != nil {
+		return a.searchPathSetter(schema)
+	}
 	schema = strings.TrimSpace(schema)
 	if schema == "" {
 		schema = a.defaultSchema
@@ -409,14 +415,41 @@ func (a *app) serializeDatabaseAccess(next http.Handler) http.Handler {
 		}
 		a.dbMu.Lock()
 		defer a.dbMu.Unlock()
-		_ = a.setSearchPath(a.defaultSchema)
-		if session, ok := a.currentSession(r); ok && strings.TrimSpace(session.Schema) != "" {
-			if err := a.setSearchPath(session.Schema); err != nil {
+
+		// Always prove that the shared connection is back in the default
+		// schema before resolving or serving a request. Continuing after this
+		// reset fails could run a sessionless endpoint against the previous
+		// tenant's schema.
+		if err := a.setSearchPath(a.defaultSchema); err != nil {
+			log.Printf("CRITICAL: operational default search_path reset failed; request rejected: %v", err)
+			fail(w, http.StatusInternalServerError, "tenant database is unavailable")
+			return
+		}
+
+		sessionSchema := ""
+		if session, ok := a.currentSession(r); ok {
+			sessionSchema = strings.TrimSpace(session.Schema)
+		}
+		if sessionSchema != "" {
+			if err := a.setSearchPath(sessionSchema); err != nil {
+				resetErr := a.setSearchPath(a.defaultSchema)
+				if resetErr != nil {
+					log.Printf("CRITICAL: failed to restore default search_path after tenant selection failure: %v", resetErr)
+				}
+				log.Printf("operational tenant search_path selection failed for schema %q: %v", sessionSchema, err)
 				fail(w, http.StatusInternalServerError, "tenant database is unavailable")
 				return
 			}
 		}
-		defer func() { _ = a.setSearchPath(a.defaultSchema) }()
+
+		defer func() {
+			if err := a.setSearchPath(a.defaultSchema); err != nil {
+				// The current response may already be committed. The next request
+				// performs a mandatory pre-handler reset and will fail closed if
+				// the shared connection has not recovered.
+				log.Printf("CRITICAL: operational search_path cleanup failed after request: %v", err)
+			}
+		}()
 		next.ServeHTTP(w, r)
 	})
 }
@@ -474,7 +507,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/advisor", a.requireMenu("advisor", a.managementReport))
 	mux.HandleFunc("/api/management-report", a.requireMenu("reports", a.managementReport))
 	mux.HandleFunc("/api/management-lineage", a.requireMenu("reports", a.managementLineage))
-	mux.HandleFunc("/api/reset-cycle", a.requireMenu("initial", a.resetCycle))
+	mux.HandleFunc("/api/reset-cycle", a.requireAuth(a.resetCycle))
 	mux.HandleFunc("/api/mismatch-reports", a.requireAuth(a.mismatchReports))
 	mux.HandleFunc("/api/mismatch-reports/", a.requireAuth(a.mismatchReportByID))
 	mux.HandleFunc("/", staticHandler())
@@ -1616,79 +1649,6 @@ func (a *app) lookups(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *app) nakhVor(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		rows, err := a.query(exportListQuery(r, `SELECT nv.id_nakh_vor, nv.tarikh_nakh_vor, nv.hambaft_nakh_vor, nv.w_vor_nakh_vor, nv.moshname_nakh_vor, nv.nakh_name_nakh_vor, COALESCE(m.id_mosh_name,0), COALESCE(n.id_nakh_name,0) FROM nakh_vor nv LEFT JOIN mosh_name m ON m.name_mosh=nv.moshname_nakh_vor LEFT JOIN nakh_name n ON n.name_nakh_name=nv.nakh_name_nakh_vor ORDER BY nv.id_nakh_vor DESC LIMIT 200`))
-		writeRows(w, rows, err, []string{"id", "tarikh", "hambaft", "weight", "mosh", "nakh", "mosh_id", "nakh_id"})
-	case http.MethodPost:
-		var p struct {
-			ID      int64   `json:"id"`
-			Hambaft string  `json:"hambaft"`
-			Weight  float64 `json:"weight"`
-			MoshID  int64   `json:"mosh_id"`
-			NakhID  int64   `json:"nakh_id"`
-		}
-		if !decode(w, r, &p) {
-			return
-		}
-		mosh, err := a.nameByID("mosh_name", "id_mosh_name", "name_mosh", p.MoshID)
-		if err != nil {
-			fail(w, 400, "مشتری معتبر نیست")
-			return
-		}
-		nakh, err := a.nameByID("nakh_name", "id_nakh_name", "name_nakh_name", p.NakhID)
-		if err != nil {
-			fail(w, 400, "نوع نخ معتبر نیست")
-			return
-		}
-		if p.Hambaft == "" || p.Weight <= 0 {
-			fail(w, 400, "همبافت و وزن را کامل وارد کنید")
-			return
-		}
-		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_vor SET hambaft_nakh_vor=?, w_vor_nakh_vor=?, moshname_nakh_vor=?, nakh_name_nakh_vor=? WHERE id_nakh_vor=?`, p.Hambaft, p.Weight, mosh, nakh, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_yarn_in", p.ID)
-			}
-		} else {
-			_, err = a.exec(`INSERT INTO nakh_vor (tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor) VALUES (?,?,?,?,?)`, jalaliToday(), p.Hambaft, p.Weight, mosh, nakh)
-		}
-		writeSave(w, err)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-func (a *app) nakhVorByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM nakh_vor WHERE id_nakh_vor=?`, id)))
-}
-
-func (a *app) warehouseYarnBalance(owner, hambaft, yarn string, excludeOutID, excludeSalonID int64) float64 {
-	var inbound, outbound, salonNet float64
-	_ = a.queryRow(`SELECT COALESCE(SUM(w_vor_nakh_vor),0) FROM nakh_vor
-		WHERE moshname_nakh_vor=? AND hambaft_nakh_vor=? AND nakh_name_nakh_vor=?`, owner, hambaft, yarn).Scan(&inbound)
-	_ = a.queryRow(`SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
-		WHERE COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=? AND id_nakh_khor<>?`, owner, hambaft, yarn, excludeOutID).Scan(&outbound)
-	_ = a.queryRow(`SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon
-		WHERE mosh_name_nakh_salon=? AND ham_nakh_salon=? AND COALESCE(nakh_name_nakh_salon,'')=? AND id_nakh_salon<>?`, owner, hambaft, yarn, excludeSalonID).Scan(&salonNet)
-	return inbound - outbound - salonNet
-}
-
-func (a *app) machineYarnBalance(machine string, chelleID int64, owner, hambaft, yarn string, excludeID int64) float64 {
-	var balance float64
-	_ = a.queryRow(`SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon
-		WHERE shom_machin_nakh_salon=? AND chelle_id_nakh_salon=? AND mosh_name_nakh_salon=?
-		AND ham_nakh_salon=? AND COALESCE(nakh_name_nakh_salon,'')=? AND id_nakh_salon<>?`,
-		machine, chelleID, owner, hambaft, yarn, excludeID).Scan(&balance)
-	return balance
-}
-
 func (a *app) warperYarnAmounts(warper, owner, hambaft, yarn string, excludeChelleID int64) (float64, float64) {
 	var sent, returned float64
 	_ = a.queryRow(`SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
@@ -1722,21 +1682,6 @@ func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 		}
 		p.ShomChelle = strings.TrimSpace(p.ShomChelle)
 		p.Hambaft = strings.TrimSpace(p.Hambaft)
-		var duplicate int64
-		_ = a.queryRow(`SELECT COUNT(*) FROM chelle WHERE shom_chelle=? AND id_chelle<>?`, p.ShomChelle, p.ID).Scan(&duplicate)
-		if duplicate > 0 {
-			fail(w, 400, "شماره چله تکراری است؛ برای ردیابی صحیح یک شماره یکتا وارد کنید")
-			return
-		}
-		sent, returned := a.warperYarnAmounts(pich, mosh, p.Hambaft, nakh, p.ID)
-		if sent <= 0 {
-			fail(w, 400, "برای این مالک، هم‌بافت و نوع نخ هیچ خروجی به چله‌پیچ انتخاب‌شده ثبت نشده است")
-			return
-		}
-		if returned+p.Weight > sent+0.001 {
-			fail(w, 400, fmt.Sprintf("وزن چله از مانده نخ نزد چله‌پیچ بیشتر است؛ مانده قابل ثبت %.3f کیلوگرم", sent-returned))
-			return
-		}
 		a.saveChelleReturn(w, r, p, nakh, pich, mosh, kod)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -1745,10 +1690,15 @@ func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه چله معتبر نیست")
+		return
+	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeSave(w, err)
@@ -1759,341 +1709,54 @@ func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 		writeSave(w, err)
 		return
 	}
+	var shom, beam string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(shom_chelle,''),COALESCE(codnavard_chelle,'') FROM chelle WHERE id_chelle=?`, id).Scan(&shom, &beam); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "چله موردنظر پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	if beam != "" {
+		if err := a.lockEmptyBeamTx(tx, beam); err != nil {
+			writeSave(w, err)
+			return
+		}
+	}
 	var referenced bool
-	err = a.materialRow(tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
-		EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle))
+	err = txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
+		EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=c.id_chelle OR (COALESCE(g.chelle_id_gere,0)=0 AND g.shom_chelle_gere=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle))
 		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=c.shom_chelle))
-		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))))`, id).Scan(&referenced)
+		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM empty_beam_out e WHERE e.chelle_id_at_exit=c.id_chelle)))`, id).Scan(&referenced)
 	if err != nil {
 		writeSave(w, err)
 		return
 	}
 	if referenced {
-		fail(w, http.StatusConflict, "این چله گردش مواد، تولید یا ضایعات ثبت‌شده دارد و قابل حذف نیست")
+		fail(w, http.StatusConflict, "این چله در سابقه گره، گردش مواد، تولید، ضایعات یا خروج نورد ثبت شده است و قابل حذف نیست")
 		return
 	}
-	_, err = txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id)
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM chelle WHERE id_chelle=?`, id)
+	if _, err := txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id); err != nil {
+		writeSave(w, err)
+		return
 	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM chelle WHERE id_chelle=?`, id)
 	if err != nil {
 		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "چله موردنظر پیدا نشد")
+		}
 		return
 	}
 	writeSave(w, tx.Commit())
-}
-
-func (a *app) gere(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("available") == "1" {
-			rows, err := a.query(`SELECT id_chelle, shom_chelle, w_chelle, hambaft_chelle FROM chelle WHERE COALESCE(machin_chelle,'')='' ORDER BY id_chelle DESC`)
-			writeRows(w, rows, err, []string{"id", "shom_chelle", "weight", "hambaft"})
-			return
-		}
-		rows, err := a.query(exportListQuery(r, `SELECT g.id_gere, g.tarikh_gere, g.name_gere, g.shom_chelle_gere, g.machin_gere, COALESCE(gr.id_gerezan,0), COALESCE(g.chelle_id_gere,0) FROM gere g LEFT JOIN gerezan gr ON gr.name_gerezan=g.name_gere ORDER BY COALESCE(g.tarikh_gere,'') DESC, g.id_gere DESC LIMIT 200`))
-		writeRows(w, rows, err, []string{"id", "tarikh", "name_gere", "shom_chelle", "machine", "gerezan_id", "chelle_id"})
-	case http.MethodPost:
-		var p struct {
-			ID        int64  `json:"id"`
-			GerezanID int64  `json:"gerezan_id"`
-			ChelleID  int64  `json:"chelle_id"`
-			Machine   string `json:"machine"`
-		}
-		if !decode(w, r, &p) {
-			return
-		}
-		machine, machineErr := canonicalMachineNumber(p.Machine)
-		if machineErr != nil {
-			fail(w, 400, machineErr.Error())
-			return
-		}
-		p.Machine = machine
-		gerezan, err := a.nameByID("gerezan", "id_gerezan", "name_gerezan", p.GerezanID)
-		if err != nil || p.ChelleID == 0 || strings.TrimSpace(p.Machine) == "" {
-			fail(w, 400, "اطلاعات گره کامل نیست")
-			return
-		}
-		var shom string
-		var oldChelleID int64
-		var oldMachine string
-		if p.ID > 0 {
-			_ = a.queryRow(`SELECT COALESCE(chelle_id_gere,0),COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`, p.ID).Scan(&oldChelleID, &oldMachine)
-		}
-		var assignedMachine string
-		if err := a.queryRow(`SELECT shom_chelle,COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&shom, &assignedMachine); err != nil {
-			fail(w, 400, "چله معتبر نیست")
-			return
-		}
-		if assignedMachine != "" && assignedMachine != p.Machine && oldChelleID != p.ChelleID {
-			fail(w, 400, "این چله هم‌اکنون روی ماشین دیگری فعال است")
-			return
-		}
-		tx, err := a.db.Begin()
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-		if p.ID > 0 {
-			if oldChelleID > 0 && oldChelleID != p.ChelleID {
-				_, _ = txExec(a.dialect, tx, `UPDATE chelle SET machin_chelle='' WHERE id_chelle=?`, oldChelleID)
-			}
-			_, err = txExec(a.dialect, tx, `UPDATE gere SET name_gere=?, shom_chelle_gere=?, machin_gere=?, tarikh_gere=?, chelle_id_gere=? WHERE id_gere=?`, gerezan, shom, p.Machine, jalaliToday(), p.ChelleID, p.ID)
-		} else {
-			_, err = txExec(a.dialect, tx, `INSERT INTO gere (name_gere, shom_chelle_gere, machin_gere, tarikh_gere, chelle_id_gere) VALUES (?,?,?,?,?)`, gerezan, shom, p.Machine, jalaliToday(), p.ChelleID)
-		}
-		if err == nil && oldMachine != "" && oldMachine != p.Machine {
-			err = a.activateLatestChelleForMachineTx(tx, oldMachine, 0)
-		}
-		if err == nil {
-			err = a.activateLatestChelleForMachineTx(tx, p.Machine, p.ChelleID)
-		}
-		if err == nil {
-			_, err = txExec(a.dialect, tx, `UPDATE chelle_formul SET machine=?,shom_chelle=?,updated_at=? WHERE chelle_id=?`, p.Machine, shom, time.Now().UTC().Format(time.RFC3339Nano), p.ChelleID)
-		}
-		if err != nil {
-			_ = tx.Rollback()
-			fail(w, 500, err.Error())
-			return
-		}
-		writeSave(w, tx.Commit())
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-func (a *app) gereByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	var machine string
-	_ = a.queryRow(`SELECT COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`, id).Scan(&machine)
-	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM gere WHERE id_gere=?`, id)
-	}
-	if err == nil {
-		err = a.activateLatestChelleForMachineTx(tx, machine, 0)
-	}
-	if err != nil {
-		_ = tx.Rollback()
-		fail(w, 500, err.Error())
-		return
-	}
-	writeSave(w, tx.Commit())
-}
-
-func (a *app) nakhSalon(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("chelles") == "1" {
-			rows, err := a.query(`SELECT id_chelle, shom_chelle, machin_chelle, w_chelle, hambaft_chelle, COALESCE(mosh_chelle,''), COALESCE(nakh_chelle,'') FROM chelle WHERE COALESCE(machin_chelle,'')<>'' ORDER BY id_chelle DESC`)
-			writeRows(w, rows, err, []string{"id", "shom_chelle", "machine", "weight", "hambaft", "mosh_name", "nakh_name"})
-			return
-		}
-		rows, err := a.query(exportListQuery(r, `SELECT ns.id_nakh_salon, ns.tarikh_nakh_salon, ns.shom_machin_nakh_salon, ns.ham_nakh_salon, ns.w_nakh_salon, ns.shom_chelle_nakh_salon, ns.mosh_name_nakh_salon, ns.vor_khor_nakh_salon, COALESCE(ns.chelle_id_nakh_salon,0), COALESCE(ns.nakh_name_nakh_salon,'') FROM nakh_salon ns ORDER BY ns.id_nakh_salon DESC LIMIT 200`))
-		writeRows(w, rows, err, []string{"id", "tarikh", "machine", "ham_nakh", "weight", "shom_chelle", "mosh_name", "vor_khor", "chelle_id", "nakh_name"})
-	case http.MethodPost:
-		var p struct {
-			ID                 int64   `json:"id"`
-			Machine            string  `json:"machine"`
-			HamNakh            string  `json:"ham_nakh"`
-			Weight             float64 `json:"weight"`
-			ChelleID           int64   `json:"chelle_id"`
-			MoshName           string  `json:"mosh_name"`
-			NakhName           string  `json:"nakh_name"`
-			VorKhor            string  `json:"vor_khor"`
-			AllowOwnerMismatch bool    `json:"allow_owner_mismatch"`
-		}
-		if !decode(w, r, &p) {
-			return
-		}
-		machine, machineErr := canonicalMachineNumber(p.Machine)
-		if machineErr != nil {
-			fail(w, 400, machineErr.Error())
-			return
-		}
-		p.Machine = machine
-		p.HamNakh = strings.TrimSpace(p.HamNakh)
-		p.MoshName = strings.TrimSpace(p.MoshName)
-		p.NakhName = strings.TrimSpace(p.NakhName)
-		if p.Machine == "" || p.HamNakh == "" || p.Weight <= 0 || p.ChelleID == 0 || p.MoshName == "" || p.NakhName == "" || (p.VorKhor != "vorud" && p.VorKhor != "khoroj") {
-			fail(w, 400, "اطلاعات نخ سالن کامل نیست")
-			return
-		}
-		var shom, activeMachine, chelleOwner string
-		if err := a.queryRow(`SELECT shom_chelle,COALESCE(machin_chelle,''),COALESCE(mosh_chelle,'') FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&shom, &activeMachine, &chelleOwner); err != nil {
-			fail(w, 400, "چله معتبر نیست")
-			return
-		}
-		activeMachine = normalizeStoredMachine(activeMachine)
-		if activeMachine == "" || activeMachine != p.Machine {
-			fail(w, 400, "چله انتخاب‌شده روی این ماشین فعال نیست")
-			return
-		}
-		if strings.TrimSpace(chelleOwner) != "" && strings.TrimSpace(chelleOwner) != p.MoshName && !p.AllowOwnerMismatch {
-			fail(w, 409, fmt.Sprintf("مالک نخ با مالک چله متفاوت است؛ تأیید مغایرت لازم است (مالک چله: %s)", chelleOwner))
-			return
-		}
-		// Hall yarn is weft yarn. Its hambaft is an independent inventory
-		// dimension and must not be forced to match the warp/beam hambaft.
-		var ownerExists, yarnExists int64
-		_ = a.queryRow(`SELECT COUNT(*) FROM mosh_name WHERE name_mosh=?`, p.MoshName).Scan(&ownerExists)
-		_ = a.queryRow(`SELECT COUNT(*) FROM nakh_name WHERE name_nakh_name=?`, p.NakhName).Scan(&yarnExists)
-		if ownerExists == 0 || yarnExists == 0 {
-			fail(w, 400, "مالک نخ یا نوع نخ در اطلاعات اولیه معتبر نیست")
-			return
-		}
-		if p.VorKhor == "vorud" {
-			available := a.warehouseYarnBalance(p.MoshName, p.HamNakh, p.NakhName, 0, p.ID)
-			if p.Weight > available+0.001 {
-				fail(w, 400, fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل تخصیص %.3f کیلوگرم", available))
-				return
-			}
-		} else {
-			assigned := a.machineYarnBalance(p.Machine, p.ChelleID, p.MoshName, p.HamNakh, p.NakhName, p.ID)
-			if p.Weight > assigned+0.001 {
-				fail(w, 400, fmt.Sprintf("وزن مرجوعی از مانده پود روی ماشین بیشتر است؛ مانده قابل مرجوع %.3f کیلوگرم", assigned))
-				return
-			}
-		}
-		finalWeight := p.Weight
-		if p.VorKhor == "khoroj" {
-			finalWeight = -p.Weight
-		}
-		tx, err := a.db.BeginTx(r.Context(), nil)
-		if err != nil {
-			writeSave(w, err)
-			return
-		}
-		defer tx.Rollback()
-		if err = a.lockSalonMaterials(tx); err != nil {
-			writeSave(w, err)
-			return
-		}
-		key := hallStockKey{machine: p.Machine, shom: shom, code: p.HamNakh, chelleID: p.ChelleID}
-		message, err := a.hallChangeConflict(tx, p.ID, key, finalWeight)
-		if err != nil {
-			writeSave(w, err)
-			return
-		}
-		if message != "" {
-			fail(w, http.StatusConflict, message)
-			return
-		}
-		if p.ID > 0 {
-			_, err = txExec(a.dialect, tx, `UPDATE nakh_salon SET shom_machin_nakh_salon=?, ham_nakh_salon=?, w_nakh_salon=?, shom_chelle_nakh_salon=?, mosh_name_nakh_salon=?, vor_khor_nakh_salon=?, nakh_name_nakh_salon=?, chelle_id_nakh_salon=? WHERE id_nakh_salon=?`, p.Machine, p.HamNakh, finalWeight, shom, p.MoshName, p.VorKhor, p.NakhName, p.ChelleID, p.ID)
-		} else {
-			_, err = txExec(a.dialect, tx, `INSERT INTO nakh_salon (tarikh_nakh_salon, shom_machin_nakh_salon, ham_nakh_salon, w_nakh_salon, shom_chelle_nakh_salon, mosh_name_nakh_salon, vor_khor_nakh_salon, nakh_name_nakh_salon, chelle_id_nakh_salon) VALUES (?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.Machine, p.HamNakh, finalWeight, shom, p.MoshName, p.VorKhor, p.NakhName, p.ChelleID)
-		}
-		if err == nil {
-			err = tx.Commit()
-		}
-		writeSave(w, err)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-func (a *app) nakhSalonByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	id, _ := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
-	tx, err := a.db.BeginTx(r.Context(), nil)
-	if err != nil {
-		writeSave(w, err)
-		return
-	}
-	defer tx.Rollback()
-	if err := a.lockSalonMaterials(tx); err != nil {
-		writeSave(w, err)
-		return
-	}
-	message, err := a.hallChangeConflict(tx, id, hallStockKey{}, 0)
-	if err != nil {
-		writeSave(w, err)
-		return
-	}
-	if message != "" {
-		fail(w, http.StatusConflict, message)
-		return
-	}
-	if _, err := txExec(a.dialect, tx, `DELETE FROM nakh_salon WHERE id_nakh_salon=?`, id); err != nil {
-		writeSave(w, err)
-		return
-	}
-	writeSave(w, tx.Commit())
-}
-
-func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("inventory") == "1" {
-			writeJSON(w, a.yarnInventory())
-			return
-		}
-		rows, err := a.query(exportListQuery(r, `SELECT id_nakh_khor, tarikh_nakh_khor, hambaft_nakh_khor, ABS(COALESCE(w_vor_nakh_khor,0)), moshname_nakh_khor, nakh_name_nakh_khor, COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor), COALESCE(destination_type_nakh_khor,'warper') FROM nakh_khor ORDER BY id_nakh_khor DESC LIMIT 300`))
-		writeRows(w, rows, err, []string{"id", "tarikh", "hambaft", "weight", "mosh", "nakh", "owner_mosh", "destination_type"})
-	case http.MethodPost:
-		var p struct {
-			ID              int64   `json:"id"`
-			Hambaft         string  `json:"hambaft"`
-			Weight          float64 `json:"weight"`
-			MoshName        string  `json:"mosh_name"`
-			OwnerMosh       string  `json:"owner_mosh"`
-			NakhName        string  `json:"nakh_name"`
-			DestinationType string  `json:"destination_type"`
-		}
-		if !decode(w, r, &p) {
-			return
-		}
-		p.Hambaft = strings.TrimSpace(p.Hambaft)
-		p.MoshName = strings.TrimSpace(p.MoshName)
-		p.OwnerMosh = strings.TrimSpace(p.OwnerMosh)
-		p.NakhName = strings.TrimSpace(p.NakhName)
-		p.DestinationType = strings.TrimSpace(p.DestinationType)
-		if p.DestinationType == "" {
-			p.DestinationType = "warper"
-		}
-		if p.DestinationType != "warper" && p.DestinationType != "other" {
-			fail(w, 400, "نوع مقصد خروج نخ باید چله‌پیچ یا مشتری/مصرف دیگر باشد")
-			return
-		}
-		if p.Hambaft == "" || p.Weight <= 0 || p.MoshName == "" || p.OwnerMosh == "" || p.NakhName == "" {
-			fail(w, 400, "اطلاعات خروج نخ کامل نیست")
-			return
-		}
-		available := a.warehouseYarnBalance(p.OwnerMosh, p.Hambaft, p.NakhName, p.ID, 0)
-		if p.Weight > available+0.001 {
-			fail(w, 400, fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل خروج %.3f کیلوگرم", available))
-			return
-		}
-		var err error
-		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_khor SET hambaft_nakh_khor=?, w_vor_nakh_khor=?, moshname_nakh_khor=?, nakh_name_nakh_khor=?, owner_mosh_nakh_khor=?, destination_type_nakh_khor=? WHERE id_nakh_khor=?`, p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType, p.ID)
-			if err == nil {
-				a.resolveMismatchReports("operational_yarn_out", p.ID)
-			}
-		} else {
-			_, err = a.exec(`INSERT INTO nakh_khor (tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor) VALUES (?,?,?,?,?,?,?)`, jalaliToday(), p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType)
-		}
-		writeSave(w, err)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-func (a *app) nakhKhorByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM nakh_khor WHERE id_nakh_khor=?`, id)))
 }
 
 func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
@@ -2149,6 +1812,10 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &p) {
 			return
 		}
+		if p.ID < 0 {
+			fail(w, http.StatusBadRequest, "شناسه خروج نورد خالی معتبر نیست")
+			return
+		}
 		beam := strings.TrimSpace(p.BeamCode)
 		warper := strings.TrimSpace(p.WarperName)
 		var err error
@@ -2159,28 +1826,75 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 			warper, err = a.nameByID("chellepich", "id_chellepich", "name_chellepich", p.WarperID)
 		}
 		if err != nil || beam == "" || warper == "" {
-			fail(w, 400, "اطلاعات خروج نورد خالی کامل نیست")
+			fail(w, http.StatusBadRequest, "اطلاعات خروج نورد خالی کامل نیست")
 			return
 		}
-		tx, err := a.db.Begin()
+		tx, err := a.db.BeginTx(r.Context(), nil)
 		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
+			writeSave(w, err)
 			return
 		}
 		defer tx.Rollback()
-		if err = a.lockEmptyBeamTx(tx, beam); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
+
+		oldBeam := ""
+		oldWarper := ""
+		if p.ID > 0 {
+			if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(kod_navard,''),COALESCE(chellepich_name,'') FROM empty_beam_out WHERE id_empty_beam_out=?`, p.ID).Scan(&oldBeam, &oldWarper); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+				} else {
+					writeSave(w, err)
+				}
+				return
+			}
+		}
+		lockKeys := []string{beam}
+		if oldBeam != "" && oldBeam != beam {
+			lockKeys = append(lockKeys, oldBeam)
+		}
+		sort.Strings(lockKeys)
+		for i, key := range lockKeys {
+			if i > 0 && key == lockKeys[i-1] {
+				continue
+			}
+			if err := a.lockEmptyBeamTx(tx, key); err != nil {
+				writeSave(w, err)
+				return
+			}
+		}
+		if p.ID > 0 {
+			var currentBeam, currentWarper string
+			if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(kod_navard,''),COALESCE(chellepich_name,'') FROM empty_beam_out WHERE id_empty_beam_out=?`, p.ID).Scan(&currentBeam, &currentWarper); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+				} else {
+					writeSave(w, err)
+				}
+				return
+			}
+			if currentBeam != oldBeam || currentWarper != oldWarper {
+				fail(w, http.StatusConflict, "رکورد خروج هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+				return
+			}
+			var returned bool
+			if err := txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM empty_beam_out e WHERE e.id_empty_beam_out=? AND EXISTS(
+				SELECT 1 FROM chelle c WHERE `+emptyBeamReturnMatch+`))`, p.ID).Scan(&returned); err != nil {
+				writeSave(w, err)
+				return
+			}
+			if returned {
+				fail(w, http.StatusConflict, "این نورد پس از خروج، با چله جدید برگشته است؛ سابقه چرخه تکمیل‌شده قابل ویرایش نیست")
+				return
+			}
 		}
 		var unresolved int
-		err = txQueryRow(a.dialect, tx, `
+		if err := txQueryRow(a.dialect, tx, `
 			SELECT COUNT(*)
 			FROM empty_beam_out e
 			WHERE e.kod_navard=? AND e.id_empty_beam_out<>?
 			  AND `+emptyBeamPendingMatch+`
-		`, beam, p.ID).Scan(&unresolved)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
+		`, beam, p.ID).Scan(&unresolved); err != nil {
+			writeSave(w, err)
 			return
 		}
 		if unresolved > 0 {
@@ -2188,31 +1902,99 @@ func (a *app) emptyBeamOut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p.ID > 0 {
-			_, err = txExec(a.dialect, tx, `UPDATE empty_beam_out SET kod_navard=?, chellepich_name=?, description=? WHERE id_empty_beam_out=?`, beam, warper, strings.TrimSpace(p.Description), p.ID)
+			result, updateErr := txExec(a.dialect, tx, `UPDATE empty_beam_out SET kod_navard=?, chellepich_name=?, description=? WHERE id_empty_beam_out=?`, beam, warper, strings.TrimSpace(p.Description), p.ID)
+			if updateErr != nil {
+				writeSave(w, updateErr)
+				return
+			}
+			if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+				if err != nil {
+					writeSave(w, err)
+				} else {
+					fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+				}
+				return
+			}
 		} else {
-			_, err = txExec(a.dialect, tx, `INSERT INTO empty_beam_out (tarikh_empty_beam_out,kod_navard,chellepich_name,description,chelle_id_at_exit) VALUES (?,?,?,?,(SELECT COALESCE(MAX(id_chelle),0) FROM chelle))`, jalaliToday(), beam, warper, strings.TrimSpace(p.Description))
+			if _, err := txExec(a.dialect, tx, `INSERT INTO empty_beam_out (tarikh_empty_beam_out,kod_navard,chellepich_name,description,chelle_id_at_exit) VALUES (?,?,?,?,(SELECT COALESCE(MAX(id_chelle),0) FROM chelle))`, jalaliToday(), beam, warper, strings.TrimSpace(p.Description)); err != nil {
+				writeSave(w, err)
+				return
+			}
 		}
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if err = tx.Commit(); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, record{"success": true})
+		writeSave(w, tx.Commit())
 	default:
+		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
 }
 
 func (a *app) emptyBeamOutByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	writeSave(w, execErr(a.exec(`DELETE FROM empty_beam_out WHERE id_empty_beam_out=?`, id)))
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه خروج نورد خالی معتبر نیست")
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+	var beam string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(kod_navard,'') FROM empty_beam_out WHERE id_empty_beam_out=?`, id).Scan(&beam); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	if err := a.lockEmptyBeamTx(tx, beam); err != nil {
+		writeSave(w, err)
+		return
+	}
+	var currentBeam string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(kod_navard,'') FROM empty_beam_out WHERE id_empty_beam_out=?`, id).Scan(&currentBeam); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	if currentBeam != beam {
+		fail(w, http.StatusConflict, "رکورد خروج هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+		return
+	}
+	var returned bool
+	if err := txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM empty_beam_out e WHERE e.id_empty_beam_out=? AND EXISTS(
+		SELECT 1 FROM chelle c WHERE `+emptyBeamReturnMatch+`))`, id).Scan(&returned); err != nil {
+		writeSave(w, err)
+		return
+	}
+	if returned {
+		fail(w, http.StatusConflict, "این نورد خالی پس از خروج، با چله جدید برگشته است؛ سابقه چرخه تکمیل‌شده قابل حذف نیست")
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM empty_beam_out WHERE id_empty_beam_out=?`, id)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "رکورد خروج نورد خالی پیدا نشد")
+		}
+		return
+	}
+	writeSave(w, tx.Commit())
 }
 
 type recentMachineChelle struct {
@@ -2569,6 +2351,48 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusInternalServerError, "آماده‌سازی کنترل موجودی انجام نشد")
 			return
 		}
+
+		// The UI/API pre-check above is advisory only. Revalidate the roll
+		// snapshot and beam assignment after acquiring the same lock used by
+		// gere and yarn-to-hall mutations.
+		if p.ID > 0 {
+			var lockedBeam salonRecordedBeam
+			if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(machin_salon,''),COALESCE(shom_chelle_salon,''),COALESCE(ham_chelle_salon,''),COALESCE(chelle_id_salon,0),COALESCE(tar_percent_salon,50),COALESCE(pod_percent_salon,50) FROM salon WHERE id_salon=?`, p.ID).Scan(
+				&lockedBeam.machine, &lockedBeam.shom, &lockedBeam.hambaft, &lockedBeam.chelleID, &lockedBeam.tarPercent, &lockedBeam.podPercent,
+			); err != nil {
+				writeSalonRecordedBeamError(w, err)
+				return
+			}
+			if normalizeStoredMachine(lockedBeam.machine) != normalizeStoredMachine(savedBeam.machine) ||
+				!sameText(lockedBeam.shom, savedBeam.shom) || !sameText(lockedBeam.hambaft, savedBeam.hambaft) ||
+				lockedBeam.chelleID != savedBeam.chelleID ||
+				math.Abs(lockedBeam.tarPercent-savedBeam.tarPercent) > salonWeftEpsilon ||
+				math.Abs(lockedBeam.podPercent-savedBeam.podPercent) > salonWeftEpsilon {
+				fail(w, http.StatusConflict, "اطلاعات طاقه هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+				return
+			}
+		}
+
+		if p.ChelleID > 0 {
+			var lockedShom, lockedHambaft, lockedMachine string
+			if err := txQueryRow(a.dialect, tx, `SELECT shom_chelle,COALESCE(hambaft_chelle,''),COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&lockedShom, &lockedHambaft, &lockedMachine); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					fail(w, http.StatusConflict, "چله انتخاب‌شده دیگر وجود ندارد")
+				} else {
+					writeSave(w, err)
+				}
+				return
+			}
+			if !sameText(lockedShom, p.ShomChelle) || !sameText(lockedHambaft, p.HamChelle) ||
+				(!historicalBeam && normalizeStoredMachine(lockedMachine) != p.Machine) {
+				fail(w, http.StatusConflict, "تخصیص چله یا هم‌بافت آن هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+				return
+			}
+		} else if !historicalBeam {
+			fail(w, http.StatusConflict, "شناسه چله برای ثبت طاقه معتبر نیست")
+			return
+		}
+
 		before, err := a.readSalonMaterialStock(tx, p.Machine, p.ChelleID, p.ShomChelle)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, "بررسی مانده تار و پود انجام نشد")
@@ -2711,11 +2535,62 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 			}
 			loading = &s
 		}
-		tx, err := a.db.Begin()
+		tx, err := a.db.BeginTx(r.Context(), nil)
 		if err != nil {
 			fail(w, 500, err.Error())
 			return
 		}
+		defer tx.Rollback()
+
+		// Use a single lock order across loading confirmation/finalization:
+		// loading session first, then production-roll rows.
+		if loading != nil {
+			lockedSession, lockErr := a.loadingSessionByIDForUpdate(tx, loading.ID)
+			if errors.Is(lockErr, sql.ErrNoRows) || (lockErr == nil && !a.loadingSessionIsActive(lockedSession)) {
+				fail(w, http.StatusGone, "جلسه بارگیری دیگر فعال نیست؛ فاکتور خروج ثبت نشد")
+				return
+			}
+			if lockErr != nil {
+				writeSave(w, lockErr)
+				return
+			}
+			if lockedSession.InvoiceNo != p.InvoiceNo || !sameText(lockedSession.Customer, p.Customer) || !sameText(lockedSession.Kala, p.Kala) {
+				fail(w, http.StatusConflict, "مشخصات جلسه بارگیری با فاکتور جاری یکسان نیست")
+				return
+			}
+			loading = &lockedSession
+		}
+
+		// A loading session represents physical dispatch workflow, not only an
+		// invoice header. Do not edit the source invoice while another active
+		// session owns it, or after a session has been completed.
+		excludedLoadingSessionID := ""
+		if loading != nil {
+			excludedLoadingSessionID = loading.ID
+		}
+		invoiceNumbersToGuard := []string{}
+		if p.OldNo != "" {
+			invoiceNumbersToGuard = append(invoiceNumbersToGuard, p.OldNo)
+		}
+		if p.InvoiceNo != "" && p.InvoiceNo != p.OldNo {
+			invoiceNumbersToGuard = append(invoiceNumbersToGuard, p.InvoiceNo)
+		}
+		for _, invoiceNumber := range invoiceNumbersToGuard {
+			loadingStatus, guardErr := a.loadingInvoiceStatusForMutationTx(tx, invoiceNumber, excludedLoadingSessionID)
+			if guardErr != nil {
+				fail(w, http.StatusInternalServerError, guardErr.Error())
+				return
+			}
+			if loadingStatus == "active" {
+				fail(w, http.StatusConflict, "این فاکتور جلسه بارگیری فعال دارد؛ ابتدا جلسه بارگیری را لغو کنید")
+				return
+			}
+			if loadingStatus == "completed" {
+				fail(w, http.StatusConflict, "این فاکتور بارگیری تکمیل‌شده دارد؛ ویرایش مستقیم مجاز نیست و باید ابتدا برگشت فیزیکی و اصلاح کنترل‌شده ثبت شود")
+				return
+			}
+		}
+
 		conflict := false
 		sort.Strings(p.Items)
 		for _, code := range p.Items {
@@ -2761,7 +2636,15 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil && loading != nil {
 			now := time.Now().UTC().Format(time.RFC3339Nano)
-			_, err = txExec(a.dialect, tx, `UPDATE loading_sessions SET status='completed', completed_at=? WHERE id=? AND status='active'`, now, loading.ID)
+			var result sql.Result
+			result, err = txExec(a.dialect, tx, `UPDATE loading_sessions SET status='completed', completed_at=? WHERE id=? AND status='active'`, now, loading.ID)
+			if err == nil {
+				if affected, rowsErr := result.RowsAffected(); rowsErr != nil {
+					err = rowsErr
+				} else if affected != 1 {
+					err = errors.New("جلسه بارگیری هم‌زمان بسته شده است")
+				}
+			}
 			if err == nil {
 				_, err = txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=?`, loading.ID)
 			}
@@ -2814,7 +2697,44 @@ func (a *app) outInvoiceByPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		writeSave(w, execErr(a.exec(`DELETE FROM f_khor WHERE shom_f_khor=?`, pathLast(r.URL.Path))))
+		invoiceNo := strings.TrimSpace(path)
+		if invoiceNo == "" || invoiceNo == "loading" || strings.Contains(invoiceNo, "/") {
+			fail(w, http.StatusBadRequest, "شماره فاکتور خروج معتبر نیست")
+			return
+		}
+		tx, err := a.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		defer tx.Rollback()
+		loadingStatus, guardErr := a.loadingInvoiceStatusForMutationTx(tx, invoiceNo, "")
+		if guardErr != nil {
+			writeSave(w, guardErr)
+			return
+		}
+		if loadingStatus == "active" {
+			fail(w, http.StatusConflict, "این فاکتور جلسه بارگیری فعال دارد؛ ابتدا جلسه بارگیری را لغو کنید")
+			return
+		}
+		if loadingStatus == "completed" {
+			fail(w, http.StatusConflict, "این فاکتور بارگیری تکمیل‌شده دارد؛ حذف مستقیم مجاز نیست و باید ابتدا برگشت فیزیکی و اصلاح کنترل‌شده ثبت شود")
+			return
+		}
+		result, err := txExec(a.dialect, tx, `DELETE FROM f_khor WHERE shom_f_khor=?`, invoiceNo)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		if affected, err := result.RowsAffected(); err != nil || affected == 0 {
+			if err != nil {
+				writeSave(w, err)
+			} else {
+				fail(w, http.StatusNotFound, "فاکتور خروج پیدا نشد")
+			}
+			return
+		}
+		writeSave(w, tx.Commit())
 		return
 	}
 	w.WriteHeader(http.StatusNotFound)
@@ -2990,36 +2910,58 @@ func (a *app) cancelLoadingSession(w http.ResponseWriter, r *http.Request, token
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	s, err := a.loadingSessionByToken(token)
-	if err != nil {
-		fail(w, http.StatusNotFound, "جلسه بارگیری پیدا نشد")
-		return
-	}
 	employee, ok := a.currentSession(r)
 	if !ok {
 		fail(w, http.StatusUnauthorized, "نشست کارمند معتبر نیست")
 		return
 	}
-	if employee.UserID != s.CreatedBy && !strings.EqualFold(employee.Role, "admin") {
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+
+	// Lock the session before checking ownership/status or releasing its
+	// reservations. Confirmation and invoice finalization take this same
+	// session lock before taking any roll row locks.
+	session, err := a.loadingSessionByTokenForUpdate(tx, token)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "جلسه بارگیری پیدا نشد")
+		return
+	}
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if employee.UserID != session.CreatedBy && !strings.EqualFold(employee.Role, "admin") {
 		fail(w, http.StatusForbidden, "فقط ایجادکننده یا مدیر می‌تواند جلسه را لغو کند")
 		return
 	}
-	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `UPDATE loading_sessions SET status='cancelled', completed_at=? WHERE id=? AND status='active'`, time.Now().UTC().Format(time.RFC3339Nano), s.ID)
+	if !a.loadingSessionIsActive(session) {
+		fail(w, http.StatusGone, "جلسه بارگیری قبلاً بسته شده یا زمان آن پایان یافته است")
+		return
 	}
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=?`, s.ID)
-	}
+
+	result, err := txExec(a.dialect, tx, `UPDATE loading_sessions SET status='cancelled', completed_at=? WHERE id=? AND status='active'`, time.Now().UTC().Format(time.RFC3339Nano), session.ID)
 	if err != nil {
-		if tx != nil {
-			_ = tx.Rollback()
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusConflict, "وضعیت جلسه بارگیری هم‌زمان تغییر کرده است")
 		}
-		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if _, err := txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=?`, session.ID); err != nil {
+		writeSave(w, err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
+		writeSave(w, err)
 		return
 	}
 	writeJSON(w, record{"success": true})
@@ -3196,11 +3138,31 @@ func (a *app) confirmLoadingTaghe(w http.ResponseWriter, r *http.Request, sessio
 		fail(w, http.StatusBadRequest, "کد طاقه وارد نشده است")
 		return
 	}
-	tx, err := a.db.Begin()
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	defer tx.Rollback()
+
+	// Lock and revalidate the session before locking a roll. The session state
+	// read by loadingMobile is only a routing snapshot; cancellation may have
+	// happened while the employee was scanning.
+	lockedSession, err := a.loadingSessionByIDForUpdate(tx, session.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusGone, "جلسه بارگیری دیگر وجود ندارد")
+		return
+	}
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if !a.loadingSessionIsActive(lockedSession) {
+		fail(w, http.StatusGone, "جلسه بارگیری لغو شده، تکمیل شده یا منقضی است")
+		return
+	}
+	session = lockedSession
+
 	taghe, err := a.tagheForUpdate(tx, code)
 	if err != nil {
 		_ = tx.Rollback()
@@ -3264,24 +3226,34 @@ func (a *app) confirmLoadingTaghe(w http.ResponseWriter, r *http.Request, sessio
 func (a *app) removeLoadingTaghe(w http.ResponseWriter, session loadingSession, code string) {
 	code = strings.TrimSpace(code)
 	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM loading_session_items WHERE session_id=? AND taghe_code=?`, session.ID, code)
+	if err != nil {
+		writeSave(w, err)
+		return
 	}
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=? AND taghe_code=?`, session.ID, code)
+	defer tx.Rollback()
+
+	lockedSession, err := a.loadingSessionByIDForUpdate(tx, session.ID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !a.loadingSessionIsActive(lockedSession)) {
+		fail(w, http.StatusGone, "جلسه بارگیری دیگر فعال نیست")
+		return
 	}
 	if err != nil {
-		if tx != nil {
-			_ = tx.Rollback()
-		}
-		fail(w, http.StatusInternalServerError, err.Error())
+		writeSave(w, err)
+		return
+	}
+	if _, err := txExec(a.dialect, tx, `DELETE FROM loading_session_items WHERE session_id=? AND taghe_code=?`, lockedSession.ID, code); err != nil {
+		writeSave(w, err)
+		return
+	}
+	if _, err := txExec(a.dialect, tx, `DELETE FROM loading_reservations WHERE session_id=? AND taghe_code=?`, lockedSession.ID, code); err != nil {
+		writeSave(w, err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	a.writeLoadingState(w, session)
+	a.writeLoadingState(w, lockedSession)
 }
 
 func (a *app) findTaghe(code string) (tagheData, error) {
@@ -3548,6 +3520,29 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 			writeSave(w, err)
 			return
 		}
+
+		// The initial chelle lookup above is only a pre-check. A beam may be
+		// reassigned while this request waits for the shared stock lock. Recheck
+		// the exact chelle/machine relationship inside the transaction so a
+		// stale waste entry cannot be committed against the previous machine.
+		var stillAssigned bool
+		if err := txQueryRow(a.dialect, tx, `SELECT EXISTS(
+			SELECT 1 FROM chelle c
+			WHERE c.id_chelle=? AND c.shom_chelle=?
+			  AND (
+				COALESCE(c.machin_chelle,'')=?
+				OR EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=c.id_chelle AND g.machin_gere=?)
+				OR EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle AND s.machin_salon=?)
+			  )
+		)`, p.ChelleID, p.ShomChelle, p.Machine, p.Machine, p.Machine).Scan(&stillAssigned); err != nil {
+			writeSave(w, err)
+			return
+		}
+		if !stillAssigned {
+			fail(w, http.StatusConflict, "تخصیص چله به ماشین هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید")
+			return
+		}
+
 		before, err := a.readSalonMaterialStock(tx, p.Machine, p.ChelleID, p.ShomChelle)
 		if err != nil {
 			writeSave(w, err)
@@ -3586,24 +3581,49 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) productionWasteByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	var machine, shom string
-	_ = a.queryRow(`SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, id).Scan(&machine, &shom)
-	tx, err := a.db.Begin()
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه ضایعات معتبر نیست")
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		fail(w, 500, err.Error())
+		writeSave(w, err)
 		return
 	}
 	defer tx.Rollback()
-	_, err = txExec(a.dialect, tx, `DELETE FROM production_waste WHERE id_waste=?`, id)
-	if err == nil {
-		err = a.rebuildConsumptionTx(tx, machine, shom)
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
 	}
+	var machine, shom string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, id).Scan(&machine, &shom); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "رکورد ضایعات پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM production_waste WHERE id_waste=?`, id)
 	if err != nil {
-		fail(w, 500, err.Error())
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "رکورد ضایعات پیدا نشد")
+		}
+		return
+	}
+	if err := a.rebuildConsumptionTx(tx, machine, shom); err != nil {
+		writeSave(w, err)
 		return
 	}
 	writeSave(w, tx.Commit())
@@ -3667,22 +3687,49 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) formulaByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id, _ := strconv.Atoi(pathLast(r.URL.Path))
-	var machine string
-	_ = a.queryRow(`SELECT COALESCE(machine,'') FROM machine_formul WHERE id_formul=?`, id).Scan(&machine)
-	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM machine_formul WHERE id_formul=?`, id)
+	id, parseErr := strconv.ParseInt(pathLast(r.URL.Path), 10, 64)
+	if parseErr != nil || id <= 0 {
+		fail(w, http.StatusBadRequest, "شناسه فرمول ماشین معتبر نیست")
+		return
 	}
-	if err == nil {
-		err = a.rebuildMachineConsumptionTx(tx, machine)
-	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		_ = tx.Rollback()
-		fail(w, 500, err.Error())
+		writeSave(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if err := a.lockSalonMaterials(tx); err != nil {
+		writeSave(w, err)
+		return
+	}
+	var machine string
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,'') FROM machine_formul WHERE id_formul=?`, id).Scan(&machine); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, http.StatusNotFound, "فرمول ماشین پیدا نشد")
+		} else {
+			writeSave(w, err)
+		}
+		return
+	}
+	result, err := txExec(a.dialect, tx, `DELETE FROM machine_formul WHERE id_formul=?`, id)
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			writeSave(w, err)
+		} else {
+			fail(w, http.StatusNotFound, "فرمول ماشین پیدا نشد")
+		}
+		return
+	}
+	if err := a.rebuildMachineConsumptionTx(tx, machine); err != nil {
+		writeSave(w, err)
 		return
 	}
 	writeSave(w, tx.Commit())
@@ -4606,69 +4653,6 @@ func (a *app) saveUserMenuAccess(w http.ResponseWriter, r *http.Request, userID 
 	writeSave(w, tx.Commit())
 }
 
-func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
-	path := strings.TrimPrefix(r.URL.Path, "/api/salon/")
-	if path == "formula" {
-		a.salonFormula(w, r)
-		return
-	}
-	if strings.HasPrefix(path, "recent-chelles/") {
-		a.recentChelles(w, strings.TrimPrefix(path, "recent-chelles/"))
-		return
-	}
-	if strings.HasPrefix(path, "defaults/") {
-		a.salonDefaults(w, strings.TrimPrefix(path, "defaults/"))
-		return
-	}
-	if strings.HasPrefix(path, "pod-options/") {
-		rest := strings.TrimPrefix(path, "pod-options/")
-		parts := strings.Split(rest, "/")
-		if len(parts) >= 2 {
-			chelleID, _ := strconv.ParseInt(parts[1], 10, 64)
-			a.salonPodOptionsForRoll(w, r, parts[0], chelleID)
-			return
-		}
-	}
-	if strings.HasPrefix(path, "pod-carryover-info/") {
-		rest := strings.TrimPrefix(path, "pod-carryover-info/")
-		parts := strings.Split(rest, "/")
-		if len(parts) >= 2 {
-			a.podCarryoverInfo(w, parts[0], parts[1])
-			return
-		}
-	}
-	if path == "pod-carryover" && r.Method == http.MethodPost {
-		a.podCarryover(w, r)
-		return
-	}
-	if r.Method == http.MethodDelete {
-		id, _ := strconv.Atoi(pathLast(r.URL.Path))
-		var machine, shom string
-		_ = a.queryRow(`SELECT COALESCE(machin_salon,''),COALESCE(shom_chelle_salon,'') FROM salon WHERE id_salon=?`, id).Scan(&machine, &shom)
-		tx, err := a.db.Begin()
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-		defer tx.Rollback()
-		if err := a.lockSalonMaterials(tx); err != nil {
-			writeSave(w, err)
-			return
-		}
-		_, err = txExec(a.dialect, tx, `DELETE FROM salon WHERE id_salon=?`, id)
-		if err == nil {
-			err = a.rebuildConsumptionTx(tx, machine, shom)
-		}
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-		writeSave(w, tx.Commit())
-		return
-	}
-	w.WriteHeader(http.StatusNotFound)
-}
-
 func (a *app) recentMachinePodHambafts(machine string, limit int) []string {
 	where, args := machineWhere("shom_machin_nakh_salon", machine)
 	rows, err := a.query(`SELECT COALESCE(ham_nakh_salon,'') FROM nakh_salon WHERE `+where+` AND COALESCE(ham_nakh_salon,'')<>'' AND COALESCE(w_nakh_salon,0)>0 ORDER BY id_nakh_salon DESC`, args...)
@@ -4758,30 +4742,6 @@ func (a *app) recentChelles(w http.ResponseWriter, machine string) {
 		}
 	}
 	writeJSON(w, record{"success": true, "items": items})
-}
-
-func (a *app) resetCycle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	var p struct {
-		Confirm string `json:"confirm"`
-	}
-	if !decode(w, r, &p) {
-		return
-	}
-	if p.Confirm != "پاک شود" {
-		fail(w, 400, "برای پاک کردن اطلاعات سیکل باید عبارت «پاک شود» ارسال شود")
-		return
-	}
-	for _, tbl := range []string{"salon", "nakh_salon", "gere", "chelle_formul", "chelle", "nakh_vor", "machine_consumption"} {
-		if _, err := a.exec("DELETE FROM " + tbl); err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-	}
-	writeJSON(w, record{"success": true})
 }
 
 func (a *app) rebuildConsumptionTx(tx *sql.Tx, machine, shom string) error {
