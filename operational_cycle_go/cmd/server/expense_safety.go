@@ -9,7 +9,7 @@ import (
 
 // rejectOperationalExpenseMutation prevents source changes until the matching
 // workspace and typed-core ledger reversal lifecycle is implemented.
-func (a *app) rejectOperationalExpenseEdit(w http.ResponseWriter, id int64) bool {
+func (a *app) rejectOperationalExpenseMutation(w http.ResponseWriter, id int64) bool {
 	var existing int
 	err := a.queryRow(`SELECT 1 FROM h_rozmare WHERE id_h_rozmare=?`, id).Scan(&existing)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -36,5 +36,5 @@ func (a *app) expenseByID(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "شناسه هزینه معتبر نیست")
 		return
 	}
-	a.rejectOperationalExpenseEdit(w, id)
+	a.rejectOperationalExpenseMutation(w, id)
 }
