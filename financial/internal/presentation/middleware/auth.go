@@ -169,9 +169,6 @@ func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
 	if r.Method == http.MethodPost &&
 		(r.URL.Path == "/api/v1/financial/transactions" ||
 			r.URL.Path == "/api/v1/financial/transactions/reverse") {
-		if !identity.portal {
-			return true
-		}
 		return containsPermission(identity.permissions, "bankCash") ||
 			containsPermission(identity.permissions, "accounting")
 	}
