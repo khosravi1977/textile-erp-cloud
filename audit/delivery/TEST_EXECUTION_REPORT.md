@@ -100,3 +100,18 @@
 - HEAD `5cb6d942...`: compile error به علت import استفاده‌نشده `strings` در `gere_handlers.go`؛ در commit `abcb825...` حذف شد. Operational tests step روی همین کد پس از اصلاح success گزارش شد.
 
 **وضعیت نهایی:** کد HEAD `abcb825...` مرحله تست عملیاتی را پاس کرده است؛ کل CI/Firewall برای HEAD فعلیِ branch پس از تغییرات مستندات باید دوباره تکمیل شود. نتیجه موفق Operational tests به‌تنهایی به معنای موفقیت کل workflow یا آمادگی Merge نیست.
+
+
+## تست قفل تراکنشی چرخه بارگیری — HEAD `776c3df...`
+
+| Commit / Run | نوع | نتیجه | تفسیر |
+|---|---|---|---|
+| `776c3dfd43b4a1205ad5fd119d75b05cb113078d` / CI run `48973561054` | Operational tests | SUCCESS | تست‌های عملیاتی و PostgreSQL integration در همان HEAD موفق شدند؛ Financial/PG migration و Portal هم success بودند. سایر مراحل CI در زمان Snapshot هنوز در حال اجرا بودند. |
+| `776c3dfd43b4a1205ad5fd119d75b05cb113078d` / Firewall run `48973561020` | Firewall + portal smoke | SUCCESS | guard self-tests، guards و Portal auth smoke پاس شدند. |
+
+### Regression جدید
+
+- `TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice`: سه حالت race را روی PostgreSQL با دو pool جداگانه تست می‌کند: confirmation پس از لغو، invoice finalization با snapshot لغوشده، و cancel درخواست‌شده روی جلسه completed. تست از یک تراکنش مستقل برای نگه داشتن قفل ردیف جلسه استفاده می‌کند و انتظار دارد writer دوم تا بعد از commit متوقف بماند و سپس status واقعی را ببیند.
+- مسیرهای confirmation، cancellation و invoice finalization اکنون session row را ابتدا lock می‌کنند و سپس (در صورت نیاز) roll rows را lock می‌کنند. Active→cancelled/completed باید دقیقاً یک ردیف را تغییر دهد.
+
+**وضعیت نهایی:** مرحله Operational tests برای HEAD `776c3df...` موفق است. CI کامل برای HEAD مستندات به‌روزشده بعدی هنوز باید بازبینی شود؛ نتیجه این مرحله به‌تنهایی آمادگی Merge یا Production را ثابت نمی‌کند.
