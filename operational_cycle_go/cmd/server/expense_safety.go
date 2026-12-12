@@ -7,7 +7,7 @@ import (
 	"strconv"
 )
 
-// rejectOperationalExpenseEdit prevents source changes until the matching
+// rejectOperationalExpenseMutation prevents source changes until the matching
 // workspace and typed-core ledger reversal lifecycle is implemented.
 func (a *app) rejectOperationalExpenseEdit(w http.ResponseWriter, id int64) bool {
 	var existing int
@@ -20,7 +20,7 @@ func (a *app) rejectOperationalExpenseEdit(w http.ResponseWriter, id int64) bool
 		writeSave(w, err)
 		return true
 	}
-	fail(w, http.StatusConflict, "ویرایش هزینه عملیاتی موقتاً غیرفعال است؛ ابتدا باید سند متناظر در حسابداری با ثبت برگشت کنترل‌شده اصلاح شود")
+	fail(w, http.StatusConflict, "ویرایش و حذف هزینه عملیاتی موقتاً غیرفعال است؛ ابتدا باید سند متناظر در حسابداری با ثبت برگشت کنترل‌شده اصلاح شود")
 	return true
 }
 
