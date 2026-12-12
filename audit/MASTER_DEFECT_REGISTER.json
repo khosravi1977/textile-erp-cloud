@@ -96,8 +96,8 @@
       "root_cause": "The balance read and stock mutation did not share one serialized transaction.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
-        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -378,8 +378,8 @@
       "root_cause": "The middleware treated database session-state reset as best-effort rather than a security boundary.",
       "evidence": {
         "test_command": "go test ./cmd/server -run 'TestOperationalSearchPath(DefaultReset|TenantSelection|Cleanup)Failure' -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
-        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -498,8 +498,8 @@
       "root_cause": "The reset feature was defined as a fixed list of tables rather than a complete, validated dependency graph with a recoverable archival or reversal model. Transaction atomicity did not make the partial business operation complete or safe.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestAcceptanceResetCycleIsDisabledAndPreservesOperationalData -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
-        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -555,8 +555,8 @@
       "root_cause": "The gere assignment path and yarn-to-hall path did not share one transaction serialization boundary; the hall path trusted a pre-transaction active-machine check.",
       "evidence": {
         "test_command": "go test ./cmd/server -run 'TestAcceptanceGereCannotMoveUsedChelleToAnotherMachine|TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock' -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
-        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -612,8 +612,8 @@
       "root_cause": "The roll delete transaction protected stock rebuilds with an advisory material lock but did not lock the target salon row. Invoice/loading flows use a distinct row-level FOR UPDATE lock.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestPostgresInvoiceAndRollDeleteSerializeOnSameRowLock -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
-        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
@@ -675,8 +675,8 @@
       "root_cause": "The loading workflow treated the session object passed from the request router as authoritative after leaving the request's initial validation. Session row-level locks were missing or acquired after roll row locks, while cancellation and finalization did not consistently check RowsAffected.",
       "evidence": {
         "test_command": "go test ./cmd/server -run TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice -count=1",
-        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973561054_HEAD_776C",
-        "log_path": "GitHub Actions CI run 48973561054 -> Operational tests step (success)",
+        "test_status": "PASSED_OPERATIONAL_TESTS_STEP_48973787028_HEAD_D2A9534",
+        "log_path": "GitHub Actions CI run 48973787028 -> Operational tests step (success)",
         "diff_path": "PR #144"
       },
       "impact": {
