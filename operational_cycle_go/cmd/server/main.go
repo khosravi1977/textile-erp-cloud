@@ -2560,6 +2560,37 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 			}
 			loading = &lockedSession
 		}
+
+		// A loading session represents physical dispatch workflow, not only an
+		// invoice header. Do not edit the source invoice while another active
+		// session owns it, or after a session has been completed.
+		excludedLoadingSessionID := ""
+		if loading != nil {
+			excludedLoadingSessionID = loading.ID
+		}
+		invoiceNumbersToGuard := []string{}
+		if p.OldNo != "" {
+			invoiceNumbersToGuard = append(invoiceNumbersToGuard, p.OldNo)
+		}
+		if p.InvoiceNo != "" && p.InvoiceNo != p.OldNo {
+			invoiceNumbersToGuard = append(invoiceNumbersToGuard, p.InvoiceNo)
+		}
+		for _, invoiceNumber := range invoiceNumbersToGuard {
+			loadingStatus, guardErr := a.loadingInvoiceStatusForMutationTx(tx, invoiceNumber, excludedLoadingSessionID)
+			if guardErr != nil {
+				fail(w, http.StatusInternalServerError, guardErr.Error())
+				return
+			}
+			if loadingStatus == "active" {
+				fail(w, http.StatusConflict, "این فاکتور جلسه بارگیری فعال دارد؛ ابتدا جلسه بارگیری را لغو کنید")
+				return
+			}
+			if loadingStatus == "completed" {
+				fail(w, http.StatusConflict, "این فاکتور بارگیری تکمیل‌شده دارد؛ ویرایش مستقیم مجاز نیست و باید ابتدا برگشت فیزیکی و اصلاح کنترل‌شده ثبت شود")
+				return
+			}
+		}
+
 		conflict := false
 		sort.Strings(p.Items)
 		for _, code := range p.Items {
@@ -2677,6 +2708,19 @@ func (a *app) outInvoiceByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
+		loadingStatus, guardErr := a.loadingInvoiceStatusForMutationTx(tx, invoiceNo, "")
+		if guardErr != nil {
+			writeSave(w, guardErr)
+			return
+		}
+		if loadingStatus == "active" {
+			fail(w, http.StatusConflict, "این فاکتور جلسه بارگیری فعال دارد؛ ابتدا جلسه بارگیری را لغو کنید")
+			return
+		}
+		if loadingStatus == "completed" {
+			fail(w, http.StatusConflict, "این فاکتور بارگیری تکمیل‌شده دارد؛ حذف مستقیم مجاز نیست و باید ابتدا برگشت فیزیکی و اصلاح کنترل‌شده ثبت شود")
+			return
+		}
 		result, err := txExec(a.dialect, tx, `DELETE FROM f_khor WHERE shom_f_khor=?`, invoiceNo)
 		if err != nil {
 			writeSave(w, err)
