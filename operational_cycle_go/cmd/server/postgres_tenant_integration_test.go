@@ -396,3 +396,45 @@ func TestOperationalSearchPathTenantSelectionFailureRejectsRequest(t *testing.T)
 		}
 	}
 }
+
+
+func TestOperationalSearchPathCleanupFailureBlocksNextRequest(t *testing.T) {
+	calls := 0
+	application := &app{
+		dialect: "postgres",
+		defaultSchema: "tenant_default",
+		sessions: map[string]sessionInfo{"session-token": {Schema: "tenant_requested"}},
+		searchPathSetter: func(schema string) error {
+			calls++
+			if calls == 3 || calls == 4 {
+				return errors.New("injected cleanup/default reset failure")
+			}
+			return nil
+		},
+	}
+	handlerCalls := 0
+	handler := application.serializeDatabaseAccess(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerCalls++
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	firstRequest := httptest.NewRequest(http.MethodGet, "/api/tenant-data", nil)
+	firstRequest.AddCookie(&http.Cookie{Name: "operational_session", Value: "session-token"})
+	firstResponse := httptest.NewRecorder()
+	handler.ServeHTTP(firstResponse, firstRequest)
+	if firstResponse.Code != http.StatusOK {
+		t.Fatalf("first tenant request should reach handler, got %d: %s", firstResponse.Code, firstResponse.Body.String())
+	}
+
+	// The post-handler reset was injected to fail. The next sessionless request
+	// must not run against the tenant schema left on the shared DB connection.
+	secondRequest := httptest.NewRequest(http.MethodGet, "/api/login", nil)
+	secondResponse := httptest.NewRecorder()
+	handler.ServeHTTP(secondResponse, secondRequest)
+	if secondResponse.Code != http.StatusInternalServerError {
+		t.Fatalf("expected next request to fail closed after cleanup failure, got %d: %s", secondResponse.Code, secondResponse.Body.String())
+	}
+	if handlerCalls != 1 {
+		t.Fatalf("handler ran %d times; want only the first tenant request", handlerCalls)
+	}
+}
