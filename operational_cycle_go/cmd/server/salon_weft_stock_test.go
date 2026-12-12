@@ -208,3 +208,74 @@ func TestHallReturnCannotUseConsumedWeft(t *testing.T) {
 		t.Fatalf("denied adjustments changed the ledger: %v (%v)", net, err)
 	}
 }
+
+func TestHallAllocationCannotChangeOwnerOrYarnAfterSameHambaftWasConsumed(t *testing.T) {
+	fixture := newOperationalFixture(t)
+	seedYarnInbound(t, fixture, fixture.yarnAID, 200)
+	seedWarperExit(t, fixture, "نخ A", 60)
+	chelleID := seedChelle(t, fixture, "CH-OWNER-YARN", 80, fixture.beamID)
+	assignChelle(t, fixture, chelleID, "M-1")
+
+	const ownerB = "مالک ب"
+	const yarnB = "نخ B"
+	if _, err := fixture.app.exec(`INSERT INTO mosh_name(name_mosh) VALUES(?)`, ownerB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.app.exec(`INSERT INTO nakh_name(name_nakh_name) VALUES(?)`, yarnB); err != nil {
+		t.Fatal(err)
+	}
+	for _, movement := range []struct {
+		owner string
+		yarn  string
+	}{
+		{owner: "مالک الف", yarn: "نخ A"},
+		{owner: ownerB, yarn: yarnB},
+	} {
+		if _, err := fixture.app.exec(`INSERT INTO nakh_vor
+			(tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor)
+			VALUES(?,?,?,?,?)`, jalaliToday(), "HB-POD", 100, movement.owner, movement.yarn); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	created := callOperationalJSON(t, fixture.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+		"machine": "M-1", "ham_nakh": "HB-POD", "weight": 100, "chelle_id": chelleID,
+		"mosh_name": "مالک الف", "nakh_name": "نخ A", "vor_khor": "vorud",
+	})
+	requireStatus(t, created, http.StatusOK)
+	var allocationID int64
+	if err := fixture.app.queryRow(`SELECT MAX(id_nakh_salon) FROM nakh_salon`).Scan(&allocationID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 160 kg production at a 50% weft ratio consumes 80 kg from this
+	// hambaft. Only 20 kg of the original 100 kg allocation remains.
+	if _, err := fixture.app.exec(`INSERT INTO salon
+		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,
+		 ham_pod_salon,ham_chelle_salon,shom_chelle_salon,chelle_id_salon,tar_percent_salon,pod_percent_salon)
+		VALUES (901,100,160,'M-1','operator',?,'Fabric','HB-POD','HB-1','CH-OWNER-YARN',?,50,50)`,
+		jalaliToday(), chelleID); err != nil {
+		t.Fatal(err)
+	}
+
+	// The hambaft, machine, and beam remain unchanged, but ownership and
+	// yarn type are changed. This is a different inventory batch, not a
+	// same-batch weight edit, and must not bypass the consumed-stock guard.
+	edited := callOperationalJSON(t, fixture.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+		"id": allocationID, "machine": "M-1", "ham_nakh": "HB-POD", "weight": 100,
+		"chelle_id": chelleID, "mosh_name": ownerB, "nakh_name": yarnB,
+		"vor_khor": "vorud", "allow_owner_mismatch": true,
+	})
+	requireStatus(t, edited, http.StatusConflict)
+
+	var savedOwner, savedYarn string
+	var savedWeight float64
+	if err := fixture.app.queryRow(`SELECT mosh_name_nakh_salon,nakh_name_nakh_salon,w_nakh_salon
+		FROM nakh_salon WHERE id_nakh_salon=?`, allocationID).Scan(&savedOwner, &savedYarn, &savedWeight); err != nil {
+		t.Fatal(err)
+	}
+	if savedOwner != "مالک الف" || savedYarn != "نخ A" || math.Abs(savedWeight-100) > salonWeftEpsilon {
+		t.Fatalf("rejected batch reassignment changed the stock ledger: owner=%q yarn=%q weight=%.3f", savedOwner, savedYarn, savedWeight)
+	}
+}
+
