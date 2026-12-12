@@ -724,6 +724,66 @@
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
       }
+    },
+    {
+      "id": "D-OPS-011",
+      "title": "Production waste could be recorded against a stale beam-machine assignment after waiting for the stock lock",
+      "classification": "DESIGN_WEAKNESS",
+      "severity": "HIGH",
+      "status": "FIXED_IN_PR_CI_PENDING",
+      "agent_id": "OPS-DATA-INTEGRITY",
+      "parent_id": "D-OPS-008",
+      "source": {
+        "file": "operational_cycle_go/cmd/server/main.go",
+        "symbol": "productionWaste POST",
+        "line_start": 3500,
+        "line_end": 3570,
+        "commit": "1e6644d74f601098a0c1fb39f0659343e4f6ea08"
+      },
+      "workflow": [
+        "gere",
+        "productionWaste",
+        "production_waste",
+        "rebuildConsumptionTx",
+        "machine_consumption"
+      ],
+      "expected": "After acquiring the shared tenant stock lock, the waste transaction must revalidate that the selected chelle is still linked to the requested machine (direct assignment, current gere assignment, or recorded production history) before recording waste.",
+      "actual": "The original handler resolved chelle/machine before opening the write transaction and before acquiring lockSalonMaterials. After waiting for that lock, it read material balances and inserted production_waste without rechecking the chelle-machine relationship. A concurrent gere reassignment could therefore complete while the waste request waited, leaving the request with a stale pre-lock selection.",
+      "reproduction": [
+        "Create an isolated PostgreSQL tenant schema with chelle CH-WASTE-LOCK active on M-1 and a gere assignment to M-1.",
+        "Hold the tenant-scoped advisory stock lock in a separate PostgreSQL transaction.",
+        "Start a productionWaste request for CH-WASTE-LOCK on M-1; wait until pg_locks confirms the request is blocked on the same advisory lock.",
+        "While still holding the lock, move the gere and chelle assignment from M-1 to M-2, then commit.",
+        "Release the waiting waste request. It must return 409 and leave no production_waste row for the old machine."
+      ],
+      "root_cause": "The handler treated a pre-transaction chelle lookup as authoritative after a potentially blocking wait for the shared stock lock. Unlike the hall-yarn and salon-production write paths, it lacked a post-lock beam identity/eligibility check.",
+      "evidence": {
+        "test_command": "go test ./cmd/server -run TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock -count=1",
+        "test_status": "CI_PENDING",
+        "log_path": "GitHub Actions CI for PR #151 on current HEAD",
+        "diff_path": "PR #151"
+      },
+      "impact": {
+        "inventory": "POSSIBLE",
+        "production": "POSSIBLE",
+        "financial": "UNVERIFIED",
+        "security": "NONE"
+      },
+      "related_assumptions": [
+        "A-OPS-002",
+        "A-DATA-002"
+      ],
+      "proposed_fix": "Inside the waste transaction, immediately after lockSalonMaterials, repeat the chelle ID/number/machine eligibility predicate (active chelle machine OR current gere assignment OR historical salon machine) before reading stock or writing the waste row. Return HTTP 409 when the pre-lock selection is stale.",
+      "acceptance_criteria": [
+        "The deterministic PostgreSQL integration test proves the waste request waits behind the shared advisory lock.",
+        "After a concurrent M-1 to M-2 beam move commits, the stale M-1 waste request returns 409.",
+        "No production_waste row is written for the stale machine and the chelle remains assigned to M-2.",
+        "Existing waste registration, update, reporting and consumption rebuild tests continue to pass."
+      ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
     }
   ]
 }
