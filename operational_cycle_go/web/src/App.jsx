@@ -951,37 +951,18 @@ function buildMonthlyMachineTrend(rows) {
 
 function InitialData({ lookups, refresh, notify, session }) {
 
-  const [confirm, setConfirm] = useState('');
-
-  const reset = async () => {
-    try {
-      await api('/reset-cycle', { method: 'POST', body: { confirm } });
-      setConfirm('');
-      notify('اطلاعات سیکل تولید پاک شد');
-    } catch (err) {
-      notify(err?.message || 'پاک‌سازی سیکل انجام نشد');
-    }
-  };
-
   return <Page title="اطلاعات اولیه">
 
     <BasicDataManager basicDefs={basicDefs} lookups={lookups} refresh={refresh} notify={notify} request={api} />
 
     {String(session?.user?.role || '').toLowerCase() === 'admin' && <section className="panel danger">
-
-      <h2>پاک کردن اطلاعات سیکل</h2>
-
-      <p>این عملیات فقط برای مدیر سامانه فعال است. پیش از اجرا، از اطلاعات عملیاتی پشتیبان معتبر تهیه کنید.</p>
-
-      <div className="row"><input value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="برای تایید بنویس: پاک شود" /><button onClick={reset}>پاک کردن سیکل</button></div>
-
+      <h2>پاک‌سازی کلی سیکل تولید غیرفعال است</h2>
+      <p>این عملیات فقط بخشی از سوابق عملیاتی را حذف می‌کرد و می‌توانست ارتباط موجودی نخ، چله، تولید، ضایعات، فاکتور خروج و بارگیری را ناسازگار کند. تا آماده شدن فرایند کامل آرشیو، پشتیبان‌گیری و بازیابی، امکان پاک‌سازی کلی وجود ندارد.</p>
     </section>}
 
   </Page>;
 
 }
-
-
 
 function NakhVor({ lookups, notify, refreshLookups }) {
 
