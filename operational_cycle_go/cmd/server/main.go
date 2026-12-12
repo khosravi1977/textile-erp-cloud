@@ -3335,7 +3335,7 @@ func (a *app) expenses(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &p) {
 			return
 		}
-		if p.ID > 0 && a.rejectOperationalExpenseEdit(w, p.ID) {
+		if p.ID > 0 && a.rejectOperationalExpenseMutation(w, p.ID) {
 			return
 		}
 		hazine, err1 := a.nameByID("hazine", "id_hazine", "onvan_hazine", p.HazineID)
