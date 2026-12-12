@@ -262,3 +262,104 @@ func TestLoadingSessionCancellationReleasesReservationAndRejectsLateConfirmation
 		t.Fatalf("cancelled loading session unexpectedly created %d outgoing invoice rows", invoiceRows)
 	}
 }
+
+func TestActiveLoadingSessionBlocksInvoiceDeletionUntilCancellation(t *testing.T) {
+	a, mux, employeeSession := newLoadingTestApp(t)
+	createdRec := loadingRequest(t, mux, http.MethodPost, "/api/out-invoice/loading", employeeSession, map[string]any{
+		"invoice_no": "OUT-OLD", "sanad_no": "000010", "customer": "مشتری قبلی", "kala": "پارچه تست",
+		"items": []string{"103"}, "old_invoice_no": "OUT-OLD",
+	})
+	if createdRec.Code != http.StatusOK {
+		t.Fatalf("create loading session for existing invoice: %d %s", createdRec.Code, createdRec.Body.String())
+	}
+	token := decodeLoadingResponse(t, createdRec)["token"].(string)
+
+	blockedDelete := loadingRequest(t, mux, http.MethodDelete, "/api/out-invoice/OUT-OLD", employeeSession, nil)
+	if blockedDelete.Code != http.StatusConflict {
+		t.Fatalf("active loading session must block invoice deletion: %d %s", blockedDelete.Code, blockedDelete.Body.String())
+	}
+	var invoiceRows int
+	if err := a.queryRow(`SELECT COUNT(*) FROM f_khor WHERE shom_f_khor='OUT-OLD' AND taghe_cod_f_khor='103'`).Scan(&invoiceRows); err != nil || invoiceRows != 1 {
+		t.Fatalf("blocked delete changed invoice rows: count=%d err=%v", invoiceRows, err)
+	}
+
+	cancelled := loadingRequest(t, mux, http.MethodDelete, "/api/out-invoice/loading/"+token, employeeSession, nil)
+	if cancelled.Code != http.StatusOK {
+		t.Fatalf("cancel active loading session: %d %s", cancelled.Code, cancelled.Body.String())
+	}
+	allowedDelete := loadingRequest(t, mux, http.MethodDelete, "/api/out-invoice/OUT-OLD", employeeSession, nil)
+	if allowedDelete.Code != http.StatusOK {
+		t.Fatalf("invoice deletion should be allowed after session cancellation: %d %s", allowedDelete.Code, allowedDelete.Body.String())
+	}
+	if err := a.queryRow(`SELECT COUNT(*) FROM f_khor WHERE shom_f_khor='OUT-OLD'`).Scan(&invoiceRows); err != nil || invoiceRows != 0 {
+		t.Fatalf("cancelled invoice rows were not deleted: count=%d err=%v", invoiceRows, err)
+	}
+	stockRec := loadingRequest(t, mux, http.MethodGet, "/api/out-invoice/stock", employeeSession, nil)
+	var stock []map[string]any
+	if err := json.Unmarshal(stockRec.Body.Bytes(), &stock); stockRec.Code != http.StatusOK || err != nil {
+		t.Fatalf("read stock after cancellation and delete: %d %s (%v)", stockRec.Code, stockRec.Body.String(), err)
+	}
+	found := false
+	for _, item := range stock {
+		if id, ok := item["id"].(float64); ok && id == 103 {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("roll 103 did not return to available stock after cancelled loading and invoice deletion")
+	}
+}
+
+func TestCompletedLoadingInvoiceCannotBeEditedOrDeleted(t *testing.T) {
+	a, mux, employeeSession := newLoadingTestApp(t)
+	createdRec := loadingRequest(t, mux, http.MethodPost, "/api/out-invoice/loading", employeeSession, map[string]any{
+		"invoice_no": "OUT-PHYSICAL-201", "sanad_no": "000020", "customer": "مشتری ارسال", "kala": "پارچه تست",
+	})
+	if createdRec.Code != http.StatusOK {
+		t.Fatalf("create physical loading session: %d %s", createdRec.Code, createdRec.Body.String())
+	}
+	token := decodeLoadingResponse(t, createdRec)["token"].(string)
+	confirmed := loadingRequest(t, mux, http.MethodPost, "/api/loading/"+token+"/confirm", employeeSession, map[string]string{"code": "101"})
+	if confirmed.Code != http.StatusOK {
+		t.Fatalf("confirm physically loaded roll: %d %s", confirmed.Code, confirmed.Body.String())
+	}
+	finalized := loadingRequest(t, mux, http.MethodPost, "/api/out-invoice", employeeSession, map[string]any{
+		"invoice_no": "OUT-PHYSICAL-201", "sanad_no": "000020", "customer": "مشتری ارسال", "kala": "پارچه تست",
+		"items": []string{"101"}, "loading_session_token": token,
+	})
+	if finalized.Code != http.StatusOK {
+		t.Fatalf("finalize physical loading invoice: %d %s", finalized.Code, finalized.Body.String())
+	}
+
+	editRec := loadingRequest(t, mux, http.MethodPost, "/api/out-invoice", employeeSession, map[string]any{
+		"invoice_no": "OUT-PHYSICAL-202", "old_invoice_no": "OUT-PHYSICAL-201",
+		"sanad_no": "000021", "customer": "مشتری اصلاحی", "kala": "پارچه تست", "items": []string{"101"},
+	})
+	if editRec.Code != http.StatusConflict {
+		t.Fatalf("completed physical-loading invoice must not be edited through ordinary invoice API: %d %s", editRec.Code, editRec.Body.String())
+	}
+	deleteRec := loadingRequest(t, mux, http.MethodDelete, "/api/out-invoice/OUT-PHYSICAL-201", employeeSession, nil)
+	if deleteRec.Code != http.StatusConflict {
+		t.Fatalf("completed physical-loading invoice must not be deleted: %d %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	var invoiceRows, completedSessions int
+	if err := a.queryRow(`SELECT COUNT(*) FROM f_khor WHERE shom_f_khor='OUT-PHYSICAL-201' AND taghe_cod_f_khor='101'`).Scan(&invoiceRows); err != nil || invoiceRows != 1 {
+		t.Fatalf("physical dispatch invoice was changed by rejected mutations: rows=%d err=%v", invoiceRows, err)
+	}
+	if err := a.queryRow(`SELECT COUNT(*) FROM loading_sessions WHERE invoice_no='OUT-PHYSICAL-201' AND status='completed'`).Scan(&completedSessions); err != nil || completedSessions != 1 {
+		t.Fatalf("completed loading history was not preserved: sessions=%d err=%v", completedSessions, err)
+	}
+	stockRec := loadingRequest(t, mux, http.MethodGet, "/api/out-invoice/stock", employeeSession, nil)
+	var stock []map[string]any
+	if err := json.Unmarshal(stockRec.Body.Bytes(), &stock); stockRec.Code != http.StatusOK || err != nil {
+		t.Fatalf("read stock after rejected physical invoice mutations: %d %s (%v)", stockRec.Code, stockRec.Body.String(), err)
+	}
+	for _, item := range stock {
+		if id, ok := item["id"].(float64); ok && id == 101 {
+			t.Fatal("physically loaded roll 101 reappeared in saleable stock after rejected invoice mutations")
+		}
+	}
+}
+
