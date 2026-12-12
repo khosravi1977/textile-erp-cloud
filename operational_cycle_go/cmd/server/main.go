@@ -2651,7 +2651,31 @@ func (a *app) outInvoiceByPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		writeSave(w, execErr(a.exec(`DELETE FROM f_khor WHERE shom_f_khor=?`, pathLast(r.URL.Path))))
+		invoiceNo := strings.TrimSpace(path)
+		if invoiceNo == "" || invoiceNo == "loading" || strings.Contains(invoiceNo, "/") {
+			fail(w, http.StatusBadRequest, "شماره فاکتور خروج معتبر نیست")
+			return
+		}
+		tx, err := a.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		defer tx.Rollback()
+		result, err := txExec(a.dialect, tx, `DELETE FROM f_khor WHERE shom_f_khor=?`, invoiceNo)
+		if err != nil {
+			writeSave(w, err)
+			return
+		}
+		if affected, err := result.RowsAffected(); err != nil || affected == 0 {
+			if err != nil {
+				writeSave(w, err)
+			} else {
+				fail(w, http.StatusNotFound, "فاکتور خروج پیدا نشد")
+			}
+			return
+		}
+		writeSave(w, tx.Commit())
 		return
 	}
 	w.WriteHeader(http.StatusNotFound)
