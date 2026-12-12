@@ -408,7 +408,7 @@
       "title": "Financial API startup continues after migration/seed failures",
       "classification": "DESIGN_WEAKNESS",
       "severity": "MEDIUM",
-      "status": "OPEN_NEEDS_DEPLOYMENT_REVIEW",
+      "status": "FIXED_IN_PR_150_CI_FIREWALL_SUCCESS_REVIEW_PENDING",
       "agent_id": "FIN-DEVOPS",
       "parent_id": null,
       "source": {
@@ -454,6 +454,13 @@
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
+      },
+      "fix": {
+        "pull_request": 150,
+        "branch": "fix/financial-startup-fail-fast-20261212",
+        "head_commit": "715aeee5e4a526aed31bda36525b9b2bf1d4dc79",
+        "ci_run": 48980738414,
+        "firewall_run": 48980738442
       }
     },
     {
@@ -695,6 +702,24 @@
         "Cancellation releases reservations only when its own active-to-cancelled transition succeeds.",
         "All loading writers use the same session-before-roll lock order."
       ],
+      "review": {
+        "reviewer_a": "PENDING",
+        "reviewer_b": "PENDING"
+      }
+    },
+    {
+      "id": "D-SEC-002",
+      "title": "Static API-key identity trusts caller-supplied tenant ID and role",
+      "severity": "HIGH",
+      "status": "OPEN_BLOCKED_RUNTIME_CONFIGURATION_AND_INTEGRATION_SCOPE_VERIFICATION",
+      "classification": "DESIGN_WEAKNESS",
+      "source": {
+        "file": "financial/internal/presentation/middleware/auth.go",
+        "symbol": "resolveIdentity API-key branch",
+        "line_start": 126,
+        "line_end": 128,
+        "commit": "fec0da4693de926ffe1fc655a7926e4277dff42b"
+      },
       "review": {
         "reviewer_a": "PENDING",
         "reviewer_b": "PENDING"
