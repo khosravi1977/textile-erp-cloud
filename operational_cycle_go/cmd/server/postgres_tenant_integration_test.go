@@ -440,6 +440,177 @@ func TestOperationalSearchPathCleanupFailureBlocksNextRequest(t *testing.T) {
 }
 
 
+// TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock prevents a stale
+// production-waste snapshot from being committed after a concurrent gere move.
+func TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN is not configured")
+	}
+
+	schema := fmt.Sprintf("tenant_waste_beam_lock_%d", time.Now().UnixNano())
+	openDB := func(label string) *sql.DB {
+		t.Helper()
+		db, err := sql.Open("postgres", dsn)
+		if err != nil {
+			t.Fatalf("open %s PostgreSQL pool: %v", label, err)
+		}
+		db.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+
+	firstDB := openDB("waste-handler")
+	first := &app{db: firstDB, dialect: "postgres", dbLabel: "waste-handler", defaultSchema: schema, sessions: map[string]sessionInfo{}}
+	if _, err := firstDB.Exec(`CREATE SCHEMA ` + quoteIdent(schema)); err != nil {
+		t.Fatalf("create isolated schema: %v", err)
+	}
+	if err := first.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.migrate(); err != nil {
+		t.Fatalf("migrate isolated schema: %v", err)
+	}
+
+	holderDB := openDB("gere-holder")
+	holder := &app{db: holderDB, dialect: "postgres", dbLabel: "gere-holder", defaultSchema: schema, sessions: map[string]sessionInfo{}}
+	if err := holder.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	monitorDB := openDB("lock-monitor")
+	monitor := &app{db: monitorDB, dialect: "postgres", dbLabel: "lock-monitor", defaultSchema: schema, sessions: map[string]sessionInfo{}}
+	if err := monitor.setSearchPath(schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = first.db.Exec(`DROP SCHEMA IF EXISTS ` + quoteIdent(schema) + ` CASCADE`)
+	}()
+
+	owner := fmt.Sprintf("owner-waste-lock-%d", time.Now().UnixNano())
+	yarn := fmt.Sprintf("yarn-waste-lock-%d", time.Now().UnixNano())
+	warper := fmt.Sprintf("warper-waste-lock-%d", time.Now().UnixNano())
+	beam := fmt.Sprintf("beam-waste-lock-%d", time.Now().UnixNano())
+	gerezan := fmt.Sprintf("tier-waste-lock-%d", time.Now().UnixNano())
+	for _, item := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO mosh_name(name_mosh) VALUES(?)`, []any{owner}},
+		{`INSERT INTO nakh_name(name_nakh_name) VALUES(?)`, []any{yarn}},
+		{`INSERT INTO chellepich(name_chellepich) VALUES(?)`, []any{warper}},
+		{`INSERT INTO kod_navard(kod_kod_navard) VALUES(?)`, []any{beam}},
+		{`INSERT INTO gerezan(name_gerezan) VALUES(?)`, []any{gerezan}},
+		{`INSERT INTO chelle(tarikh_chelle,shom_chelle,nakh_chelle,w_chelle,pich_chelle,mosh_chelle,hambaft_chelle,codnavard_chelle,machin_chelle)
+			VALUES(?,?,?,?,?,?,?,?,?)`, []any{jalaliToday(), "CH-WASTE-LOCK", yarn, 100, warper, owner, "HB-WARP-WASTE", beam, "M-1"}},
+		{`INSERT INTO gere(name_gere,shom_chelle_gere,machin_gere,tarikh_gere,chelle_id_gere)
+			VALUES(?,?,?,?,(SELECT id_chelle FROM chelle WHERE shom_chelle=?))`, []any{gerezan, "CH-WASTE-LOCK", "M-1", jalaliToday(), "CH-WASTE-LOCK"}},
+	} {
+		if _, err := first.exec(item.query, item.args...); err != nil {
+			t.Fatalf("seed PostgreSQL fixture: %v", err)
+		}
+	}
+
+	var chelleID int64
+	if err := first.queryRow(`SELECT id_chelle FROM chelle WHERE shom_chelle=?`, "CH-WASTE-LOCK").Scan(&chelleID); err != nil {
+		t.Fatal(err)
+	}
+	var gereID int64
+	if err := first.queryRow(`SELECT id_gere FROM gere WHERE chelle_id_gere=?`, chelleID).Scan(&gereID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Hold the same transaction-scoped lock used by stock/beam writers. The
+	// waste handler performs its pre-lock chelle lookup, then must wait here.
+	lockTx, err := holderDB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lockTx.Exec(`SELECT pg_advisory_xact_lock(hashtext(current_schema()),18370)`); err != nil {
+		_ = lockTx.Rollback()
+		t.Fatalf("hold stock lock: %v", err)
+	}
+
+	type outcome struct {
+		status int
+		body   string
+	}
+	result := make(chan outcome, 1)
+	go func() {
+		request := httptest.NewRequest(http.MethodPost, "/api/production-waste", bytes.NewBufferString(fmt.Sprintf(
+			`{"machine":"M-1","chelle_id":%d,"shom_chelle":"CH-WASTE-LOCK","waste_type":"tar","weight":2,"reason":"concurrent beam move"}`, chelleID)))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		first.productionWaste(response, request)
+		result <- outcome{status: response.Code, body: response.Body.String()}
+	}()
+
+	// Do not release the stock lock until PostgreSQL confirms the request is
+	// actually waiting for this tenant-scoped advisory lock.
+	deadline := time.Now().Add(8 * time.Second)
+	waiting := false
+	for time.Now().Before(deadline) {
+		var count int
+		if err := monitor.queryRow(`SELECT COUNT(*) FROM pg_locks
+			WHERE locktype='advisory' AND NOT granted
+			  AND objid=18370::oid AND objsubid=2`).Scan(&count); err != nil {
+			_ = lockTx.Rollback()
+			t.Fatalf("inspect advisory lock wait: %v", err)
+		}
+		if count > 0 {
+			waiting = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !waiting {
+		_ = lockTx.Rollback()
+		t.Fatal("waste request never waited for the expected stock advisory lock")
+	}
+
+	// Simulate the competing gere transaction while it owns the same lock:
+	// the assignment row and chelle's active machine both move M-1 -> M-2.
+	if _, err := lockTx.Exec(`UPDATE gere SET machin_gere='M-2' WHERE id_gere=?`, gereID); err != nil {
+		_ = lockTx.Rollback()
+		t.Fatalf("move gere assignment: %v", err)
+	}
+	if _, err := lockTx.Exec(`UPDATE chelle SET machin_chelle='' WHERE machin_chelle='M-2'`); err != nil {
+		_ = lockTx.Rollback()
+		t.Fatalf("clear target machine beam: %v", err)
+	}
+	if _, err := lockTx.Exec(`UPDATE chelle SET machin_chelle='M-2' WHERE id_chelle=? AND COALESCE(machin_chelle,'') IN ('','M-2')`, chelleID); err != nil {
+		_ = lockTx.Rollback()
+		t.Fatalf("activate moved beam: %v", err)
+	}
+	if err := lockTx.Commit(); err != nil {
+		t.Fatalf("commit gere reassignment: %v", err)
+	}
+
+	var response outcome
+	select {
+	case response = <-result:
+	case <-time.After(8 * time.Second):
+		t.Fatal("waste request did not finish after stock lock was released")
+	}
+	if response.status != http.StatusConflict {
+		t.Fatalf("stale waste request must be rejected after beam reassignment; got %d: %s", response.status, response.body)
+	}
+
+	var wasteCount int
+	if err := first.queryRow(`SELECT COUNT(*) FROM production_waste WHERE chelle_id_waste=?`, chelleID).Scan(&wasteCount); err != nil {
+		t.Fatal(err)
+	}
+	if wasteCount != 0 {
+		t.Fatalf("stale waste record was committed for the old machine: count=%d", wasteCount)
+	}
+	var finalMachine string
+	if err := first.queryRow(`SELECT COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, chelleID).Scan(&finalMachine); err != nil {
+		t.Fatal(err)
+	}
+	if normalizeStoredMachine(finalMachine) != "M-2" {
+		t.Fatalf("beam reassignment did not persist: machine=%q", finalMachine)
+	}
+}
+
 // TestPostgresGereAndHallYarnAllocationSerializeOnSharedLock proves that
 // changing the active machine for a beam and allocating yarn to that beam
 // cannot both commit from stale pre-lock state across two API instances.
