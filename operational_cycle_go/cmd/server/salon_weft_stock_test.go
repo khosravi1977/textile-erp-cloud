@@ -276,3 +276,43 @@ func TestHallAllocationCannotChangeOwnerOrYarnAfterSameHambaftWasConsumed(t *tes
 	}
 }
 
+func TestCarryoverBlocksSharedHambaftWithMultipleOwnersOrYarnTypes(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	for _, statement := range []string{
+		`INSERT INTO chelle(id_chelle,shom_chelle,machin_chelle,w_chelle,tarikh_chelle)
+			VALUES (11,'OLD-SHARED','15',400,'1405/01/01'),(12,'NEW-SHARED','15',400,'1405/01/02')`,
+		`INSERT INTO nakh_salon(id_nakh_salon,shom_machin_nakh_salon,ham_nakh_salon,w_nakh_salon,
+			shom_chelle_nakh_salon,chelle_id_nakh_salon,mosh_name_nakh_salon,nakh_name_nakh_salon)
+			VALUES (1,'15','HB-SHARED',100,'OLD-SHARED',11,'مالک الف','نخ A'),
+			       (2,'15','HB-SHARED',100,'OLD-SHARED',11,'مالک ب','نخ B')`,
+	} {
+		if _, err := application.exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	query, args := salonWeftBalances("15", 11, "OLD-SHARED")
+	var owner, yarn string
+	var balance float64
+	if err := application.queryRow(query+`SELECT owner,yarn,balance FROM balances WHERE hambaft='HB-SHARED'`, args...).Scan(&owner, &yarn, &balance); err != nil {
+		t.Fatal(err)
+	}
+	if owner != "" || yarn != "" || math.Abs(balance-200) > salonWeftEpsilon {
+		t.Fatalf("shared hambaft did not surface ambiguous ownership/type: owner=%q yarn=%q balance=%.3f", owner, yarn, balance)
+	}
+
+	response := callOperationalJSON(t, application.podCarryover, http.MethodPost, "/api/salon/pod-carryover", map[string]any{
+		"machine": "15", "old_chelle": "OLD-SHARED", "new_chelle": "NEW-SHARED", "action": "assign_new",
+	})
+	requireStatus(t, response, http.StatusConflict)
+
+	var count int
+	var total float64
+	if err := application.queryRow(`SELECT COUNT(*),COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon`).Scan(&count, &total); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 || math.Abs(total-200) > salonWeftEpsilon {
+		t.Fatalf("ambiguous carryover changed the material ledger: count=%d total=%.3f", count, total)
+	}
+}
+
