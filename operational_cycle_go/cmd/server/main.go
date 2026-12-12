@@ -1649,12 +1649,6 @@ func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 		}
 		p.ShomChelle = strings.TrimSpace(p.ShomChelle)
 		p.Hambaft = strings.TrimSpace(p.Hambaft)
-		var duplicate int64
-		_ = a.queryRow(`SELECT COUNT(*) FROM chelle WHERE shom_chelle=? AND id_chelle<>?`, p.ShomChelle, p.ID).Scan(&duplicate)
-		if duplicate > 0 {
-			fail(w, 400, "شماره چله تکراری است؛ برای ردیابی صحیح یک شماره یکتا وارد کنید")
-			return
-		}
 		a.saveChelleReturn(w, r, p, nakh, pich, mosh, kod)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
