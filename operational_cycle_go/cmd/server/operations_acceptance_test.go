@@ -679,3 +679,60 @@ func TestAcceptanceEmptyBeamEditRequiresExistingPendingExit(t *testing.T) {
 		t.Fatalf("completed empty-beam history was modified: %q", description)
 	}
 }
+
+
+func TestAcceptanceChelleEditCannotRenameAfterMachineAssignment(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	chelleID := seedChelle(t, f, "CH-IMMUTABLE", 30, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+
+	response := callOperationalJSON(t, f.app.chelle, http.MethodPost, "/api/chelle", map[string]any{
+		"id": chelleID, "shom_chelle": "CH-RENAMED", "nakh_id": f.yarnAID, "weight": 30,
+		"pich_id": f.warperID, "mosh_id": f.ownerID, "hambaft": "HB-1", "kod_navard_id": f.beamID,
+	})
+	requireStatus(t, response, http.StatusConflict)
+
+	var saved string
+	if err := f.app.queryRow(`SELECT shom_chelle FROM chelle WHERE id_chelle=?`, chelleID).Scan(&saved); err != nil || saved != "CH-IMMUTABLE" {
+		t.Fatalf("referenced chelle identity was changed: shom=%q err=%v", saved, err)
+	}
+}
+
+func TestAcceptanceChelleEditRejectsDuplicateNumberInsideTransaction(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	warper, err := f.app.nameByID("chellepich", "id_chellepich", "name_chellepich", f.warperID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := f.app.nameByID("mosh_name", "id_mosh_name", "name_mosh", f.ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beam, err := f.app.nameByID("kod_navard", "id_kod_navard", "kod_kod_navard", f.beamID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, number := range []string{"CH-DUP-A", "CH-DUP-B"} {
+		if _, err := f.app.exec(`INSERT INTO chelle(tarikh_chelle,shom_chelle,nakh_chelle,w_chelle,pich_chelle,mosh_chelle,hambaft_chelle,codnavard_chelle,machin_chelle) VALUES(?,?,?,?,?,?,?,?,?)`,
+			"1405/09/21", number, "نخ A", 20, warper, owner, "HB-1", beam, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var firstID int64
+	if err := f.app.queryRow(`SELECT MIN(id_chelle) FROM chelle WHERE shom_chelle='CH-DUP-A'`).Scan(&firstID); err != nil {
+		t.Fatal(err)
+	}
+	response := callOperationalJSON(t, f.app.chelle, http.MethodPost, "/api/chelle", map[string]any{
+		"id": firstID, "shom_chelle": "CH-DUP-B", "nakh_id": f.yarnAID, "weight": 20,
+		"pich_id": f.warperID, "mosh_id": f.ownerID, "hambaft": "HB-1", "kod_navard_id": f.beamID,
+	})
+	requireStatus(t, response, http.StatusBadRequest)
+	var saved string
+	if err := f.app.queryRow(`SELECT shom_chelle FROM chelle WHERE id_chelle=?`, firstID).Scan(&saved); err != nil || saved != "CH-DUP-A" {
+		t.Fatalf("rejected duplicate chelle edit changed the row: shom=%q err=%v", saved, err)
+	}
+}
