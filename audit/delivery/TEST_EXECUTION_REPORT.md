@@ -115,3 +115,27 @@
 - مسیرهای confirmation، cancellation و invoice finalization اکنون session row را ابتدا lock می‌کنند و سپس (در صورت نیاز) roll rows را lock می‌کنند. Active→cancelled/completed باید دقیقاً یک ردیف را تغییر دهد.
 
 **وضعیت نهایی:** مرحله Operational tests برای HEAD `776c3df...` موفق است. CI کامل برای HEAD مستندات به‌روزشده بعدی هنوز باید بازبینی شود؛ نتیجه این مرحله به‌تنهایی آمادگی Merge یا Production را ثابت نمی‌کند.
+
+
+## تست‌های چرخه بارگیری و لغو — HEAD کد `d2a9534`
+
+| Commit / Run | نوع | نتیجه | تفسیر |
+|---|---|---|---|
+| `d2a9534a99999cdba538d6cfcd67483853405f3f` / CI run `48973787028` | Operational tests | SUCCESS | تمام تست‌های Go عملیاتی و PostgreSQL integration در همان HEAD پاس شدند؛ شامل تست قفل loading session و تست لغو موفق/آزادسازی رزرو. |
+| همان HEAD / Firewall run `48973787010` | Firewall + portal smoke | SUCCESS | guard self-tests، guards و Portal auth smoke پاس شدند. |
+| همان HEAD / Full CI | اجرای کلی | IN PROGRESS در Snapshot | پس از موفقیت تست‌های مالی، PostgreSQL، عملیاتی، Portal و build مالی؛ Financial UI regression و مراحل بعدی هنوز اجرا می‌شدند. |
+
+### Regressionهای جدید چرخه بارگیری
+
+- `TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice`: سه حالت stale snapshot با PostgreSQL و دو pool مستقل: confirmation پس از لغو، invoice finalization پس از لغو، و cancel درخواست‌شده روی جلسه completed.
+- `TestLoadingSessionCancellationReleasesReservationAndRejectsLateConfirmation`: مسیر عادی لغو موفق، آزادسازی reservation، status=`cancelled` و رد confirmation بعدی با 410.
+- همه مسیرهای نوشتن session اکنون ابتدا loading_sessions row را lock می‌کنند و سپس (در صورت نیاز) salon roll row را؛ RowsAffected برای active→cancelled/completed برابر 1 الزام شده است.
+
+### Release blocker مربوط به RLS
+
+- Static source review تأیید کرد `deploy/docker-compose.vps.yml` از `DB_USER` به‌عنوان `POSTGRES_USER` و همچنین برای هر دو API runtime استفاده می‌کند.
+- `DB_APP_USER` در env example تعریف شده ولی Compose آن را pass نمی‌کند و script ایجاد role به init directory متصل نیست.
+- این نقص در فایل‌های استقرار CONFIRMED است؛ وضعیت role روی VPS زنده UNVERIFIED است. تست cross-tenant با runtime role غیر-superuser انجام نشده و به علت نبود اتصال runtime/Stage BLOCKED است.
+- PostgreSQL docs تصریح می‌کند superuserها RLS را bypass می‌کنند. مرجع رسمی: https://www.postgresql.org/docs/current/ddl-rowsecurity.html و https://docs.docker.com/guides/postgresql/immediate-setup-and-data-persistence/.
+
+**وضعیت:** کد Operational روی HEAD `d2a9534...` پاس شده؛ PR کامل هنوز تا اتمام full CI و حل Release Gate امنیت نقش runtime، بازبینی مستقل و Stage backup/restore آماده Merge یا Production نیست.
