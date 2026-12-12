@@ -118,3 +118,19 @@
 - CI قبلی شکست خورد: در HEAD 9a2e772 تست قدیمی برای وضعیت چله غیرفعال 400 انتظار داشت، درحالی‌که قرارداد جدید 409 است؛ همچنین فایل main.go از سقف 6538 خط عبور کرده بود. تست با 409 هماهنگ شد، gere handlers به فایل مستقل منتقل شدند و import بلااستفاده strings حذف شد. آخرین Operational tests step موفق است.
 - یافته‌های جدید D-OPS-008 (race تخصیص چله/ماشین در برابر نخ سالن) و D-OPS-009 (race فاکتور خروج در برابر حذف طاقه) در Defect Register ثبت شدند.
 - Merge/Deployment/Production/DB زنده همچنان انجام نشده‌اند.
+
+
+## 11. قفل تراکنشی چرخه بارگیری (2026-12-12)
+
+- HEAD کد: `776c3dfd43b4a1205ad5fd119d75b05cb113078d` در PR #144.
+- helper جدید `operational_cycle_go/cmd/server/loading_session_tx.go`: خواندن جلسه با `SELECT ... FOR UPDATE` بر اساس ID یا Token، فقط با کلیدهای مجاز.
+- `confirmLoadingTaghe`: جلسه داخل transaction و پیش از قفل طاقه خوانده می‌شود؛ وضعیت/انقضا مجدداً بررسی می‌شود؛ تأیید برای جلسه لغوشده/تکمیل‌شده با 410 رد می‌شود.
+- `cancelLoadingSession`: خواندن و مجوز مالک/مدیر داخل transaction و تحت قفل جلسه؛ وضعیت فعال کنترل می‌شود؛ RowsAffected باید دقیقاً 1 باشد؛ رزروها فقط پس از انتقال موفق active→cancelled پاک می‌شوند.
+- `outInvoice`: اگر توکن بارگیری دارد، داخل transaction ابتدا ردیف جلسه را قفل و status/invoice/customer/kala را مجدداً اعتبارسنجی می‌کند، سپس طاقه‌ها را قفل می‌کند؛ انتقال active→completed هم RowsAffected=1 را الزام می‌کند.
+- `removeLoadingTaghe`: جلسه را قفل و active/expiry را بررسی می‌کند؛ پس از بسته‌شدن جلسه حذف قلم/رزرو ممنوع است.
+- Lock order همسان برای confirm و invoice: loading session row → salon roll row. مسیر cancel/session cleanup ردیف طاقه را قفل نمی‌کند.
+- تست PostgreSQL جدید `TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice` سه حالت را بازتولید می‌کند: تأیید پس از لغو؛ صدور فاکتور با snapshot لغوشده؛ و درخواست لغو روی جلسه‌ای که به completed تغییر کرده است. تست از قفل واقعی ردیف PostgreSQL در یک pool و handler در pool دوم استفاده می‌کند.
+- CI run `48973561054` برای HEAD `776c3df...`: مرحله Financial tests/PostgreSQL migration = SUCCESS؛ Operational tests = SUCCESS؛ Portal tests = SUCCESS؛ مراحل UI/Telegram/Compose/Kustomize هنوز در زمان Snapshot تکمیل نشده‌اند.
+- Firewall run `48973561020` برای HEAD `776c3df...`: SUCCESS؛ guard self-tests، guards و Portal auth smoke پاس شدند.
+- یافته جدید `D-OPS-010` ثبت شد؛ evidence تست عملیاتی PASS است، اما full CI برای HEAD فعلی هنوز PENDING.
+- هیچ Merge/Deployment/Production/DB زنده‌ای انجام نشده است.
