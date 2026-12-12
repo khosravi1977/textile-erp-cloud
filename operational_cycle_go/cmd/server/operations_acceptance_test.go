@@ -755,3 +755,46 @@ func TestAcceptanceChelleEditRejectsDuplicateNumberInsideTransaction(t *testing.
 		t.Fatalf("rejected duplicate chelle edit changed the row: shom=%q err=%v", saved, err)
 	}
 }
+
+
+func TestAcceptanceGereCannotMoveUsedChelleToAnotherMachine(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	chelleID := seedChelle(t, f, "CH-GERE-IMMUTABLE", 30, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+
+	// A hall-yarn movement makes the current machine/beam assignment part of
+	// the operational history; moving the same beam would detach that history.
+	requireStatus(t, callOperationalJSON(t, f.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+		"machine": "M-1", "ham_nakh": "HB-1", "weight": 10,
+		"chelle_id": chelleID, "mosh_name": "مالک الف", "nakh_name": "نخ A",
+		"vor_khor": "vorud",
+	}), http.StatusOK)
+
+	var gereID int64
+	if err := f.app.queryRow(`SELECT MAX(id_gere) FROM gere WHERE chelle_id_gere=?`, chelleID).Scan(&gereID); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.gere, http.MethodPost, "/api/gere", map[string]any{
+		"id": gereID, "gerezan_id": f.tierID, "chelle_id": chelleID, "machine": "M-2",
+	}), http.StatusConflict)
+
+	var beamMachine, assignedMachine string
+	if err := f.app.queryRow(`SELECT COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, chelleID).Scan(&beamMachine); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.queryRow(`SELECT COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`, gereID).Scan(&assignedMachine); err != nil {
+		t.Fatal(err)
+	}
+	if normalizeStoredMachine(beamMachine) != "M-1" || normalizeStoredMachine(assignedMachine) != "M-1" {
+		t.Fatalf("used beam assignment changed after rejected edit: chelle=%q gere=%q", beamMachine, assignedMachine)
+	}
+	var movements int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM nakh_salon WHERE chelle_id_nakh_salon=?`, chelleID).Scan(&movements); err != nil {
+		t.Fatal(err)
+	}
+	if movements != 1 {
+		t.Fatalf("expected the original hall-yarn movement to remain, got %d", movements)
+	}
+}
