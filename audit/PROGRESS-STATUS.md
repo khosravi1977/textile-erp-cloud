@@ -147,3 +147,18 @@
 - Defect `D-SEC-001` با severity HIGH به‌روزرسانی شد: `OPEN_BLOCKED_RUNTIME_ROLE_VERIFICATION_AND_MIGRATION_DESIGN`.
 - اصلاح مستقیم Compose یا rotation credentials انجام نشد؛ هر دو API migration را در startup با همان DB connection اجرا می‌کنند. راهکار ایمن نیازمند DB_MIGRATION_USER/owner مستقل، DB_APP_USER runtime، grants روی جداول/sequenceهای موجود و آینده، تصمیم FORCE RLS/ownership، تست tenant context، Stage clone، backup/restore/rollback است.
 - Release Readiness همچنان BLOCKED / NOT READY؛ Production/VPS/DB واقعی تغییر نکرده است.
+
+
+## 13. اصلاح راه‌اندازی مالی و بررسی احراز هویت API key (2026-12-12)
+
+- یافته `D-FIN-001` از حالت OPEN به `FIXED_IN_PR_150_CI_FIREWALL_SUCCESS_REVIEW_PENDING` منتقل شد.
+- PR #150 روی branch مستقل `fix/financial-startup-fail-fast-20261212`، stacked بر PR #146 ساخته شد. خطای Migration یا `EnsureFinancialUsers` اکنون مانع شروع workerها و HTTP listener می‌شود.
+- چهار تست startup اضافه شد: ترتیب Migration قبل از bootstrap؛ توقف bootstrap در خطای Migration؛ بازگرداندن خطای bootstrap؛ و رد callbackهای nil.
+- CI run `48980738414` برای HEAD `715aeee5e4a526aed31bda36525b9b2bf1d4dc79`: **SUCCESS**. مراحل Financial tests/PostgreSQL migration، Operational tests، Portal، UI regression، buildها، Telegram، Docker Compose و Kustomize همگی موفق.
+- Firewall run `48980738442`: **SUCCESS**؛ guards، Portal firewall smoke و commit-lint موفق.
+- PR #150 هنوز Draft/Open است؛ review مستقل و ترتیب ادغام زنجیره #146 هنوز باز است. هیچ Merge یا Production deploy انجام نشده است.
+- در PR #143 تست قدیمی ویرایش هزینه پس از mitigation با تست ثبت اولیه جایگزین شد؛ تست جداگانه fail-closed برای edit/delete حفظ شد. HEAD جدید `05307aa078e60266714630a33ecbaf41bee3276a`؛ CI run `48980993842` و Firewall run `48980993883` در زمان این ثبت هنوز در جریان‌اند؛ Operational tests و همه Firewall guardها تا این لحظه موفق‌اند.
+- یافته `D-SEC-002` ثبت شد: شاخه `FINANCIAL_API_KEY` در `resolveIdentity`، tenant/user/role را از headerهای درخواست می‌گیرد و برای company/user و role fallbackهای 1/admin دارد. این مسیر در صورت فعال بودن، به کلید و tenant ثابت محدود نیست. پیکربندی زنده Production **UNVERIFIED** است و این میان‌بُر در manifestهای استقرار بررسی‌شده نمونه/فعال‌سازی نشده است؛ بنابراین بهره‌برداری فعلی یا نشت واقعی tenant ادعا نمی‌شود.
+- اقدام امن: use-case این مسیر و متغیرهای runtime باید احراز شود؛ در صورت نیاز، API key به tenant و role ثابت map شود. حذف فوری بدون شناسایی مصرف‌کننده انجام نشد.
+- D-SEC-001 همچنان Release Gate blocker است: نقش واقعی PostgreSQL روی VPS، backup/restore Stage و rollout کم‌دسترسی احراز نشده‌اند.
+- Reviewer A/B مستقل هنوز PENDING است. Production E2E، backup restore و reconciliation داده واقعی BLOCKED باقی مانده‌اند.
