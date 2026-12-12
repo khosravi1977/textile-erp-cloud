@@ -69,6 +69,19 @@
 6. تطبیق موجودی افتتاحیه، ورودی‌ها، خروجی‌ها، چله، نخ سالن، مصرف، ضایعات، طاقه و فاکتور خروج انجام شود.
 7. خروجی کنترل اختلاف باید شامل کلید هویت، واحد اصلی، سند مبدأ، سند مقصد و evidence باشد.
 
+## فاز A تکمیلی — چرخه بارگیری و لغو هم‌زمان (PR #144)
+
+| اولویت | مورد | اقدام | پذیرش |
+|---|---|---|---|
+| P0 | تأیید بارکد بعد از لغو جلسه | خواندن/قفل جلسه با SELECT FOR UPDATE پیش از قفل طاقه؛ اعتبارسنجی status و expiry داخل transaction | تأیید پس از لغو 410؛ بدون reservation یا session item تازه |
+| P0 | صدور فاکتور با snapshot قدیمی جلسه | قفل جلسه قبل از قفل طاقه‌ها؛ بررسی مجدد invoice/customer/kala/status؛ RowsAffected برای active→completed | جلسه لغوشده فاکتور نگیرد؛ invoice و session completion اتمیک باشند |
+| P0 | لغو جلسه پس از تکمیل | قفل جلسه و بررسی مالک/وضعیت داخل transaction؛ RowsAffected باید 1 باشد | لغو جلسه completed با 410 رد شود؛ رزروها فقط بعد از لغو موفق حذف شوند |
+| P1 | حذف یک قلم از بارگیری | قفل و اعتبارسنجی فعال بودن جلسه قبل از حذف item/reservation | جلسه بسته‌شده قلم یا رزرو جدید را تغییر ندهد |
+
+**Lock order:** تمام write pathهای بارگیری/فاکتور ابتدا ردیف `loading_sessions` را قفل می‌کنند و سپس به سراغ ردیف‌های `salon` می‌روند. مسیرهای cancellation/cleanup فقط ردیف جلسه و رزروها را لمس می‌کنند و نباید بعد از قفل جلسه برای قفل طاقه تلاش کنند.
+
+**Regression:** `TestPostgresLoadingSessionRowLockSerializesConfirmCancelAndInvoice` سه حالت stale snapshot را با دو pool مستقل PostgreSQL و lock کنترل‌شده اجرا می‌کند. مرحله Operational tests روی HEAD `776c3df...` موفق است؛ کل CI/Firewall برای HEAD فعلی هنوز باید تکمیل شود.
+
 ## Release Gate
 
 Merge فقط وقتی مجاز است که:
