@@ -4514,22 +4514,33 @@ func operationalPortalMenusForKeys(keys []string) []map[string]any {
 }
 
 func validatePortalProductionConfig(adminPassword, sessionSecret, financialJWTKey, operationalSessionSecret string) {
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") {
-		return
+	if err := portalProductionConfigError(os.Getenv("APP_ENV"), adminPassword, sessionSecret, financialJWTKey, operationalSessionSecret); err != nil {
+		log.Fatal(err)
 	}
-	if len(strings.TrimSpace(adminPassword)) < 16 || strings.Contains(strings.ToLower(adminPassword), "change_this") || adminPassword == "admin123" {
-		log.Fatal("PORTAL_ADMIN_PASSWORD must contain at least 16 secure characters in production")
+}
+
+func portalProductionConfigError(appEnv, adminPassword, sessionSecret, financialJWTKey, operationalSessionSecret string) error {
+	if !strings.EqualFold(strings.TrimSpace(appEnv), "production") {
+		return nil
+	}
+	adminPassword = strings.TrimSpace(adminPassword)
+	adminLower := strings.ToLower(adminPassword)
+	if len(adminPassword) < 16 || strings.Contains(adminLower, "change_this") || strings.Contains(adminLower, "replace_with") || adminLower == "admin123" {
+		return fmt.Errorf("PORTAL_ADMIN_PASSWORD must contain at least 16 secure characters in production")
 	}
 	values := map[string]string{
 		"PORTAL_SESSION_SECRET":       sessionSecret,
 		"PORTAL_FINANCIAL_JWT_SECRET": financialJWTKey,
 		"PORTAL_OPERATIONAL_SECRET":   operationalSessionSecret,
 	}
-	for key, value := range values {
-		if len(strings.TrimSpace(value)) < 32 || strings.Contains(strings.ToLower(value), "change_this") || value == "admin123" {
-			log.Fatalf("%s must contain at least 32 secure characters in production", key)
+	for key, raw := range values {
+		value := strings.TrimSpace(raw)
+		lower := strings.ToLower(value)
+		if len([]byte(value)) < 32 || strings.Contains(lower, "change_this") || strings.Contains(lower, "replace_with") || lower == "admin123" {
+			return fmt.Errorf("%s must contain at least 32 secure characters in production", key)
 		}
 	}
+	return nil
 }
 
 func (a *portalApp) projectTarget(projectKey string) string {
