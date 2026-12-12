@@ -39,6 +39,9 @@ type app struct {
 	sessions      map[string]sessionInfo
 	mu            sync.Mutex
 	dbMu          sync.Mutex
+	// searchPathSetter is nil in production; tests use it to inject PostgreSQL
+	// tenant-selection failures without requiring a live database fault.
+	searchPathSetter func(string) error
 }
 
 type sessionInfo struct {
@@ -260,6 +263,9 @@ func (a *app) setSearchPath(schema string) error {
 	if a.dialect != "postgres" {
 		return nil
 	}
+	if a.searchPathSetter != nil {
+		return a.searchPathSetter(schema)
+	}
 	schema = strings.TrimSpace(schema)
 	if schema == "" {
 		schema = a.defaultSchema
@@ -409,14 +415,41 @@ func (a *app) serializeDatabaseAccess(next http.Handler) http.Handler {
 		}
 		a.dbMu.Lock()
 		defer a.dbMu.Unlock()
-		_ = a.setSearchPath(a.defaultSchema)
-		if session, ok := a.currentSession(r); ok && strings.TrimSpace(session.Schema) != "" {
-			if err := a.setSearchPath(session.Schema); err != nil {
+
+		// Always prove that the shared connection is back in the default
+		// schema before resolving or serving a request. Continuing after this
+		// reset fails could run a sessionless endpoint against the previous
+		// tenant's schema.
+		if err := a.setSearchPath(a.defaultSchema); err != nil {
+			log.Printf("CRITICAL: operational default search_path reset failed; request rejected: %v", err)
+			fail(w, http.StatusInternalServerError, "tenant database is unavailable")
+			return
+		}
+
+		sessionSchema := ""
+		if session, ok := a.currentSession(r); ok {
+			sessionSchema = strings.TrimSpace(session.Schema)
+		}
+		if sessionSchema != "" {
+			if err := a.setSearchPath(sessionSchema); err != nil {
+				resetErr := a.setSearchPath(a.defaultSchema)
+				if resetErr != nil {
+					log.Printf("CRITICAL: failed to restore default search_path after tenant selection failure: %v", resetErr)
+				}
+				log.Printf("operational tenant search_path selection failed for schema %q: %v", sessionSchema, err)
 				fail(w, http.StatusInternalServerError, "tenant database is unavailable")
 				return
 			}
 		}
-		defer func() { _ = a.setSearchPath(a.defaultSchema) }()
+
+		defer func() {
+			if err := a.setSearchPath(a.defaultSchema); err != nil {
+				// The current response may already be committed. The next request
+				// performs a mandatory pre-handler reset and will fail closed if
+				// the shared connection has not recovered.
+				log.Printf("CRITICAL: operational search_path cleanup failed after request: %v", err)
+			}
+		}()
 		next.ServeHTTP(w, r)
 	})
 }
