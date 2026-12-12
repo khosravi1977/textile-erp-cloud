@@ -569,7 +569,7 @@ func TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock(t *testing.T) {
 
 	// Simulate the competing gere transaction while it owns the same lock:
 	// the assignment row and chelle's active machine both move M-1 -> M-2.
-	if _, err := lockTx.Exec(`UPDATE gere SET machin_gere='M-2' WHERE id_gere=?`, gereID); err != nil {
+	if _, err := lockTx.Exec(`UPDATE gere SET machin_gere='M-2' WHERE id_gere=$1`, gereID); err != nil {
 		_ = lockTx.Rollback()
 		t.Fatalf("move gere assignment: %v", err)
 	}
@@ -577,7 +577,7 @@ func TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock(t *testing.T) {
 		_ = lockTx.Rollback()
 		t.Fatalf("clear target machine beam: %v", err)
 	}
-	if _, err := lockTx.Exec(`UPDATE chelle SET machin_chelle='M-2' WHERE id_chelle=? AND COALESCE(machin_chelle,'') IN ('','M-2')`, chelleID); err != nil {
+	if _, err := lockTx.Exec(`UPDATE chelle SET machin_chelle='M-2' WHERE id_chelle=$1 AND COALESCE(machin_chelle,'') IN ('','M-2')`, chelleID); err != nil {
 		_ = lockTx.Rollback()
 		t.Fatalf("activate moved beam: %v", err)
 	}
