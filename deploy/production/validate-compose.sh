@@ -19,6 +19,18 @@ docker compose \
   --file "$root/deploy/production/compose.images.yaml" \
   config > "$rendered"
 
+portal_config="$(
+  awk '
+    /^  portal:$/ { in_portal = 1; next }
+    in_portal && /^  [[:alnum:]_-]+:$/ { exit }
+    in_portal { print }
+  ' "$rendered"
+)"
+if ! printf '%s\n' "$portal_config" | grep -Eq '^[[:space:]]*APP_ENV:[[:space:]]*production$'; then
+  echo "portal service must set APP_ENV=production to enforce production secret validation" >&2
+  exit 1
+fi
+
 for path in \
   "$root/financial/deploy/prometheus/prometheus.yml" \
   "$root/financial/deploy/grafana/provisioning" \
@@ -27,4 +39,4 @@ for path in \
   grep -Fq "source: $path" "$rendered"
 done
 
-echo "production compose paths verified"
+echo "production compose paths and portal security mode verified"

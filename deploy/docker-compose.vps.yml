@@ -167,6 +167,7 @@ services:
       - path: ${TEXTILE_WEAVING_ENV_FILE:-/var/tmp/textile-weaving.env}
         required: false
     environment:
+      APP_ENV: production
       PORTAL_PUBLIC_BASE: ${PORTAL_PUBLIC_BASE}
       PORTAL_COOLER_STORE_URL: ${PORTAL_COOLER_STORE_URL}
       PORTAL_COOLER_STORE_SECRET: ${PORTAL_COOLER_STORE_SECRET}
