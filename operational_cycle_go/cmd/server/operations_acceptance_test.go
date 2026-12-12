@@ -315,6 +315,27 @@ func TestAcceptanceProductionEditDeleteRebuildsConsumptionAndUsesSession(t *test
 	if err := f.app.queryRow(`SELECT COALESCE(chelle_id_salon,0) FROM salon WHERE id_salon=?`, payload.ID).Scan(&savedChelleID); err != nil || savedChelleID != chelleID {
 		t.Fatalf("production did not retain the internal chelle id: id=%d err=%v", savedChelleID, err)
 	}
+	rollCode := fmt.Sprint(payload.ID)
+	if _, err := f.app.exec(`INSERT INTO f_khor(taghe_cod_f_khor,shom_f_khor) VALUES(?,?)`, rollCode, "INV-TEST"); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, fmt.Sprintf("/api/salon/%d", payload.ID), nil), http.StatusConflict)
+	var retained int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM salon WHERE id_salon=?`, payload.ID).Scan(&retained); err != nil || retained != 1 {
+		t.Fatalf("invoiced roll was removed: count=%d err=%v", retained, err)
+	}
+	if _, err := f.app.exec(`DELETE FROM f_khor WHERE taghe_cod_f_khor=?`, rollCode); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.exec(`INSERT INTO loading_session_items(session_id,taghe_code,confirmed_by,confirmed_at) VALUES('session-test',?,9,'2026-12-12T10:00:00Z')`, rollCode); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, fmt.Sprintf("/api/salon/%d", payload.ID), nil), http.StatusConflict)
+	if _, err := f.app.exec(`DELETE FROM loading_session_items WHERE taghe_code=?`, rollCode); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, "/api/salon/not-a-number", nil), http.StatusBadRequest)
+	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, "/api/salon/999999", nil), http.StatusNotFound)
 	requireStatus(t, callOperationalJSON(t, f.app.salonByPath, http.MethodDelete, fmt.Sprintf("/api/salon/%d", payload.ID), nil), http.StatusOK)
 	_ = f.app.queryRow(`SELECT total_weight FROM machine_consumption WHERE machine='M-1' AND shom_chelle='CH-1'`).Scan(&total)
 	if total != 0 {
@@ -381,4 +402,95 @@ func TestAcceptanceReportsRespondAndUnauthorizedRequestsAreRejected(t *testing.T
 	unauthorized := httptest.NewRecorder()
 	mux.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/api/management-report", nil))
 	requireStatus(t, unauthorized, http.StatusUnauthorized)
+}
+
+
+func TestAcceptanceNakhSalonUsesCurrentLockedWarehouseBalance(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	chelleID := seedChelle(t, f, "CH-LOCK", 40, f.beamID)
+	assignChelle(t, f, chelleID, "M-1")
+
+	post := func(weight float64, status int) {
+		t.Helper()
+		response := callOperationalJSON(t, f.app.nakhSalon, http.MethodPost, "/api/nakh-salon", map[string]any{
+			"machine": "M-1", "ham_nakh": "HB-1", "weight": weight, "chelle_id": chelleID,
+			"mosh_name": "مالک الف", "nakh_name": "نخ A", "vor_khor": "vorud",
+		})
+		requireStatus(t, response, status)
+	}
+	post(30, http.StatusOK)
+	post(20, http.StatusBadRequest)
+
+	balance := f.app.warehouseYarnBalance("مالک الف", "HB-1", "نخ A", 0, 0)
+	if balance < 9.999 || balance > 10.001 {
+		t.Fatalf("warehouse balance did not reflect the committed hall allocation: %.3f", balance)
+	}
+}
+
+func TestAcceptanceYarnReceiptCannotBeEditedBelowAlreadyAllocatedStock(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	var receiptID int64
+	if err := f.app.queryRow(`SELECT MAX(id_nakh_vor) FROM nakh_vor`).Scan(&receiptID); err != nil {
+		t.Fatal(err)
+	}
+	response := callOperationalJSON(t, f.app.nakhVor, http.MethodPost, "/api/nakh-vor", map[string]any{
+		"id": receiptID, "hambaft": "HB-1", "weight": 50, "mosh_id": f.ownerID, "nakh_id": f.yarnAID,
+	})
+	requireStatus(t, response, http.StatusConflict)
+	var retained float64
+	if err := f.app.queryRow(`SELECT w_vor_nakh_vor FROM nakh_vor WHERE id_nakh_vor=?`, receiptID).Scan(&retained); err != nil || retained != 100 {
+		t.Fatalf("rejected receipt edit changed stock: weight=%.3f err=%v", retained, err)
+	}
+}
+
+func TestAcceptanceResetCycleIsAdminOnlyAndAtomic(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+
+	callAs := func(role string) *httptest.ResponseRecorder {
+		t.Helper()
+		login := httptest.NewRecorder()
+		if err := f.app.createSession(login, httptest.NewRequest(http.MethodPost, "/api/login", nil), sessionInfo{
+			UserID: 9, Username: "reset-test", Role: role,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		body := bytes.NewBufferString(`{"confirm":"پاک شود"}`)
+		request := httptest.NewRequest(http.MethodPost, "/api/reset-cycle", body)
+		request.AddCookie(login.Result().Cookies()[0])
+		response := httptest.NewRecorder()
+		f.app.resetCycle(response, request)
+		return response
+	}
+
+	requireStatus(t, callAs("manager"), http.StatusForbidden)
+	var count int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM nakh_vor`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("non-admin reset changed data: count=%d err=%v", count, err)
+	}
+
+	requireStatus(t, callAs("admin"), http.StatusOK)
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM nakh_vor`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("admin reset did not complete: count=%d err=%v", count, err)
+	}
+}
+
+func TestAcceptanceYarnReceiptDeleteCannotRemoveAlreadyAllocatedQuantity(t *testing.T) {
+	f := newOperationalFixture(t)
+	seedYarnInbound(t, f, f.yarnAID, 100)
+	seedWarperExit(t, f, "نخ A", 60)
+	var receiptID int64
+	if err := f.app.queryRow(`SELECT MAX(id_nakh_vor) FROM nakh_vor`).Scan(&receiptID); err != nil {
+		t.Fatal(err)
+	}
+	response := callOperationalJSON(t, f.app.nakhVorByID, http.MethodDelete, fmt.Sprintf("/api/nakh-vor/%d", receiptID), nil)
+	requireStatus(t, response, http.StatusConflict)
+	var count int
+	if err := f.app.queryRow(`SELECT COUNT(*) FROM nakh_vor WHERE id_nakh_vor=?`, receiptID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("allocated yarn receipt was deleted: count=%d err=%v", count, err)
+	}
 }
