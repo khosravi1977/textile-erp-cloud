@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -323,5 +324,75 @@ func TestPostgresOperationalConcurrentYarnAllocationUsesSharedLock(t *testing.T)
 	}
 	if math.Abs(allocated-60) > 0.001 {
 		t.Fatalf("hall allocation total is %.3fkg; want 60kg", allocated)
+	}
+}
+
+
+func TestOperationalSearchPathDefaultResetFailureRejectsRequest(t *testing.T) {
+	application := &app{
+		dialect: "postgres",
+		defaultSchema: "tenant_default",
+		searchPathSetter: func(schema string) error {
+			return errors.New("injected search_path reset failure")
+		},
+		sessions: map[string]sessionInfo{},
+	}
+	handlerCalled := false
+	handler := application.serializeDatabaseAccess(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerCalled = true
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when default schema reset fails, got %d: %s", response.Code, response.Body.String())
+	}
+	if handlerCalled {
+		t.Fatal("request handler ran after default schema reset failed")
+	}
+}
+
+func TestOperationalSearchPathTenantSelectionFailureRejectsRequest(t *testing.T) {
+	var calls []string
+	application := &app{
+		dialect: "postgres",
+		defaultSchema: "tenant_default",
+		sessions: map[string]sessionInfo{"session-token": {Schema: "tenant_requested"}},
+		searchPathSetter: func(schema string) error {
+			calls = append(calls, schema)
+			if schema == "tenant_requested" {
+				return errors.New("injected tenant selection failure")
+			}
+			return nil
+		},
+	}
+	handlerCalled := false
+	handler := application.serializeDatabaseAccess(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerCalled = true
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	request.AddCookie(&http.Cookie{Name: "operational_session", Value: "session-token"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when tenant schema selection fails, got %d: %s", response.Code, response.Body.String())
+	}
+	if handlerCalled {
+		t.Fatal("request handler ran after tenant schema selection failed")
+	}
+	want := []string{"tenant_default", "tenant_requested", "tenant_default"}
+	if len(calls) != len(want) {
+		t.Fatalf("unexpected search_path calls: got %#v want %#v", calls, want)
+	}
+	for i := range want {
+		if calls[i] != want[i] {
+			t.Fatalf("unexpected search_path call order: got %#v want %#v", calls, want)
+		}
 	}
 }
