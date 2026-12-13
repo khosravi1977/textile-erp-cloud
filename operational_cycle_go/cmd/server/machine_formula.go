@@ -86,7 +86,11 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 				ON CONFLICT(machine) DO UPDATE SET tar_percent=excluded.tar_percent, pod_percent=excluded.pod_percent, tozih_formul=excluded.tozih_formul`, p.Machine, p.TarPercent, p.PodPercent, p.Tozih)
 		}
 		beams, rolls := int64(0), int64(0)
-		if err == nil && scope != formulaApplyNone && percentagesChanged && sameMachine {
+		// The apply scope is an explicit, confirmed instruction from the user, so
+		// it must run even when the percentages were already saved unchanged in an
+		// earlier request. Tying it to percentagesChanged silently ignored the
+		// roll-out after a first plain save stored the new values.
+		if err == nil && scope != formulaApplyNone && sameMachine {
 			beams, rolls, err = a.applyMachineFormulaTx(tx, p.Machine, previousTar, previousPod, p.TarPercent, p.PodPercent, scope)
 		}
 		if err == nil {
@@ -103,7 +107,7 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, err.Error())
 			return
 		}
-		writeJSON(w, record{"success": true, "message": formulaSaveMessage(scope, percentagesChanged, beams, rolls), "beams": beams, "rolls": rolls})
+		writeJSON(w, record{"success": true, "message": formulaSaveMessage(scope, beams, rolls), "beams": beams, "rolls": rolls})
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -131,12 +135,12 @@ func normalizeFormulaApplyScope(value string) string {
 	}
 }
 
-func formulaSaveMessage(scope string, percentagesChanged bool, beams, rolls int64) string {
-	if scope == formulaApplyNone || !percentagesChanged {
+func formulaSaveMessage(scope string, beams, rolls int64) string {
+	if scope == formulaApplyNone {
 		return "فرمول پیش‌فرض ماشین ذخیره شد"
 	}
 	if beams == 0 && rolls == 0 {
-		return "فرمول پیش‌فرض ماشین ذخیره شد؛ چله یا طاقه‌ای با درصدهای قبلی برای اصلاح پیدا نشد"
+		return "فرمول پیش‌فرض ماشین ذخیره شد؛ چله یا طاقه‌ای برای اعمال پیدا نشد"
 	}
 	return fmt.Sprintf("فرمول پیش‌فرض ماشین ذخیره شد و روی %d چله و %d طاقه ثبت‌شده اعمال شد", beams, rolls)
 }
