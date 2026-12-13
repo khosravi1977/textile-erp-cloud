@@ -4274,7 +4274,7 @@ function Table({ rows, columns, onEdit, onDelete, hideActions = false }) {
 
   if (!rows?.length) return <div className="empty">داده‌ای برای نمایش وجود ندارد.</div>;
 
-  return <div className="table-wrap"><table><thead><tr>{columns.map(c => <th key={c[0]}>{c[1]}</th>)}{!hideActions && <th>عملیات</th>}</tr></thead><tbody>{rows.map((r, i) => <tr key={r.id || `${r.machine}-${r.shom_chelle}-${i}`}>{columns.map(c => <td key={c[0]}>{display(machineKey(c[0]) ? normalizeMachineNumber(r[c[0]]) : r[c[0]])}</td>)}{!hideActions && <td className="table-actions"><button onClick={() => onEdit(r)}>ویرایش</button><button className="ghost" onClick={() => onDelete(r.id)}>حذف</button></td>}</tr>)}</tbody></table></div>;
+  return <div className="table-wrap"><table><thead><tr>{columns.map(c => <th key={c[0]}>{c[1]}</th>)}{!hideActions && <th>عملیات</th>}</tr></thead><tbody>{rows.map((r, i) => <tr key={r.id || `${r.machine}-${r.shom_chelle}-${i}`}>{columns.map(c => <td key={c[0]}>{display(machineKey(c[0]) ? normalizeMachineNumber(r[c[0]]) : r[c[0]], c[0])}</td>)}{!hideActions && <td className="table-actions"><button onClick={() => onEdit(r)}>ویرایش</button><button className="ghost" onClick={() => onDelete(r.id)}>حذف</button></td>}</tr>)}</tbody></table></div>;
 
 }
 
@@ -4283,13 +4283,16 @@ function Table({ rows, columns, onEdit, onDelete, hideActions = false }) {
 function Input({ label, value, onChange, onBlur, type = 'text', list, disabled = false, hint = '', basicKind = '', basicValue = 'name', refreshLookups, notify }) {
 
   const id = `list-${label.replaceAll(' ', '-')}`;
+  const inputValue = /وزن|weight/i.test(label) && value !== '' && value != null && Number.isFinite(Number(value))
+    ? Number(value).toFixed(2)
+    : value;
 
   return <label className="lookup-field">
     <span className="lookup-head">
       <span>{label}</span>
       {basicKind && <button type="button" className="lookup-add" title={`افزودن ${basicTitleByKind[basicKind] || 'مورد'}`} onClick={() => quickAddBasic(basicKind, refreshLookups, notify, onChange, basicValue)}>+</button>}
     </span>
-    <input type={type} value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)} onBlur={onBlur ? e => onBlur(e.target.value) : undefined} list={list ? id : undefined} />
+    <input type={type} value={inputValue ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)} onBlur={onBlur ? e => onBlur(e.target.value) : undefined} list={list ? id : undefined} />
     {list && <datalist id={id}>{list.map(x => <option key={x} value={x} />)}</datalist>}
     {hint && <small className="field-hint">{hint}</small>}
   </label>;
@@ -4319,7 +4322,7 @@ function printReport(title, rows, columns) {
 
   const head = columns.map(c => `<th>${safe(c[0] === 'mablagh' ? c[1] + ' (ریال)' : c[1])}</th>`).join('');
 
-  const body = rows.map(r => `<tr>${columns.map(c => `<td>${safe(display(r[c[0]]))}</td>`).join('')}</tr>`).join('');
+  const body = rows.map(r => `<tr>${columns.map(c => `<td>${safe(display(r[c[0]], c[0]))}</td>`).join('')}</tr>`).join('');
 
   const totals = monetaryColumnTotals(rows, columns);
 
@@ -4401,7 +4404,7 @@ function printInvoiceTaghes(form) {
 
   const head = columns.map(c => `<th>${safe(c[1])}</th>`).join('');
 
-  const body = rows.map(r => `<tr>${columns.map(c => `<td>${safe(display(r[c[0]]))}</td>`).join('')}</tr>`).join('');
+  const body = rows.map(r => `<tr>${columns.map(c => `<td>${safe(display(r[c[0]], c[0]))}</td>`).join('')}</tr>`).join('');
 
   const meta = [
 
@@ -4567,7 +4570,11 @@ function roleName(role) {
 
 }
 
-function display(v) {
+function display(v, key = '') {
+
+  if (typeof v === 'number' && /(?:weight|inventory|balance|remaining|used|waste|available|shortage|chelle_weight|pod_assigned|tar_used|pod_used|total_used|total_available|leftover_pod)/i.test(key)) {
+    return v.toLocaleString('fa-IR', { maximumFractionDigits: 2 });
+  }
 
   if (v === 'vorud' || v === 'ورودي') return 'ورود';
 

@@ -88,10 +88,10 @@ func (a *app) readSalonMaterialStock(tx *sql.Tx, machine string, chelleID int64,
 }
 
 func (stock salonMaterialStock) rollConflict(after salonMaterialStock) string {
-	if after.warpBalance < math.Min(0, stock.warpBalance)-salonWeftEpsilon {
+	if after.warpBalance < math.Min(0, stock.warpBalance)-salonWeightToleranceKg {
 		return fmt.Sprintf("مانده تار این چله کافی نیست؛ پیش از ثبت، وزن چله و مصرف قبلی را بررسی کنید. مانده تار %.3f کیلوگرم", math.Max(stock.warpBalance, 0))
 	}
-	if after.weftBalance() < math.Min(0, stock.weftBalance())-salonWeftEpsilon {
+	if after.weftBalance() < math.Min(0, stock.weftBalance())-salonWeightToleranceKg {
 		return fmt.Sprintf("مانده پود روی ماشین پس از کسر ضایعات ثبت‌شده کافی نیست؛ مانده %.3f کیلوگرم", math.Max(stock.weftBalance(), 0))
 	}
 	return ""
@@ -127,7 +127,7 @@ func (key hallStockKey) sameBatch(other hallStockKey) bool {
 }
 
 func (a *app) hallReductionConflict(tx *sql.Tx, key hallStockKey, reduction float64) (string, error) {
-	if reduction <= salonWeftEpsilon {
+	if reduction <= salonWeightToleranceKg {
 		return "", nil
 	}
 	if key.chelleID == 0 || key.machine == "" || key.code == "" {
@@ -196,6 +196,10 @@ func (a *app) carryoverBatches(tx *sql.Tx, machine string, chelleID int64, shom 
 		var batch carryoverBatch
 		if err := rows.Scan(&batch.code, &batch.yarn, &batch.owner, &batch.weight); err != nil {
 			return nil, err
+		}
+		batch.weight = roundKilogram(batch.weight)
+		if batch.weight <= 0 {
+			continue
 		}
 		if batch.owner == "" || batch.yarn == "" {
 			return nil, errAmbiguousWeftCarryover
