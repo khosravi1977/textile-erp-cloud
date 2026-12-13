@@ -3609,62 +3609,6 @@ func (a *app) productionWasteByID(w http.ResponseWriter, r *http.Request) {
 	writeSave(w, tx.Commit())
 }
 
-func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		rows, err := a.query(`SELECT id_formul, machine, COALESCE(tar_percent,50), COALESCE(pod_percent,50), COALESCE(tozih_formul,'') FROM machine_formul ORDER BY CAST(machine AS REAL), machine`)
-		writeRows(w, rows, err, []string{"id", "machine", "tar_percent", "pod_percent", "tozih"})
-	case http.MethodPost:
-		var p struct {
-			ID         int64   `json:"id"`
-			Machine    string  `json:"machine"`
-			TarPercent float64 `json:"tar_percent"`
-			PodPercent float64 `json:"pod_percent"`
-			Tozih      string  `json:"tozih"`
-		}
-		if !decode(w, r, &p) {
-			return
-		}
-		machine, machineErr := canonicalMachineNumber(p.Machine)
-		if machineErr != nil {
-			fail(w, 400, machineErr.Error())
-			return
-		}
-		p.Machine = machine
-		if p.Machine == "" || p.TarPercent < 0 || p.PodPercent < 0 || absFloat((p.TarPercent+p.PodPercent)-100) > 0.001 {
-			fail(w, 400, "جمع درصد تار و پود باید دقیقاً ۱۰۰ باشد")
-			return
-		}
-		tx, err := a.db.Begin()
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-		defer tx.Rollback()
-		oldMachine := ""
-		if p.ID > 0 {
-			_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,'') FROM machine_formul WHERE id_formul=?`, p.ID).Scan(&oldMachine)
-			_, err = txExec(a.dialect, tx, `UPDATE machine_formul SET machine=?, tar_percent=?, pod_percent=?, tozih_formul=? WHERE id_formul=?`, p.Machine, p.TarPercent, p.PodPercent, p.Tozih, p.ID)
-		} else {
-			_, err = txExec(a.dialect, tx, `INSERT INTO machine_formul (machine, tar_percent, pod_percent, tozih_formul) VALUES (?,?,?,?)
-				ON CONFLICT(machine) DO UPDATE SET tar_percent=excluded.tar_percent, pod_percent=excluded.pod_percent, tozih_formul=excluded.tozih_formul`, p.Machine, p.TarPercent, p.PodPercent, p.Tozih)
-		}
-		if err == nil {
-			err = a.rebuildMachineConsumptionTx(tx, p.Machine)
-		}
-		if err == nil && oldMachine != "" && oldMachine != p.Machine {
-			err = a.rebuildMachineConsumptionTx(tx, oldMachine)
-		}
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-		writeSave(w, tx.Commit())
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
 func (a *app) formulaByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -4883,7 +4827,7 @@ func (a *app) productionByMachine(date string) []record {
 		FROM salon
 		WHERE tarikh_salon=?
 		GROUP BY machin_salon
-		ORDER BY CAST(machin_salon AS REAL), machin_salon`, date)
+		ORDER BY `+machineOrder(a.dialect, "machin_salon"), date)
 	if err != nil {
 		return []record{}
 	}
@@ -5093,7 +5037,7 @@ func (a *app) monthProduction(month string) []record {
 		FROM salon
 		WHERE SUBSTR(tarikh_salon,1,7)=?
 		GROUP BY machin_salon
-		ORDER BY CAST(machin_salon AS REAL), machin_salon`, month)
+		ORDER BY `+machineOrder(a.dialect, "machin_salon"), month)
 	if err != nil {
 		return []record{}
 	}
