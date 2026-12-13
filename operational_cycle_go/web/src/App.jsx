@@ -2652,27 +2652,55 @@ function MachineFormulas({ notify }) {
 
     endpoint="/formulas"
 
-    empty={{ machine: '', tar_percent: 50, pod_percent: 50, tozih: '' }}
+    empty={{ machine: '', tar_percent: 50, pod_percent: 50, tozih: '', apply_existing: 'none' }}
 
     notify={notify}
 
     filters={[['machine','ماشین']]}
 
-    mapEdit={row => ({ id: row.id, machine: row.machine || '', tar_percent: Number(row.tar_percent || 0), pod_percent: Number(row.pod_percent || 0), tozih: row.tozih || '' })}
+    mapEdit={row => ({ id: row.id, machine: row.machine || '', tar_percent: Number(row.tar_percent || 0), pod_percent: Number(row.pod_percent || 0), tozih: row.tozih || '', apply_existing: 'none' })}
+
+    beforeSave={form => {
+
+      const scope = form.apply_existing || 'none';
+
+      if (scope === 'none') return form;
+
+      const target = scope === 'all'
+
+        ? 'همه چله‌ها و طاقه‌های ثبت‌شده این ماشین'
+
+        : 'فقط چله‌ها و طاقه‌هایی که هنوز روی فرمول قبلی همین ماشین هستند';
+
+      const approved = window.confirm(`درصد جدید (${form.tar_percent}٪ تار / ${form.pod_percent}٪ پود) روی ${target} اعمال شود؟\nمصرف تار و پود ثبت‌شده هم بازمحاسبه می‌شود. این تغییر پس از تایید مشتری یا کاربر انجام شود.`);
+
+      return approved ? form : false;
+
+    }}
 
     renderForm={(form, set) => <>
 
-      <Input label="شماره ماشین" value={form.machine} onChange={v => set('machine', v)} />
+      <Input label="شماره یا نام ماشین" value={form.machine} onChange={v => set('machine', v)} hint="عدد مثل ۷ یا شناسه متنی مثل M-1 و نام ماشین پذیرفته می‌شود." />
 
-      <Input label="درصد پیش‌فرض تار" type="number" value={form.tar_percent} onChange={v => set('tar_percent', Number(v))} hint="فقط پیشنهاد اولیه برای چله جدید است و آمار تولیدهای قبلی را تغییر نمی‌دهد." />
+      <Input label="درصد پیش‌فرض تار" type="number" value={form.tar_percent} onChange={v => set('tar_percent', Number(v))} hint="برای چله جدید پیشنهاد می‌شود؛ جمع تار و پود باید دقیقاً ۱۰۰ باشد." />
 
-      <Input label="درصد پیش‌فرض پود" type="number" value={form.pod_percent} onChange={v => set('pod_percent', Number(v))} hint="نسبت نهایی در سالن تولید برای هر چله و پارچه تأیید می‌شود." />
+      <Input label="درصد پیش‌فرض پود" type="number" value={form.pod_percent} onChange={v => set('pod_percent', Number(v))} hint="نسبت نهایی هر چله در سالن تولید تایید می‌شود." />
 
       <Input label="توضیحات" value={form.tozih} onChange={v => set('tozih', v)} />
 
+      <Select label="اعمال روی محصولات ثبت‌شده" value={form.apply_existing || 'none'} onChange={v => set('apply_existing', v)} items={[
+
+        { id: 'none', name: 'نه؛ فقط چله‌های جدید (پیش‌فرض)' },
+
+        { id: 'matching', name: 'بله؛ فقط چله‌هایی که روی فرمول قبلی این ماشین هستند' },
+
+        { id: 'all', name: 'بله؛ همه چله‌ها و طاقه‌های این ماشین' }
+
+      ]} />
+
     </>}
 
-    columns={[['machine','ماشین'],['tar_percent','درصد تار'],['pod_percent','درصد پود'],['tozih','توضیحات']]}
+    columns={[['machine','ماشین'],['tar_percent','درصد تار'],['pod_percent','درصد پود'],['beams','چله‌های ثبت‌شده'],['rolls','طاقه‌های ثبت‌شده'],['tozih','توضیحات']]}
 
   />;
 
@@ -4164,7 +4192,11 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
     setLoading(true);
 
-    try { setItems(await api(endpoint)); } finally { setLoading(false); }
+    try { setItems(await api(endpoint)); }
+
+    catch (err) { notify && notify(err.message || 'دریافت اطلاعات این بخش انجام نشد'); }
+
+    finally { setLoading(false); }
 
   };
 
@@ -4179,12 +4211,12 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
     if (prepared === false) return;
     setBusy(true);
     try {
-      await api(endpoint, { method: 'POST', body: prepared || form });
+      const saved = await api(endpoint, { method: 'POST', body: prepared || form });
       setForm(empty);
       setEditing(false);
       await load();
-      afterSave && afterSave();
-      notify(editing ? 'ویرایش انجام شد' : 'ثبت انجام شد');
+      afterSave && afterSave(saved);
+      notify(saved?.message || (editing ? 'ویرایش انجام شد' : 'ثبت انجام شد'));
     } catch (err) {
       notify(err.message || 'درخواست ثبت با خطا مواجه شد');
     } finally {
