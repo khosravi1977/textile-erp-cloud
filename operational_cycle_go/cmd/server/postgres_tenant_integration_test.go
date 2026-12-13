@@ -573,6 +573,10 @@ func TestPostgresWasteRevalidatesBeamAfterWaitingForStockLock(t *testing.T) {
 		_ = lockTx.Rollback()
 		t.Fatalf("move gere assignment: %v", err)
 	}
+	if _, err := lockTx.Exec(`UPDATE chelle SET machin_chelle='' WHERE id_chelle=$1 AND machin_chelle='M-1'`, chelleID); err != nil {
+		_ = lockTx.Rollback()
+		t.Fatalf("release previous machine assignment: %v", err)
+	}
 	if _, err := lockTx.Exec(`UPDATE chelle SET machin_chelle='' WHERE machin_chelle='M-2'`); err != nil {
 		_ = lockTx.Rollback()
 		t.Fatalf("clear target machine beam: %v", err)
