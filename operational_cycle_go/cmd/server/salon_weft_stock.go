@@ -8,6 +8,7 @@ import (
 )
 
 const salonWeftEpsilon = 0.000001
+const salonWeightToleranceKg = 0.01
 
 func salonWeftRollScope(machine string, chelleID int64, shom string) (string, []any) {
 	where, args := machineWhere("machin_salon", machine)
@@ -15,8 +16,8 @@ func salonWeftRollScope(machine string, chelleID int64, shom string) (string, []
 		(COALESCE(chelle_id_salon,0)=0 AND TRIM(shom_chelle_salon)=?))`, append(args, chelleID, shom)
 }
 
-const salonWeftRollUsage = `COALESCE(w_salon,0)*COALESCE(pod_percent_salon,50)/100.0`
-const salonWarpRollUsage = `COALESCE(w_salon,0)*COALESCE(tar_percent_salon,50)/100.0`
+const salonWeftRollUsage = `ROUND(COALESCE(w_salon,0)*COALESCE(pod_percent_salon,50)/100.0*100)/100.0`
+const salonWarpRollUsage = `ROUND(COALESCE(w_salon,0)*COALESCE(tar_percent_salon,50)/100.0*100)/100.0`
 
 func salonWeftBalances(machine string, chelleID int64, shom string) (string, []any) {
 	whereAlloc, allocArgs := machineWhere("shom_machin_nakh_salon", machine)
@@ -96,11 +97,11 @@ func (a *app) checkSalonWeftTx(tx *sql.Tx, machine string, chelleID int64, shom,
 			` AND id_salon=? AND TRIM(ham_pod_salon)=?`, append(rollArgs, rollID, hambaft)...).Scan(&previous)
 		if err == nil {
 			available = math.Max(balance+previous, previous)
-			return required <= available+salonWeftEpsilon, available, nil
+			return required <= available+salonWeightToleranceKg, available, nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return false, 0, err
 		}
 	}
-	return available > salonWeftEpsilon && required <= available+salonWeftEpsilon, available, nil
+	return available > salonWeftEpsilon && required <= available+salonWeightToleranceKg, available, nil
 }

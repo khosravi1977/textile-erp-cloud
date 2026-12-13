@@ -4750,14 +4750,14 @@ func (a *app) rebuildConsumptionTx(tx *sql.Tx, machine, shom string) error {
 		_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(MAX(id_chelle),0) FROM chelle WHERE shom_chelle=?`, shom).Scan(&chelleID)
 	}
 	_ = txQueryRow(a.dialect, tx, `SELECT
-		COALESCE(SUM(w_salon),0),
-		COALESCE(SUM(w_salon*COALESCE(tar_percent_salon,50)/100.0),0),
-		COALESCE(SUM(w_salon*COALESCE(pod_percent_salon,50)/100.0),0)
+		COALESCE(SUM(ROUND(COALESCE(w_salon,0)*100)/100.0),0),
+		COALESCE(SUM(ROUND(COALESCE(w_salon,0)*COALESCE(tar_percent_salon,50)/100.0*100)/100.0),0),
+		COALESCE(SUM(ROUND(COALESCE(w_salon,0)*COALESCE(pod_percent_salon,50)/100.0*100)/100.0),0)
 		FROM salon WHERE machin_salon=? AND (chelle_id_salon=? OR (COALESCE(chelle_id_salon,0)=0 AND shom_chelle_salon=?))`, machine, chelleID, shom).Scan(&output, &tarUsed, &podUsed)
 	_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(w_chelle,0) FROM chelle WHERE id_chelle=?`, chelleID).Scan(&chelleWeight)
 	_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon WHERE shom_machin_nakh_salon=? AND (chelle_id_nakh_salon=? OR (COALESCE(chelle_id_nakh_salon,0)=0 AND shom_chelle_nakh_salon=?))`, machine, chelleID, shom).Scan(&podAssigned)
 	_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(weight),0) FROM production_waste WHERE machine=? AND (chelle_id_waste=? OR (COALESCE(chelle_id_waste,0)=0 AND shom_chelle=?))`, machine, chelleID, shom).Scan(&waste)
-	remaining := chelleWeight + podAssigned - output - waste
+	remaining := roundKilogram(chelleWeight + podAssigned - output - waste)
 	_, err := txExec(a.dialect, tx, `INSERT INTO machine_consumption (machine,shom_chelle,tar_used,pod_used,total_weight,remaining_weight,tarikh_consumption) VALUES (?,?,?,?,?,?,?)`, machine, shom, tarUsed, podUsed, output, remaining, jalaliToday())
 	return err
 }
