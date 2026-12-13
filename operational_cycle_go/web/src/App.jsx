@@ -4303,16 +4303,16 @@ function Table({ rows, columns, onEdit, onDelete, hideActions = false }) {
 function Input({ label, value, onChange, onBlur, type = 'text', list, disabled = false, hint = '', basicKind = '', basicValue = 'name', refreshLookups, notify }) {
 
   const id = `list-${label.replaceAll(' ', '-')}`;
-  const inputValue = /وزن|weight/i.test(label) && value !== '' && value != null && Number.isFinite(Number(value))
-    ? Number(value).toFixed(2)
-    : value;
+  // The live input value must stay raw: reformatting weight fields with
+  // toFixed(2) on every keystroke fights the user's typing and blocks numeric
+  // entry. Two-decimal presentation belongs to read-only rendering (display()).
 
   return <label className="lookup-field">
     <span className="lookup-head">
       <span>{label}</span>
       {basicKind && <button type="button" className="lookup-add" title={`افزودن ${basicTitleByKind[basicKind] || 'مورد'}`} onClick={() => quickAddBasic(basicKind, refreshLookups, notify, onChange, basicValue)}>+</button>}
     </span>
-    <input type={type} value={inputValue ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)} onBlur={onBlur ? e => onBlur(e.target.value) : undefined} list={list ? id : undefined} />
+    <input type={type} value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)} onBlur={onBlur ? e => onBlur(e.target.value) : undefined} list={list ? id : undefined} />
     {list && <datalist id={id}>{list.map(x => <option key={x} value={x} />)}</datalist>}
     {hint && <small className="field-hint">{hint}</small>}
   </label>;

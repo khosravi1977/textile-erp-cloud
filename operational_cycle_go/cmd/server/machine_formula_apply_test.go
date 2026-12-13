@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -188,5 +189,45 @@ func TestMachineOrderKeepsNamedMachinesSafeOnPostgres(t *testing.T) {
 	sqlite := machineOrder("sqlite", "machine")
 	if !strings.Contains(sqlite, "CAST(machine AS REAL)") {
 		t.Fatalf("sqlite ordering changed unexpectedly: %s", sqlite)
+	}
+}
+
+func TestFormulaApplyScopeIsHonoredEvenWhenPercentagesAlreadySaved(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	seedMachineFormulaFixture(t, application)
+	// First save stores the new percentages but, as often happens in practice,
+	// the roll-out confirmation only comes with a second save.
+	code, payload := postMachineFormula(t, application, `{"machine":"5","tar_percent":38,"pod_percent":62}`)
+	if code != http.StatusOK {
+		t.Fatalf("plain save failed: %d %v", code, payload)
+	}
+	if tar, pod := salonFormulaPercent(t, application, 1); tar != 50 || pod != 50 {
+		t.Fatalf("plain save unexpectedly rewrote the roll: %v/%v", tar, pod)
+	}
+	// The second save re-submits the same percentages with the confirmed scope
+	// (the production incident: percentages unchanged, scope "all").
+	var formulaID int64
+	if err := application.queryRow(`SELECT id_formul FROM machine_formul WHERE machine='5'`).Scan(&formulaID); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"id":%d,"machine":"5","tar_percent":38,"pod_percent":62,"apply_existing":"all"}`, formulaID)
+	code, payload = postMachineFormula(t, application, body)
+	if code != http.StatusOK {
+		t.Fatalf("confirmed re-save failed: %d %v", code, payload)
+	}
+	if tar, pod := beamFormulaPercent(t, application, 1); tar != 38 || pod != 62 {
+		t.Fatalf("confirmed re-save did not update the beam: %v/%v", tar, pod)
+	}
+	if tar, pod := beamFormulaPercent(t, application, 2); tar != 38 || pod != 62 {
+		t.Fatalf("all scope skipped a beam: %v/%v", tar, pod)
+	}
+	if tar, pod := salonFormulaPercent(t, application, 1); tar != 38 || pod != 62 {
+		t.Fatalf("confirmed re-save did not update the roll: %v/%v", tar, pod)
+	}
+	if tar, pod := salonFormulaPercent(t, application, 2); tar != 38 || pod != 62 {
+		t.Fatalf("all scope skipped a roll: %v/%v", tar, pod)
+	}
+	if message, _ := payload["message"].(string); !strings.Contains(message, "اعمال شد") {
+		t.Fatalf("save message hid the apply result: %v", payload["message"])
 	}
 }
