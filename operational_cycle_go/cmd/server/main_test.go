@@ -787,6 +787,50 @@ func TestSalonPodOptionsAllowsPreviousOfTwoRecentChelles(t *testing.T) {
 	}
 }
 
+func TestSalonPodOptionsReportsNegativeWeftBalanceAsUnselectable(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:salon-pod-options-shortage-test?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	application := &app{db: db, dialect: "sqlite", dbLabel: "test"}
+	if err := application.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		`INSERT INTO chelle(id_chelle,shom_chelle,machin_chelle,w_chelle) VALUES(1,'CH-8','8',100)`,
+		`INSERT INTO nakh_salon(shom_machin_nakh_salon,ham_nakh_salon,nakh_name_nakh_salon,w_nakh_salon,shom_chelle_nakh_salon,chelle_id_nakh_salon) VALUES('8','11','YARN',10,'CH-8',1)`,
+		`INSERT INTO salon(id_salon,machin_salon,w_salon,ham_pod_salon,shom_chelle_salon,chelle_id_salon,tar_percent_salon,pod_percent_salon) VALUES(1,'8',30,'11','CH-8',1,50,50)`,
+	} {
+		if _, err := application.exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := httptest.NewRecorder()
+	application.salonPodOptions(response, "8", 1)
+	if response.Code != http.StatusOK {
+		t.Fatalf("pod options failed: %d %s", response.Code, response.Body.String())
+	}
+	var payload struct {
+		Items []struct {
+			Hambaft    string  `json:"hambaft"`
+			Balance    float64 `json:"balance"`
+			Available  float64 `json:"available"`
+			Selectable bool    `json:"selectable"`
+		} `json:"items"`
+		WeftShortage float64 `json:"weft_shortage"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Items) != 1 || payload.Items[0].Hambaft != "11" || payload.Items[0].Selectable || payload.Items[0].Balance != -5 || payload.Items[0].Available != 0 {
+		t.Fatalf("unexpected shortage pod options: %#v", payload)
+	}
+	if payload.WeftShortage != 5 {
+		t.Fatalf("unexpected weft shortage: %#v", payload)
+	}
+}
+
 func TestExpensesSavePersistsTarikhAndPayAccount(t *testing.T) {
 	db, err := sql.Open("sqlite", "file:expenses-pay-account-test?mode=memory&cache=shared")
 	if err != nil {
