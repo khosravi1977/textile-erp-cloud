@@ -53,13 +53,10 @@ func (a *app) writeSalonPodOptions(w http.ResponseWriter, machine string, chelle
 		fail(w, http.StatusInternalServerError, "بررسی مانده پود انجام نشد")
 		return
 	}
-	if stock.weftBalance() <= salonWeftEpsilon {
-		writeJSON(w, record{"success": true, "items": []record{}})
-		return
-	}
 	query, args := salonWeftBalances(machine, chelleID, shom)
 	rows, err := a.query(query+`SELECT hambaft,yarn,owner,balance FROM balances
-		WHERE hambaft<>'' AND balance>? ORDER BY last_entry DESC LIMIT 2`, append(args, salonWeftEpsilon)...)
+		WHERE hambaft<>'' AND (balance>? OR balance<?)
+		ORDER BY (balance>?) DESC, last_entry DESC LIMIT 2`, append(args, salonWeftEpsilon, -salonWeftEpsilon, salonWeftEpsilon)...)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "خواندن مانده هم‌بافت‌های پود انجام نشد")
 		return
@@ -73,13 +70,24 @@ func (a *app) writeSalonPodOptions(w http.ResponseWriter, machine string, chelle
 			fail(w, http.StatusInternalServerError, "خواندن مانده هم‌بافت‌های پود انجام نشد")
 			return
 		}
-		items = append(items, record{"hambaft": hambaft, "yarn": yarn, "owner": owner, "balance": math.Min(balance, stock.weftBalance())})
+		available := math.Max(0, math.Min(balance, stock.weftBalance()))
+		items = append(items, record{
+			"hambaft": hambaft, "yarn": yarn, "owner": owner,
+			"balance":    roundKilogram(balance),
+			"available":  roundKilogram(available),
+			"selectable": available > salonWeftEpsilon,
+		})
 	}
 	if rows.Err() != nil {
 		fail(w, http.StatusInternalServerError, "خواندن مانده هم‌بافت‌های پود انجام نشد")
 		return
 	}
-	writeJSON(w, record{"success": true, "items": items})
+	writeJSON(w, record{
+		"success":       true,
+		"items":         items,
+		"weft_balance":  roundKilogram(stock.weftBalance()),
+		"weft_shortage": roundKilogram(stock.weftShortage),
+	})
 }
 
 func (a *app) checkSalonWeftTx(tx *sql.Tx, machine string, chelleID int64, shom, hambaft string, rollID int64, required float64) (bool, float64, error) {

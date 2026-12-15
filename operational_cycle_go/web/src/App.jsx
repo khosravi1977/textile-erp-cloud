@@ -10,6 +10,7 @@ import SalonRollSearch from './SalonRollSearch.jsx';
 import ChelleBeamSelect from './ChelleBeamSelect.jsx';
 import { monetaryColumnTotals } from './reportTotals.js';
 import { normalizeNumericInput } from './numericInput.js';
+import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPodOptions.js';
 
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
@@ -1497,9 +1498,9 @@ function Salon({ lookups, notify, refreshLookups }) {
 
         setPodOptions(options);
 
-        if (options.length === 0) setFormError('برای چله انتخاب‌شده هم‌بافت پود دارای مانده ثبت نشده است؛ ورود نخ سالن را کنترل کنید.');
+        const podError = podOptionsError(podData); if (podError) setFormError(podError);
 
-        selectedHamPod = options.find(x => x.hambaft === form.ham_pod)?.hambaft || options[0]?.hambaft || '';
+        selectedHamPod = selectablePodHambaft(options, form.ham_pod);
 
       } catch (err) {
 
@@ -1776,7 +1777,7 @@ function Salon({ lookups, notify, refreshLookups }) {
             set('ham_pod', v);
             setFormulaConfigured(false);
             setFormulaSource('');
-          }} items={podOptions.map(x => ({ id: x.hambaft, name: x.recorded ? `${x.hambaft} - ثبت‌شده روی طاقه` : `${x.hambaft}${x.yarn ? ` - ${x.yarn}` : ''} - مانده ${fmt(x.balance)} کیلو` }))} />
+          }} items={podOptions.map(x => ({ id: x.hambaft, name: podOptionLabel(x), disabled: x.selectable === false }))} />
 
           <Select label={editing ? 'چله تولید (چله ثبت‌شده یا چله‌های اخیر)' : 'چله تولید (یکی از دو چله آخر ماشین)'} value={form.chelle_id} onChange={async v => {
 
@@ -1811,9 +1812,9 @@ function Salon({ lookups, notify, refreshLookups }) {
 
                 setPodOptions(options);
 
-                if (options.length === 0) setFormError('برای چله انتخاب‌شده هم‌بافت پود دارای مانده ثبت نشده است؛ ورود نخ سالن را کنترل کنید.');
+                const podError = podOptionsError(podData); if (podError) setFormError(podError);
 
-                selectedHamPod = options.find(x => x.hambaft === form.ham_pod)?.hambaft || options[0]?.hambaft || '';
+                selectedHamPod = selectablePodHambaft(options, form.ham_pod);
 
                 set('ham_pod', selectedHamPod);
 
@@ -4327,7 +4328,7 @@ function Select({ label, value, onChange, items = [], basicKind = '', basicValue
       <span>{label}</span>
       {basicKind && <button type="button" className="lookup-add" title={`افزودن ${basicTitleByKind[basicKind] || 'مورد'}`} onClick={() => quickAddBasic(basicKind, refreshLookups, notify, onChange, basicValue)}>+</button>}
     </span>
-    <select value={value ?? ''} onChange={e => onChange(e.target.value)}><option value="">انتخاب کنید</option>{items.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+    <select value={value ?? ''} onChange={e => onChange(e.target.value)}><option value="">انتخاب کنید</option>{items.map(x => <option key={x.id} value={x.id} disabled={x.disabled}>{x.name}</option>)}</select>
   </label>;
 
 }
