@@ -4341,9 +4341,9 @@ function printReport(title, rows, columns) {
 
   const labelIndex = columns.findIndex((_, index) => !totalsByIndex.has(index));
 
-  const footer = totals.length ? `<tfoot><tr>${columns.map((_, index) => `<td>${totalsByIndex.has(index) ? safe(display(totalsByIndex.get(index))) : index === (labelIndex >= 0 ? labelIndex : 0) ? 'جمع کل' : ''}</td>`).join('')}</tr></tfoot>` : '';
+  const footer = totals.length ? `<tr class="total-row">${columns.map((_, index) => `<td>${totalsByIndex.has(index) ? safe(display(totalsByIndex.get(index))) : index === (labelIndex >= 0 ? labelIndex : 0) ? 'جمع کل' : ''}</td>`).join('')}</tr>` : '';
 
-  const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>${safe(title)}</title><style>body{font-family:Tahoma;padding:20px;color:#111}h1{text-align:center}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:8px;text-align:right}th{background:#e5e7eb}tfoot td{background:#dcfce7;font-weight:900;border-top:2px solid #166534}@media print{button{display:none}}</style></head><body><button onclick="window.print()">چاپ</button><h1>${safe(title)}</h1><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${footer}</table></body></html>`;
+  const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>${safe(title)}</title><style>body{font-family:Tahoma;padding:20px;color:#111}h1{text-align:center}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:8px;text-align:right}th{background:#e5e7eb}.total-row td{background:#dcfce7;font-weight:900;border-top:2px solid #166534}tr{page-break-inside:avoid}@media print{button{display:none}}</style></head><body><button onclick="window.print()">چاپ</button><h1>${safe(title)}</h1><table><thead><tr>${head}</tr></thead><tbody>${body}${footer}</tbody></table></body></html>`;
 
   const win = window.open('', '_blank', 'width=1100,height=800');
 
