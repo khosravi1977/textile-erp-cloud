@@ -3610,6 +3610,10 @@ func (a *app) productionWasteByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) formulaByID(w http.ResponseWriter, r *http.Request) {
+	if pathLast(r.URL.Path) == "machine-chelles" {
+		a.machineFormulaChelles(w, r)
+		return
+	}
 	if r.Method != http.MethodDelete {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
