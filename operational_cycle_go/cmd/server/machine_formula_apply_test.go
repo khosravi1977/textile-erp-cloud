@@ -231,3 +231,52 @@ func TestFormulaApplyScopeIsHonoredEvenWhenPercentagesAlreadySaved(t *testing.T)
 		t.Fatalf("save message hid the apply result: %v", payload["message"])
 	}
 }
+
+func TestMachineFormulaChellesListsMachineChelles(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	seedMachineFormulaFixture(t, application)
+	response := httptest.NewRecorder()
+	application.formulaByID(response, httptest.NewRequest(http.MethodGet, "/api/formulas/machine-chelles?machine=5", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("machine chelles failed: %d %s", response.Code, response.Body.String())
+	}
+	var rows []struct {
+		ShomChelle string `json:"shom_chelle"`
+		ChelleID   int64  `json:"chelle_id"`
+		Rolls      int64  `json:"rolls"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int64{}
+	for _, row := range rows {
+		counts[row.ShomChelle] = row.Rolls
+	}
+	if len(rows) != 2 || counts["100"] != 1 || counts["101"] != 1 {
+		t.Fatalf("unexpected machine chelles: %#v", rows)
+	}
+}
+
+func TestMachineFormulaChelleScopeUpdatesOnlyThatChelle(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	seedMachineFormulaFixture(t, application)
+	code, payload := postMachineFormula(t, application, `{"machine":"5","tar_percent":70,"pod_percent":30,"apply_existing":"chelle:100"}`)
+	if code != http.StatusOK {
+		t.Fatalf("chelle apply failed: %d %v", code, payload)
+	}
+	if tar, pod := beamFormulaPercent(t, application, 1); tar != 70 || pod != 30 {
+		t.Fatalf("selected chelle beam not updated: %v/%v", tar, pod)
+	}
+	if tar, pod := salonFormulaPercent(t, application, 1); tar != 70 || pod != 30 {
+		t.Fatalf("selected chelle roll not updated: %v/%v", tar, pod)
+	}
+	if tar, pod := beamFormulaPercent(t, application, 2); tar != 60 || pod != 40 {
+		t.Fatalf("other chelle beam changed: %v/%v", tar, pod)
+	}
+	if tar, pod := salonFormulaPercent(t, application, 2); tar != 60 || pod != 40 {
+		t.Fatalf("other chelle roll changed: %v/%v", tar, pod)
+	}
+	if message, _ := payload["message"].(string); !strings.Contains(message, "چله 100") {
+		t.Fatalf("save message did not mention the chelle: %v", payload["message"])
+	}
+}

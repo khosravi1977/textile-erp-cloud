@@ -12,7 +12,21 @@ const (
 	formulaApplyNone     = "none"
 	formulaApplyMatching = "matching"
 	formulaApplyAll      = "all"
+	formulaApplyChelle   = "chelle"
 )
+
+const formulaApplyChellePrefix = "chelle:"
+
+// formulaApplyChelleShom extracts the chelle number from a per-chelle apply
+// scope such as "chelle:7952". An empty result means the scope is not
+// chelle-specific.
+func formulaApplyChelleShom(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) >= len(formulaApplyChellePrefix) && strings.EqualFold(trimmed[:len(formulaApplyChellePrefix)], formulaApplyChellePrefix) {
+		return strings.TrimSpace(trimmed[len(formulaApplyChellePrefix):])
+	}
+	return ""
+}
 
 func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -52,6 +66,10 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		scope := normalizeFormulaApplyScope(p.ApplyExisting)
+		chelleShom := formulaApplyChelleShom(p.ApplyExisting)
+		if chelleShom != "" {
+			scope = formulaApplyChelle
+		}
 		tx, err := a.db.Begin()
 		if err != nil {
 			fail(w, 500, err.Error())
@@ -91,7 +109,7 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 		// earlier request. Tying it to percentagesChanged silently ignored the
 		// roll-out after a first plain save stored the new values.
 		if err == nil && scope != formulaApplyNone && sameMachine {
-			beams, rolls, err = a.applyMachineFormulaTx(tx, p.Machine, previousTar, previousPod, p.TarPercent, p.PodPercent, scope)
+			beams, rolls, err = a.applyMachineFormulaTx(tx, p.Machine, previousTar, previousPod, p.TarPercent, p.PodPercent, scope, chelleShom)
 		}
 		if err == nil {
 			err = a.rebuildMachineConsumptionTx(tx, p.Machine)
@@ -107,7 +125,7 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, err.Error())
 			return
 		}
-		writeJSON(w, record{"success": true, "message": formulaSaveMessage(scope, beams, rolls), "beams": beams, "rolls": rolls})
+		writeJSON(w, record{"success": true, "message": formulaSaveMessage(scope, chelleShom, beams, rolls), "beams": beams, "rolls": rolls})
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -135,12 +153,15 @@ func normalizeFormulaApplyScope(value string) string {
 	}
 }
 
-func formulaSaveMessage(scope string, beams, rolls int64) string {
+func formulaSaveMessage(scope, chelleShom string, beams, rolls int64) string {
 	if scope == formulaApplyNone {
 		return "فرمول پیش‌فرض ماشین ذخیره شد"
 	}
 	if beams == 0 && rolls == 0 {
 		return "فرمول پیش‌فرض ماشین ذخیره شد؛ چله یا طاقه‌ای برای اعمال پیدا نشد"
+	}
+	if scope == formulaApplyChelle {
+		return fmt.Sprintf("فرمول پیش‌فرض ماشین ذخیره شد و روی چله %s (%d طاقه ثبت‌شده) اعمال شد", chelleShom, rolls)
 	}
 	return fmt.Sprintf("فرمول پیش‌فرض ماشین ذخیره شد و روی %d چله و %d طاقه ثبت‌شده اعمال شد", beams, rolls)
 }
@@ -151,19 +172,31 @@ func (a *app) archiveMachineFormulaTx(tx *sql.Tx, machine string, tar, pod float
 	return err
 }
 
-func (a *app) machineFormulaTargetsTx(tx *sql.Tx, machine string, oldTar, oldPod float64, scope string) (int64, int64, error) {
-	machine = strings.TrimSpace(machine)
-	if machine == "" || scope == formulaApplyNone {
-		return 0, 0, nil
-	}
-	beamWhere, beamArgs := "machine=?", []any{machine}
-	rollWhere, rollArgs := "machin_salon=?", []any{machine}
-	if scope == formulaApplyMatching {
+func formulaApplyFilters(machine string, oldTar, oldPod float64, scope, chelleShom string) (string, []any, string, []any) {
+	beamWhere, beamArgs := machineWhere("machine", machine)
+	rollWhere, rollArgs := machineWhere("machin_salon", machine)
+	switch scope {
+	case formulaApplyMatching:
 		beamWhere += " AND ABS(COALESCE(tar_percent,50)-?)<=0.001 AND ABS(COALESCE(pod_percent,50)-?)<=0.001"
 		beamArgs = append(beamArgs, oldTar, oldPod)
 		rollWhere += " AND ABS(COALESCE(tar_percent_salon,50)-?)<=0.001 AND ABS(COALESCE(pod_percent_salon,50)-?)<=0.001"
 		rollArgs = append(rollArgs, oldTar, oldPod)
+	case formulaApplyChelle:
+		shom := strings.TrimSpace(chelleShom)
+		beamWhere += " AND TRIM(COALESCE(shom_chelle,''))=?"
+		beamArgs = append(beamArgs, shom)
+		rollWhere += " AND TRIM(COALESCE(shom_chelle_salon,''))=?"
+		rollArgs = append(rollArgs, shom)
 	}
+	return beamWhere, beamArgs, rollWhere, rollArgs
+}
+
+func (a *app) machineFormulaTargetsTx(tx *sql.Tx, machine string, oldTar, oldPod float64, scope, chelleShom string) (int64, int64, error) {
+	machine = strings.TrimSpace(machine)
+	if machine == "" || scope == formulaApplyNone || (scope == formulaApplyChelle && strings.TrimSpace(chelleShom) == "") {
+		return 0, 0, nil
+	}
+	beamWhere, beamArgs, rollWhere, rollArgs := formulaApplyFilters(machine, oldTar, oldPod, scope, chelleShom)
 	var beams, rolls int64
 	if err := txQueryRow(a.dialect, tx, `SELECT COUNT(DISTINCT shom_chelle) FROM chelle_formul WHERE `+beamWhere, beamArgs...).Scan(&beams); err != nil {
 		return 0, 0, err
@@ -177,20 +210,15 @@ func (a *app) machineFormulaTargetsTx(tx *sql.Tx, machine string, oldTar, oldPod
 // applyMachineFormulaTx rewrites the percentages already recorded for a machine
 // after the user (or the customer) explicitly approved the new formula. It never
 // runs on its own: the save handler passes the scope that the form confirmed.
-func (a *app) applyMachineFormulaTx(tx *sql.Tx, machine string, oldTar, oldPod, newTar, newPod float64, scope string) (int64, int64, error) {
-	beams, rolls, err := a.machineFormulaTargetsTx(tx, machine, oldTar, oldPod, scope)
+func (a *app) applyMachineFormulaTx(tx *sql.Tx, machine string, oldTar, oldPod, newTar, newPod float64, scope, chelleShom string) (int64, int64, error) {
+	beams, rolls, err := a.machineFormulaTargetsTx(tx, machine, oldTar, oldPod, scope, chelleShom)
 	if err != nil || scope == formulaApplyNone || (beams == 0 && rolls == 0) {
 		return beams, rolls, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	beamWhere, beamArgs := "machine=?", []any{newTar, newPod, now, machine}
-	rollWhere, rollArgs := "machin_salon=?", []any{newTar, newPod, machine}
-	if scope == formulaApplyMatching {
-		beamWhere += " AND ABS(COALESCE(tar_percent,50)-?)<=0.001 AND ABS(COALESCE(pod_percent,50)-?)<=0.001"
-		beamArgs = append(beamArgs, oldTar, oldPod)
-		rollWhere += " AND ABS(COALESCE(tar_percent_salon,50)-?)<=0.001 AND ABS(COALESCE(pod_percent_salon,50)-?)<=0.001"
-		rollArgs = append(rollArgs, oldTar, oldPod)
-	}
+	beamWhere, beamArgs, rollWhere, rollArgs := formulaApplyFilters(machine, oldTar, oldPod, scope, chelleShom)
+	beamArgs = append([]any{newTar, newPod, now}, beamArgs...)
+	rollArgs = append([]any{newTar, newPod}, rollArgs...)
 	if _, err := txExec(a.dialect, tx, `UPDATE chelle_formul SET tar_percent=?,pod_percent=?,updated_at=? WHERE `+beamWhere, beamArgs...); err != nil {
 		return 0, 0, err
 	}
@@ -198,4 +226,30 @@ func (a *app) applyMachineFormulaTx(tx *sql.Tx, machine string, oldTar, oldPod, 
 		return 0, 0, err
 	}
 	return beams, rolls, nil
+}
+
+// machineFormulaChelles lists the distinct chelle numbers recorded for a
+// machine so the formula form can offer a per-chelle apply scope.
+func (a *app) machineFormulaChelles(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	machine, err := canonicalMachineNumber(r.URL.Query().Get("machine"))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	beamWhere, beamArgs := machineWhere("machine", machine)
+	rollWhere, rollArgs := machineWhere("machin_salon", machine)
+	args := append(append([]any{}, beamArgs...), rollArgs...)
+	query := `SELECT shom_chelle, MAX(chelle_id) AS chelle_id, SUM(rolls) AS rolls FROM (
+		SELECT TRIM(COALESCE(shom_chelle,'')) AS shom_chelle, COALESCE(chelle_id,0) AS chelle_id, 0 AS rolls
+		FROM chelle_formul WHERE ` + beamWhere + ` AND TRIM(COALESCE(shom_chelle,''))<>''
+		UNION ALL
+		SELECT TRIM(COALESCE(shom_chelle_salon,'')) AS shom_chelle, COALESCE(chelle_id_salon,0) AS chelle_id, 1 AS rolls
+		FROM salon WHERE ` + rollWhere + ` AND TRIM(COALESCE(shom_chelle_salon,''))<>''
+	) chelles GROUP BY shom_chelle ORDER BY MAX(chelle_id) DESC, shom_chelle DESC`
+	rows, err := a.query(query, args...)
+	writeRows(w, rows, err, []string{"shom_chelle", "chelle_id", "rolls"})
 }
