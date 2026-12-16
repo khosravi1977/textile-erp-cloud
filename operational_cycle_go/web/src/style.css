@@ -632,14 +632,14 @@ input:disabled {
 /* Mobile-assisted loading for outgoing invoices */
 .mobile-feature-toggle{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0 8px;padding:12px 14px;border:1px dashed #4a6385;border-radius:12px;background:#14233b}
 .mobile-feature-toggle small{color:#b7c7df}
-.invoice-mobile-sync{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:18px;margin:18px 0;padding:18px;border:1px solid #2f6f62;border-radius:16px;background:linear-gradient(135deg,#eaf8f3,#f7fbfa)}
-.invoice-mobile-copy p{margin:8px 0 14px;line-height:1.9;color:#38564f}
-.invoice-mobile-copy small{display:block;margin-top:10px;color:#286050}
-.mobile-confirmed-list{margin-top:14px;padding:12px;border-radius:12px;background:#fff;border:1px solid #b8d7ce;color:#18332d;overflow:hidden}
-.mobile-confirmed-list>b{display:block;margin-bottom:8px;color:#176b5b}
-.mobile-confirmed-list .table-wrap{max-height:260px;background:#fff}
-.mobile-confirmed-list table{min-width:620px;color:#18332d}
-.invoice-mobile-qr{display:grid;gap:8px;justify-items:center;align-content:center;background:#fff;padding:12px;border-radius:14px;border:1px solid #b8d7ce}
+.invoice-mobile-sync{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:18px;margin:18px 0;padding:18px;border:1px solid #2f6f62;border-radius:16px;background:linear-gradient(135deg,#14233b,#101b30)}
+.invoice-mobile-copy p{margin:8px 0 14px;line-height:1.9;color:#c2d1e7}
+.invoice-mobile-copy small{display:block;margin-top:10px;color:#9fb4d4}
+.mobile-confirmed-list{margin-top:14px;padding:12px;border-radius:12px;background:#101b30;border:1px solid #33465f;color:#e5eefc;overflow:hidden}
+.mobile-confirmed-list>b{display:block;margin-bottom:8px;color:#66f2b2}
+.mobile-confirmed-list .table-wrap{max-height:260px;background:#101b30}
+.mobile-confirmed-list table{min-width:620px;color:#e5eefc}
+.invoice-mobile-qr{display:grid;gap:8px;justify-items:center;align-content:center;background:#fff;padding:12px;border-radius:14px;border:1px solid #33465f}
 .invoice-mobile-qr img{display:block;width:210px;max-width:100%;height:auto}
 .invoice-mobile-qr a{font-size:12px;color:#176b5b;text-align:center}
 .loading-mobile-page{min-height:100vh;background:#eef6f3;color:#18332d;padding:14px;font-family:Tahoma,Arial,sans-serif;font-size:18px;line-height:1.7}
@@ -655,4 +655,16 @@ input:disabled {
 .loading-manual{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px}.loading-manual input{min-width:0;padding:13px;border:1px solid #a9c7bf;border-radius:10px;font-size:16px}
 .loading-candidate.match{border:2px solid #2e8b68}.loading-candidate.mismatch{border:2px solid #b74646}
 .loading-detail-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.loading-mobile-page .panel{background:#fff;border-color:#c9ded8;color:#18332d}
+.loading-mobile-page .panel h2{color:#164f45}
+.loading-mobile-page .panel p{color:#38564f}
+.loading-mobile-page table{color:#18332d}
+.loading-mobile-page th{color:#164f45;background:#eef6f3}
+.loading-mobile-page td{border-bottom-color:#d7e7e2}
+.loading-mobile-page .table-wrap{background:#fff}
+.loading-mobile-page .empty{background:#fff;border:1px solid #c9ded8;color:#38564f}
+.loading-mobile-page input{background:#fff;color:#18332d;border-color:#a9c7bf}
+.loading-mobile-page .ghost{background:#fff;color:#164f45;border-color:#a9c7bf}
+.loading-mobile-page .invoice-total{background:#e3f4ee;color:#164f45}
+.loading-mobile-page .error-box{background:#fde8e8;border-color:#b74646;color:#7f1d1d}
 @media(max-width:720px){.invoice-mobile-sync{grid-template-columns:1fr}.loading-mobile-header{align-items:stretch;flex-direction:column}.loading-mobile-header h1{font-size:24px}.loading-mobile-header p{font-size:16px}.loading-mobile-summary,.loading-detail-grid{grid-template-columns:1fr}.loading-mobile-page{padding:8px;font-size:18px}.loading-mobile-page .panel{padding:14px}.loading-mobile-page button{min-height:52px;font-size:17px}.loading-manual{grid-template-columns:1fr}.loading-manual input{min-height:52px;font-size:18px}.loading-mobile-header .ghost{white-space:normal}.loading-camera{min-height:340px}.loading-mobile-page .table-wrap{font-size:16px}}
