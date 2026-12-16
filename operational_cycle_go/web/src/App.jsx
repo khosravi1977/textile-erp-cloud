@@ -11,6 +11,7 @@ import ChelleBeamSelect from './ChelleBeamSelect.jsx';
 import { monetaryColumnTotals } from './reportTotals.js';
 import { normalizeNumericInput } from './numericInput.js';
 import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPodOptions.js';
+import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
@@ -2950,13 +2951,11 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
   const [editing, setEditing] = useState(false);
 
   const [loadingSession, setLoadingSession] = useState(null);
-
   const [loadingQr, setLoadingQr] = useState('');
-
   const [loadingBusy, setLoadingBusy] = useState(false);
-
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
-
   const [mobileItems, setMobileItems] = useState([]);
 
   const load = async () => setRows(await api('/out-invoice'));
@@ -3025,7 +3024,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
 
   }, [loadingSession?.token]);
 
-  const set = (k, v) => setForm(s => ({ ...s, [k]: v }));
+  const set = (k, v) => { setSaveError(''); setForm(s => ({ ...s, [k]: v })); };
 
   const addTaghe = async () => {
 
@@ -3048,7 +3047,8 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
     try {
 
       const data = await api(`/out-invoice/taghe/${encodeURIComponent(code)}`);
-
+      const kalaError = outInvoiceKalaError(form.kala, data.kala);
+      if (kalaError) throw new Error(kalaError);
       setForm(s => ({ ...s, kala: s.kala || data.kala || '', taghe_code: '', items: s.items.some(x => String(x.id) === String(data.id)) ? s.items : [...s.items, data] }));
 
     } catch (err) {
@@ -3064,7 +3064,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
   };
 
   const edit = async (row) => {
-
+    setSaveError('');
     const detail = await api(`/out-invoice/details/${encodeURIComponent(row.invoice_no)}`);
 
     setForm({ invoice_no: row.invoice_no || '', sanad_no: row.sanad || '', customer: row.mosh || '', kala: row.kala || '', taghe_code: '', items: detail.items || [], old_invoice_no: row.invoice_no || '' });
@@ -3160,7 +3160,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
   };
 
   const clearInvoice = () => {
-
+    setSaveError('');
     stopLoading();
 
     setMobilePanelOpen(false);
@@ -3180,25 +3180,23 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
   };
 
   const save = async () => {
-
-    await api('/out-invoice', { method: 'POST', body: { invoice_no: form.invoice_no, sanad_no: form.sanad_no, customer: form.customer, kala: form.kala, items: form.items.map(x => String(x.id)), old_invoice_no: form.old_invoice_no, loading_session_token: loadingSession?.token || '' } });
-
-    setLoadingSession(null); setLoadingQr('');
-
-    setMobilePanelOpen(false); setMobileItems([]); mobileCountRef.current = 0; mobileIdsRef.current = new Set();
-
-    setForm({ invoice_no: '', sanad_no: form.sanad_no, customer: '', kala: '', taghe_code: '', items: [], old_invoice_no: '' });
-
-    setEditing(false);
-
-    const next = await api('/out-invoice/next-sanad').catch(() => null);
-
-    if (next?.sanad_number) setForm(s => ({ ...s, sanad_no: next.sanad_number }));
-
-    await load();
-
-    notify(editing ? 'فاکتور خروج ویرایش شد' : 'فاکتور خروج ثبت شد');
-
+    if (saving) return;
+    const missing = outInvoiceMissingFields(form);
+    if (missing.length) { const message = `برای ذخیره فاکتور، ${missing.join('، ')} را کامل کنید`; setSaveError(message); notify(message); return; }
+    setSaving(true); setSaveError('');
+    try {
+      await api('/out-invoice', { method: 'POST', body: { invoice_no: form.invoice_no, sanad_no: form.sanad_no, customer: form.customer, kala: form.kala, items: form.items.map(x => String(x.id)), old_invoice_no: form.old_invoice_no, loading_session_token: loadingSession?.token || '' } });
+      const wasEditing = editing;
+      setLoadingSession(null); setLoadingQr(''); setMobilePanelOpen(false); setMobileItems([]); mobileCountRef.current = 0; mobileIdsRef.current = new Set();
+      setForm({ invoice_no: '', sanad_no: form.sanad_no, customer: '', kala: '', taghe_code: '', items: [], old_invoice_no: '' });
+      setEditing(false);
+      const next = await api('/out-invoice/next-sanad').catch(() => null);
+      if (next?.sanad_number) setForm(s => ({ ...s, sanad_no: next.sanad_number }));
+      await load();
+      notify(wasEditing ? 'فاکتور خروج ویرایش شد' : 'فاکتور خروج ثبت شد');
+    } catch (err) {
+      const message = outInvoiceErrorMessage(err); setSaveError(message); notify(message);
+    } finally { setSaving(false); }
   };
 
   const visible = filterRows(rows, filters);
@@ -3214,7 +3212,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
     <section className="panel">
 
       <h2>{editing ? 'ویرایش فاکتور خروج' : 'ثبت فاکتور خروج'}</h2>
-
+      {saveError && <div className="error-box">{saveError}</div>}
       <div className="form-grid">
 
         <Input label="شماره سند" value={form.sanad_no} onChange={v => set('sanad_no', v)} />
@@ -3301,7 +3299,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
 
         <button onClick={async () => { try { exportExcel('گزارش فاکتور خروج', filterRows(await api('/out-invoice?all=1'), filters), invoiceCols); } catch (err) { notify(err?.message || 'دریافت اطلاعات کامل انجام نشد'); } }}>اکسل فاکتورها</button>
 
-        <button className="primary" onClick={save}>اتمام فاکتور و ذخیره</button>
+        <button className="primary" disabled={saving} onClick={save}>{saving ? 'در حال ذخیره...' : 'اتمام فاکتور و ذخیره'}</button>
 
         <button className="ghost" onClick={clearInvoice}>پاک کردن فاکتور</button>
 
