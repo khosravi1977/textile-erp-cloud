@@ -38,7 +38,7 @@ export default function MachineFormulaFields({ form, set, Input, Select, api }) 
   return <>
     <Input label="شماره یا نام ماشین" value={form.machine} onChange={v => {
       set('machine', v);
-      if (String(form.apply_existing || '').startsWith('chelle:')) set('apply_existing', 'none');
+      if (String(form.apply_existing || 'none') !== 'none') set('apply_existing', 'none');
     }} hint="عدد مثل ۷ یا شناسه متنی مثل M-1 و نام ماشین پذیرفته می‌شود." />
     <Input label="درصد پیش‌فرض تار" type="number" value={form.tar_percent} onChange={v => set('tar_percent', Number(v))} hint="برای چله جدید پیشنهاد می‌شود؛ جمع تار و پود باید دقیقاً ۱۰۰ باشد." />
     <Input label="درصد پیش‌فرض پود" type="number" value={form.pod_percent} onChange={v => set('pod_percent', Number(v))} hint="نسبت نهایی هر چله در سالن تولید تایید می‌شود." />

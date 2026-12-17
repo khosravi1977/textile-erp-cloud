@@ -813,7 +813,7 @@ function DashboardPro() {
 
       <h2>موجودی نخ بر اساس مالک، هم‌بافت و نوع نخ</h2>
 
-      <Table rows={data.yarn_inventory || []} columns={[['mosh','مالک نخ'],['hambaft','همبافت'],['yarn','نوع نخ'],['inventory','مانده'],['vorud','ورود'],['to_salon','خالص ارسال سالن'],['khoroj','سایر خروج']]} hideActions />
+      <Table rows={data.yarn_inventory || []} columns={[['mosh','مالک نخ'],['hambaft','همبافت'],['yarn','نوع نخ'],['inventory','مانده kg'],['vorud','ورود kg'],['to_salon','خالص ارسال سالن kg'],['khoroj','سایر خروج kg']]} hideActions />
 
     </section>
 
@@ -1290,7 +1290,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
       setNextId(next.next_id);
 
-    } finally {
+    } catch (err) { notify(err?.message || 'دریافت لیست سالن انجام نشد'); } finally {
 
       setLoading(false);
 
@@ -1598,7 +1598,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
     const formulaTotal = Number(form.tar_percent || 0) + Number(form.pod_percent || 0);
 
-    if (Number(form.tar_percent) < 0 || Number(form.tar_percent) > 100 || Number(form.pod_percent) < 0 || Number(form.pod_percent) > 100 || Math.abs(formulaTotal - 100) > 0.001) {
+    if (!Number.isFinite(Number(form.tar_percent)) || !Number.isFinite(Number(form.pod_percent)) || Number(form.tar_percent) <= 0 || Number(form.tar_percent) > 100 || Number(form.pod_percent) <= 0 || Number(form.pod_percent) > 100 || Math.abs(formulaTotal - 100) > 0.001) {
 
       const message = 'هر درصد باید بین صفر تا صد باشد و جمع تار و پود دقیقاً ۱۰۰ شود';
 
@@ -1619,7 +1619,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
       notify(editing ? 'طاقه ویرایش شد' : 'طاقه ثبت شد');
 
-      if (!form.skip_print) printLabel(savedLabel, labelHeader);
+      if (!form.skip_print) { try { printLabel(savedLabel, labelHeader); } catch (printErr) { notify(printErr?.message || 'چاپ لیبل انجام نشد؛ طاقه ذخیره شد'); } }
 
       setForm(salonEmpty());
 
@@ -1688,7 +1688,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   };
 
-  const del = async (id) => { await api(`/salon/${id}`, { method: 'DELETE' }); await load(); notify('طاقه حذف شد'); };
+  const del = async (id) => { try { await api(`/salon/${id}`, { method: 'DELETE' }); await load(); notify('طاقه حذف شد'); } catch (err) { notify(err?.message || 'حذف طاقه انجام نشد'); } };
 
 
 
@@ -1908,7 +1908,7 @@ function Salon({ lookups, notify, refreshLookups }) {
           {!formulaLoading && !formulaConfigured && <button type="button" onClick={() => {
             const tar = Number(form.tar_percent);
             const pod = Number(form.pod_percent);
-            if (tar < 0 || tar > 100 || pod < 0 || pod > 100 || Math.abs(tar + pod - 100) > 0.001) {
+            if (!Number.isFinite(tar) || !Number.isFinite(pod) || tar <= 0 || tar > 100 || pod <= 0 || pod > 100 || Math.abs(tar + pod - 100) > 0.001) {
               notify('هر درصد باید بین صفر تا صد باشد و جمع تار و پود دقیقاً ۱۰۰ شود');
               return;
             }
@@ -2342,7 +2342,7 @@ function OutInvoice({ lookups, notify, refreshLookups }) {
 
   const [editing, setEditing] = useState(false);
 
-  const load = async () => setRows(await api('/out-invoice'));
+  const load = async () => { try { setRows(await api('/out-invoice')); } catch (err) { notify(err?.message || 'دریافت لیست فاکتورها انجام نشد'); } };
 
   useEffect(() => { load(); api('/out-invoice/next-sanad').then(x => setForm(s => ({ ...s, sanad_no: x.sanad_number || '' }))).catch(() => {}); }, []);
 
@@ -2450,7 +2450,7 @@ function OutInvoice({ lookups, notify, refreshLookups }) {
 
       <h2>لیست فاکتورهای خروج</h2>
 
-      <Filters filters={[['invoice_no','شماره فاکتور'],['mosh','مشتری'],['kala','کالا'],['sanad','شماره سند']]} rows={rows} values={filters} setValues={setFilters} onPrint={() => printReport('لیست فاکتورهای خروج', visible, invoiceCols)} onExcel={async () => { try { exportExcel('لیست فاکتورهای خروج', filterRows(await api('/out-invoice?all=1'), filters), invoiceCols); } catch (err) { notify(err?.message || 'دریافت اطلاعات کامل انجام نشد'); } }} />
+      <Filters filters={[['invoice_no','شماره فاکتور'],['mosh','مشتری'],['kala','کالا'],['sanad','شماره سند']]} rows={rows} values={filters} setValues={setFilters} onPrint={async () => { try { printReport('لیست فاکتورهای خروج', filterRows(await api('/out-invoice?all=1'), filters), invoiceCols); } catch (err) { notify(err?.message || 'دریافت اطلاعات کامل برای چاپ انجام نشد'); } }} onExcel={async () => { try { exportExcel('لیست فاکتورهای خروج', filterRows(await api('/out-invoice?all=1'), filters), invoiceCols); } catch (err) { notify(err?.message || 'دریافت اطلاعات کامل انجام نشد'); } }} />
 
       <Table rows={visible} columns={invoiceCols} onEdit={edit} onDelete={del} />
 
@@ -2486,7 +2486,7 @@ function ReportsPro() {
 
       <h2>فیلتر مشترک گزارشات</h2>
 
-      <Filters filters={[['tarikh','تاریخ'],['mosh','مشتری'],['kala','کالا'],['hambaft','همبافت'],['onvan_hazine','هزینه']]} rows={[...invoices, ...yarnOut, ...expenses]} values={filters} setValues={setFilters} onPrint={() => printReport('گزارش ترکیبی عملیاتی', [...invoices, ...yarnOut, ...expenses], [['tarikh','تاریخ'],['invoice_no','فاکتور'],['mosh','مشتری'],['kala','کالا'],['hambaft','همبافت'],['weight','وزن'],['mablagh','مبلغ'],['onvan_hazine','عنوان هزینه']])} onExcel={() => exportExcel('گزارش ترکیبی عملیاتی', [...invoices, ...yarnOut, ...expenses], [['tarikh','تاریخ'],['invoice_no','فاکتور'],['mosh','مشتری'],['kala','کالا'],['hambaft','همبافت'],['weight','وزن'],['mablagh','مبلغ'],['onvan_hazine','عنوان هزینه']])} />
+      <Filters filters={[['tarikh','تاریخ'],['mosh','مشتری'],['kala','کالا'],['hambaft','همبافت'],['onvan_hazine','هزینه']]} rows={[...data.invoices, ...data.yarnOut, ...data.expenses]} values={filters} setValues={setFilters} onPrint={() => printReport('گزارش ترکیبی عملیاتی', [...invoices, ...yarnOut, ...expenses], [['tarikh','تاریخ'],['invoice_no','فاکتور'],['mosh','مشتری'],['kala','کالا'],['hambaft','همبافت'],['weight','وزن'],['mablagh','مبلغ'],['onvan_hazine','عنوان هزینه']])} onExcel={() => exportExcel('گزارش ترکیبی عملیاتی', [...invoices, ...yarnOut, ...expenses], [['tarikh','تاریخ'],['invoice_no','فاکتور'],['mosh','مشتری'],['kala','کالا'],['hambaft','همبافت'],['weight','وزن'],['mablagh','مبلغ'],['onvan_hazine','عنوان هزینه']])} />
 
     </section>
 
@@ -2533,17 +2533,15 @@ function ConsumptionPro() {
     setForm(s => ({ ...s, machine, shom_chelle: current?.shom_chelle || '', chelle_id: current?.chelle_id || '' }));
   };
   const saveWaste = async () => {
-    await api('/production-waste', { method: 'POST', body: form });
-    setForm({ machine: '', shom_chelle: '', chelle_id: '', waste_type: 'tar', weight: '', reason: '', description: '', corrective_action: '' });
-    setEditing(false);
-    await load();
+    if (!form.machine || !form.shom_chelle || !(Number(form.weight) > 0) || !String(form.reason || '').trim()) { notify('ماشین، چله، وزن و علت ضایعات را کامل وارد کنید'); return; }
+    try { await api('/production-waste', { method: 'POST', body: form }); notify(editing ? 'ضایعات ویرایش شد' : 'ضایعات ثبت شد'); setForm({ machine: '', shom_chelle: '', chelle_id: '', waste_type: 'tar', weight: '', reason: '', description: '', corrective_action: '' }); setEditing(false); await load(); } catch (err) { notify(err?.message || 'ثبت ضایعات انجام نشد'); }
   };
   const editWaste = row => {
     setForm({ id: row.id, machine: row.machine || '', shom_chelle: row.shom_chelle || '', chelle_id: row.chelle_id || '', waste_type: row.waste_type || 'tar', weight: Number(row.weight || 0), reason: row.reason || '', description: row.description || '', corrective_action: row.corrective_action || '' });
     setEditing(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const deleteWaste = async id => { await api(`/production-waste/${id}`, { method: 'DELETE' }); await load(); };
+  const deleteWaste = async id => { try { await api(`/production-waste/${id}`, { method: 'DELETE' }); await load(); } catch (err) { notify(err?.message || 'حذف ضایعات انجام نشد'); } };
 
   const activeRows = rows.map(r => ({ machine: r.machine, shom_chelle: r.shom_chelle, chelle_weight: r.chelle_weight, pod_assigned: r.pod_assigned, tar_used: r.tar_used, pod_used: r.pod_used, tar_remaining: r.tar_remaining, pod_remaining: r.pod_remaining, actual_waste: r.actual_waste, total_weight: r.total_weight, remaining: r.remaining, remaining_percent: r.remaining_percent, material_shortage: r.material_shortage, tarikh: r.tarikh }));
 
@@ -3058,7 +3056,9 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
 
   const edit = async (row) => {
     setSaveError('');
-    const detail = await api(`/out-invoice/details/${encodeURIComponent(row.invoice_no)}`);
+    let detail;
+    try { detail = await api(`/out-invoice/details/${encodeURIComponent(row.invoice_no)}`); } catch (err) { notify(err?.message || 'دریافت جزئیات فاکتور انجام نشد'); return; }
+    if (loadingSession?.token) await stopLoading();
 
     setForm({ invoice_no: row.invoice_no || '', sanad_no: row.sanad || '', customer: row.mosh || '', kala: row.kala || '', taghe_code: '', items: detail.items || [], old_invoice_no: row.invoice_no || '' });
 
@@ -3074,11 +3074,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
 
     const invoiceNo = typeof row === 'object' ? (row.invoice_no || row.id) : row;
 
-    await api(`/out-invoice/${encodeURIComponent(invoiceNo)}`, { method: 'DELETE' });
-
-    await load();
-
-    notify('فاکتور خروج حذف شد');
+    try { await api(`/out-invoice/${encodeURIComponent(invoiceNo)}`, { method: 'DELETE' }); await load(); notify('فاکتور خروج حذف شد'); } catch (err) { notify(err?.message || 'حذف فاکتور خروج انجام نشد'); }
 
   };
 
@@ -3181,7 +3177,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
       await api('/out-invoice', { method: 'POST', body: { invoice_no: form.invoice_no, sanad_no: form.sanad_no, customer: form.customer, kala: form.kala, items: form.items.map(x => String(x.id)), old_invoice_no: form.old_invoice_no, loading_session_token: loadingSession?.token || '' } });
       const wasEditing = editing;
       setLoadingSession(null); setLoadingQr(''); setMobilePanelOpen(false); setMobileItems([]); mobileCountRef.current = 0; mobileIdsRef.current = new Set();
-      setForm({ invoice_no: '', sanad_no: form.sanad_no, customer: '', kala: '', taghe_code: '', items: [], old_invoice_no: '' });
+      setForm({ invoice_no: '', sanad_no: '', customer: '', kala: '', taghe_code: '', items: [], old_invoice_no: '' });
       setEditing(false);
       const next = await api('/out-invoice/next-sanad').catch(() => null);
       if (next?.sanad_number) setForm(s => ({ ...s, sanad_no: next.sanad_number }));
@@ -3381,7 +3377,7 @@ function ReportsPro2() {
 
     <ReportTable title="تولید ماه به تفکیک ماشین" rows={management.month_by_machine || []} columns={[["machine","ماشین"],["pieces","طاقه"],["metr","متراژ"],["weight","وزن kg"]]} />
 
-    <ReportTable title="دفتر ضایعات واقعی" rows={management.waste || []} columns={[["tarikh","تاریخ"],["machine","ماشین"],["shom_chelle","چله"],["waste_type","نوع"],["weight","وزن kg"],["reason","علت"],["operator_name","ثبت‌کننده"],["description","توضیحات"],["corrective_action","اقدام اصلاحی"]]} />
+    <ReportTable title="دفتر ضایعات واقعی" rows={(management.waste || []).map(r => ({ ...r, waste_type: ({ tar: 'تار', pod: 'پود', fabric: 'پارچه معیوب', selvage: 'کناره', other: 'سایر' })[r.waste_type] || r.waste_type }))} columns={[["tarikh","تاریخ"],["machine","ماشین"],["shom_chelle","چله"],["waste_type","نوع"],["weight","وزن kg"],["reason","علت"],["operator_name","ثبت‌کننده"],["description","توضیحات"],["corrective_action","اقدام اصلاحی"]]} />
 
     <ReportTable title="موجودی پارچه آماده خروج" rows={stock.items || []} columns={[["kala","کالا"],["taghe_count","تعداد طاقه"],["metr","متراژ"],["weight","وزن kg"]]} />
 
@@ -4050,7 +4046,7 @@ function UsersManager({ notify }) {
 
     setAccessUser(user);
 
-    setMenus(await api(`/users/${user.id}/menu-access`));
+    try { const list = await api(`/users/${user.id}/menu-access`); setMenus(list); } catch (err) { notify(err?.message || 'دریافت دسترسی‌ها انجام نشد'); }
 
   };
 
@@ -4191,13 +4187,7 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
   const del = async (id) => {
 
-    await api(`${endpoint}/${id}`, { method: 'DELETE' });
-
-    await load();
-
-    afterSave && afterSave();
-
-    notify('رکورد حذف شد');
+    try { await api(`${endpoint}/${id}`, { method: 'DELETE' }); await load(); afterSave && afterSave(); notify('رکورد حذف شد'); } catch (err) { notify(err?.message || 'حذف رکورد انجام نشد'); }
 
   };
 
@@ -4226,7 +4216,7 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
       <h2>لیست {title}</h2>
 
-      <Filters filters={filters} rows={items} values={filterValues} setValues={setFilterValues} onPrint={() => printReport(`لیست ${title}`, visible, columns)} onExcel={async () => { try { exportExcel(`لیست ${title}`, filterRows(await api(`${endpoint}${endpoint.includes("?") ? "&" : "?"}all=1`), filterValues), columns); } catch (err) { notify(err?.message || "دریافت اطلاعات کامل برای خروجی اکسل انجام نشد"); } }} />
+      <Filters filters={filters} rows={items} values={filterValues} setValues={setFilterValues} onPrint={async () => { try { printReport(`لیست ${title}`, filterRows(await api(`${endpoint}${endpoint.includes("?") ? "&" : "?"}all=1`), filterValues), columns); } catch (err) { notify(err?.message || "دریافت اطلاعات کامل برای چاپ انجام نشد"); } }} onExcel={async () => { try { exportExcel(`لیست ${title}`, filterRows(await api(`${endpoint}${endpoint.includes("?") ? "&" : "?"}all=1`), filterValues), columns); } catch (err) { notify(err?.message || "دریافت اطلاعات کامل برای خروجی اکسل انجام نشد"); } }} />
 
       {loading ? <div className="empty">در حال بارگذاری...</div> : <Table rows={visible} columns={columns} onEdit={edit} onDelete={del} />}
 
@@ -4287,7 +4277,12 @@ function Table({ rows, columns, onEdit, onDelete, hideActions = false }) {
 
   if (!rows?.length) return <div className="empty">داده‌ای برای نمایش وجود ندارد.</div>;
 
-  return <div className="table-wrap"><table><thead><tr>{columns.map(c => <th key={c[0]}>{c[1]}</th>)}{!hideActions && <th>عملیات</th>}</tr></thead><tbody>{rows.map((r, i) => <tr key={r.id || `${r.machine}-${r.shom_chelle}-${i}`}>{columns.map(c => <td key={c[0]}>{display(machineKey(c[0]) ? normalizeMachineNumber(r[c[0]]) : r[c[0]], c[0])}</td>)}{!hideActions && <td className="table-actions"><button onClick={() => onEdit(r)}>ویرایش</button><button className="ghost" onClick={() => onDelete(r.id)}>حذف</button></td>}</tr>)}</tbody></table></div>;
+  const totals = monetaryColumnTotals(rows, columns);
+  const totalByIndex = new Map(totals.map(item => [item.index, item.total]));
+  const totalLabelIndex = Math.max(0, columns.findIndex((_, index) => !totalByIndex.has(index)));
+  const totalsRow = totals.length ? <tfoot><tr className="total-row">{columns.map((_, index) => <td key={index}>{totalByIndex.has(index) ? display(totalByIndex.get(index)) : index === totalLabelIndex ? 'جمع کل' : ''}</td>)}{!hideActions && <td></td>}</tr></tfoot> : null;
+
+  return <div className="table-wrap"><table><thead><tr>{columns.map(c => <th key={c[0]}>{c[1]}</th>)}{!hideActions && <th>عملیات</th>}</tr></thead><tbody>{rows.map((r, i) => <tr key={r.id || `${r.machine}-${r.shom_chelle}-${i}`}>{columns.map(c => <td key={c[0]}>{display(machineKey(c[0]) ? normalizeMachineNumber(r[c[0]]) : r[c[0]], c[0])}</td>)}{!hideActions && <td className="table-actions"><button onClick={() => onEdit(r)}>ویرایش</button><button className="ghost" onClick={() => onDelete(r.id)}>حذف</button></td>}</tr>)}</tbody>{totalsRow}</table></div>;
 
 }
 
@@ -4343,9 +4338,11 @@ function printReport(title, rows, columns) {
 
   const footer = totals.length ? `<tr class="total-row">${columns.map((_, index) => `<td>${totalsByIndex.has(index) ? safe(display(totalsByIndex.get(index))) : index === (labelIndex >= 0 ? labelIndex : 0) ? 'جمع کل' : ''}</td>`).join('')}</tr>` : '';
 
-  const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>${safe(title)}</title><style>body{font-family:Tahoma;padding:20px;color:#111}h1{text-align:center}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:8px;text-align:right}th{background:#e5e7eb}.total-row td{background:#dcfce7;font-weight:900;border-top:2px solid #166534}tr{page-break-inside:avoid}@media print{button{display:none}}</style></head><body><button onclick="window.print()">چاپ</button><h1>${safe(title)}</h1><table><thead><tr>${head}</tr></thead><tbody>${body}${footer}</tbody></table></body></html>`;
+  const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>${safe(title)}</title><style>body{font-family:Tahoma;padding:20px;color:#111}h1{text-align:center}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:8px;text-align:right}th{background:#e5e7eb}thead{display:table-header-group}.total-row td{background:#dcfce7;font-weight:900;border-top:2px solid #166534}tr{page-break-inside:avoid}h1{page-break-after:avoid}@media print{button{display:none}}</style></head><body><button onclick="window.print()">چاپ</button><h1>${safe(title)}</h1><table><thead><tr>${head}</tr></thead><tbody>${body}${footer}</tbody></table></body></html>`;
 
   const win = window.open('', '_blank', 'width=1100,height=800');
+
+  if (!win) return;
 
   win.document.write(html);
 
@@ -4381,7 +4378,8 @@ function exportExcel(title, rows = [], columns = []) {
 
   const totalRow = totals.length ? `<Row>${columns.map((_, index) => totalsByIndex.has(index) ? cell(totalsByIndex.get(index)) : index === totalLabelIndex ? cell('جمع کل') : cell('')).join('')}</Row>` : '';
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Horizontal="Right"/><Font ss:FontName="Tahoma"/></Style><Style ss:ID="Header"><Font ss:FontName="Tahoma" ss:Bold="1"/><Interior ss:Color="#DDEBF7" ss:Pattern="Solid"/></Style></Styles><Worksheet ss:Name="${xmlText(String(title || 'گزارش').slice(0, 31))}"><Table>${header}${body}${totalRow}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><DisplayRightToLeft/></WorksheetOptions></Worksheet></Workbook>`;
+  const sheetName = xmlText(String(title || 'گزارش').replace(/[\[\]:*?\/\\]/g, '-').trim().slice(0, 31) || 'گزارش');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Horizontal="Right"/><Font ss:FontName="Tahoma"/></Style><Style ss:ID="Header"><Font ss:FontName="Tahoma" ss:Bold="1"/><Interior ss:Color="#DDEBF7" ss:Pattern="Solid"/></Style></Styles><Worksheet ss:Name="${sheetName}"><Table>${header}${body}${totalRow}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><DisplayRightToLeft/></WorksheetOptions></Worksheet></Workbook>`;
 
   const url = URL.createObjectURL(new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' }));
 
@@ -4573,7 +4571,7 @@ async function quickAddBasic(kind, refreshLookups, notify, applyValue, valueMode
 
 function fmt(n) { return Number(n || 0).toLocaleString('fa-IR'); }
 
-function todayJalali() { return new Date().toLocaleDateString('fa-IR-u-ca-persian').replace(/\u200e/g, ''); }
+function todayJalali() { const p = new Intl.DateTimeFormat('en-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()); const g = t => p.find(x => x.type === t)?.value || ''; return `${g('year')}/${g('month')}/${g('day')}`; }
 
 function roleName(role) {
 

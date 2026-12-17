@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log"
 	"math"
@@ -43,6 +42,7 @@ type app struct {
 
 type sessionInfo struct {
 	UserID    int64
+	TenantID  int64
 	CompanyID int64
 	Schema    string
 	Username  string
@@ -474,7 +474,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/advisor", a.requireMenu("advisor", a.managementReport))
 	mux.HandleFunc("/api/management-report", a.requireMenu("reports", a.managementReport))
 	mux.HandleFunc("/api/management-lineage", a.requireMenu("reports", a.managementLineage))
-	mux.HandleFunc("/api/reset-cycle", a.requireMenu("initial", a.resetCycle))
+	mux.HandleFunc("/api/reset-cycle", a.requireAdmin(a.resetCycle))
 	mux.HandleFunc("/api/mismatch-reports", a.requireAuth(a.mismatchReports))
 	mux.HandleFunc("/api/mismatch-reports/", a.requireAuth(a.mismatchReportByID))
 	mux.HandleFunc("/", staticHandler())
@@ -523,6 +523,26 @@ func (a *app) requireMenu(menuKey string, next http.HandlerFunc) http.HandlerFun
 		}
 		next(w, r)
 	})
+}
+
+func (a *app) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		session, ok := a.currentSession(r)
+		if !ok {
+			fail(w, http.StatusUnauthorized, "نشست شما معتبر نیست. دوباره وارد شوید.")
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(session.Role), "admin") {
+			fail(w, http.StatusForbidden, "این عملیات فقط برای مدیر سیستم مجاز است.")
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (a *app) sessionIsAdmin(r *http.Request) bool {
+	session, ok := a.currentSession(r)
+	return ok && strings.EqualFold(strings.TrimSpace(session.Role), "admin")
 }
 
 func (a *app) createSession(w http.ResponseWriter, r *http.Request, session sessionInfo) error {
@@ -1112,12 +1132,12 @@ func (a *app) portalSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var localUserID int64
-	var companyID int64
+	var companyID, tenantID int64
 	var schemaName string
-	err := a.queryRow(`SELECT u.local_user_id,t.external_company_id,t.schema_name
+	err := a.queryRow(`SELECT u.local_user_id,t.id,t.external_company_id,t.schema_name
 		FROM public.operational_platform_users u
 		JOIN public.operational_tenants t ON t.id=u.tenant_id
-		WHERE u.portal_access_id=? AND t.external_company_id=? AND u.active=1 AND t.active=1`, payload.AccessID, payload.CompanyID).Scan(&localUserID, &companyID, &schemaName)
+		WHERE u.portal_access_id=? AND t.external_company_id=? AND u.active=1 AND t.active=1`, payload.AccessID, payload.CompanyID).Scan(&localUserID, &tenantID, &companyID, &schemaName)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, http.StatusUnauthorized, "operational access is not provisioned")
 		return
@@ -1133,9 +1153,14 @@ func (a *app) portalSession(w http.ResponseWriter, r *http.Request) {
 		role = "viewer"
 	}
 	menuKeys := portalMenuKeySet(payload.MenuKeys)
+	if err := a.setSearchPath(schemaName); err != nil {
+		fail(w, http.StatusInternalServerError, "tenant database is unavailable")
+		return
+	}
 	menus := a.portalMenus(menuKeys)
 	if err := a.createSession(w, r, sessionInfo{
 		UserID:    localUserID,
+		TenantID:  tenantID,
 		CompanyID: companyID,
 		Schema:    schemaName,
 		Username:  payload.Username,
@@ -1144,10 +1169,6 @@ func (a *app) portalSession(w http.ResponseWriter, r *http.Request) {
 		MenuKeys:  menuKeys,
 	}); err != nil {
 		fail(w, http.StatusInternalServerError, "operational session could not be created")
-		return
-	}
-	if err := a.setSearchPath(schemaName); err != nil {
-		fail(w, http.StatusInternalServerError, "tenant database is unavailable")
 		return
 	}
 	writeJSON(w, record{
@@ -1490,13 +1511,13 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &p) {
 		return
 	}
-	var id, active, companyID int64
+	var id, active, companyID, tenantID int64
 	var username, hash, role, schemaName string
 	var err error
 	if a.dialect == "postgres" {
-		err = a.queryRow(`SELECT pu.local_user_id,pu.username,pu.password_hash,pu.tenant_id,t.schema_name
+		err = a.queryRow(`SELECT pu.local_user_id,pu.username,pu.password_hash,pu.tenant_id,t.external_company_id,t.schema_name
 			FROM public.operational_platform_users pu JOIN public.operational_tenants t ON t.id=pu.tenant_id
-			WHERE pu.username=? AND pu.active=1 AND t.active=1`, strings.TrimSpace(p.Username)).Scan(&id, &username, &hash, &companyID, &schemaName)
+			WHERE pu.username=? AND pu.active=1 AND t.active=1`, strings.TrimSpace(p.Username)).Scan(&id, &username, &hash, &tenantID, &companyID, &schemaName)
 		if err == nil {
 			err = a.setSearchPath(schemaName)
 		}
@@ -1510,7 +1531,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "نام کاربری یا رمز عبور معتبر نیست")
 		return
 	}
-	if err := a.createSession(w, r, sessionInfo{UserID: id, CompanyID: companyID, Schema: schemaName, Username: username, Role: role}); err != nil {
+	if err := a.createSession(w, r, sessionInfo{UserID: id, TenantID: tenantID, CompanyID: companyID, Schema: schemaName, Username: username, Role: role}); err != nil {
 		fail(w, http.StatusInternalServerError, "ایجاد نشست امکان‌پذیر نیست")
 		return
 	}
@@ -1642,12 +1663,30 @@ func (a *app) nakhVor(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "نوع نخ معتبر نیست")
 			return
 		}
+		p.Hambaft = strings.TrimSpace(machineDigits(p.Hambaft))
 		if p.Hambaft == "" || p.Weight <= 0 {
 			fail(w, 400, "همبافت و وزن را کامل وارد کنید")
 			return
 		}
 		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_vor SET hambaft_nakh_vor=?, w_vor_nakh_vor=?, moshname_nakh_vor=?, nakh_name_nakh_vor=? WHERE id_nakh_vor=?`, p.Hambaft, p.Weight, mosh, nakh, p.ID)
+			var oldWeight float64
+			var oldHambaft, oldMosh, oldNakh string
+			_ = a.queryRow(`SELECT COALESCE(w_vor_nakh_vor,0),COALESCE(hambaft_nakh_vor,''),COALESCE(moshname_nakh_vor,''),COALESCE(nakh_name_nakh_vor,'') FROM nakh_vor WHERE id_nakh_vor=?`, p.ID).Scan(&oldWeight, &oldHambaft, &oldMosh, &oldNakh)
+			sameKey := sameText(oldHambaft, p.Hambaft) && sameText(oldMosh, mosh) && sameText(oldNakh, nakh)
+			remaining := a.warehouseYarnBalance(oldMosh, oldHambaft, oldNakh, 0, 0) - oldWeight
+			if sameKey {
+				remaining += p.Weight
+			}
+			if remaining < -0.001 {
+				fail(w, http.StatusConflict, "این نخ در خروجی یا ورود سالن مصرف شده است؛ ابتدا گردش‌های مرتبط را اصلاح کنید")
+				return
+			}
+			var affected int64
+			affected, err = a.execUpdate(`UPDATE nakh_vor SET hambaft_nakh_vor=?, w_vor_nakh_vor=?, moshname_nakh_vor=?, nakh_name_nakh_vor=? WHERE id_nakh_vor=?`, p.Hambaft, p.Weight, mosh, nakh, p.ID)
+			if err == nil && affected == 0 {
+				fail(w, http.StatusNotFound, "رکورد مورد نظر دیگر وجود ندارد؛ صفحه را تازه‌سازی کنید")
+				return
+			}
 			if err == nil {
 				a.resolveMismatchReports("operational_yarn_in", p.ID)
 			}
@@ -1666,6 +1705,14 @@ func (a *app) nakhVorByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := strconv.Atoi(pathLast(r.URL.Path))
+	var weight float64
+	var hambaft, mosh, nakh string
+	if err := a.queryRow(`SELECT COALESCE(w_vor_nakh_vor,0),COALESCE(hambaft_nakh_vor,''),COALESCE(moshname_nakh_vor,''),COALESCE(nakh_name_nakh_vor,'') FROM nakh_vor WHERE id_nakh_vor=?`, id).Scan(&weight, &hambaft, &mosh, &nakh); err == nil {
+		if a.warehouseYarnBalance(mosh, hambaft, nakh, 0, 0)-weight < -0.001 {
+			fail(w, http.StatusConflict, "این ورود نخ در خروجی یا ورود سالن مصرف شده است و قابل حذف نیست")
+			return
+		}
+	}
 	writeSave(w, execErr(a.exec(`DELETE FROM nakh_vor WHERE id_nakh_vor=?`, id)))
 }
 
@@ -1680,12 +1727,15 @@ func (a *app) warehouseYarnBalance(owner, hambaft, yarn string, excludeOutID, ex
 	return inbound - outbound - salonNet
 }
 
-func (a *app) machineYarnBalance(machine string, chelleID int64, owner, hambaft, yarn string, excludeID int64) float64 {
+func (a *app) machineYarnBalance(machine string, chelleID int64, shom, owner, hambaft, yarn string, excludeID int64) float64 {
 	var balance float64
-	_ = a.queryRow(`SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon
-		WHERE shom_machin_nakh_salon=? AND chelle_id_nakh_salon=? AND mosh_name_nakh_salon=?
-		AND ham_nakh_salon=? AND COALESCE(nakh_name_nakh_salon,'')=? AND id_nakh_salon<>?`,
-		machine, chelleID, owner, hambaft, yarn, excludeID).Scan(&balance)
+	where, args := machineWhere("shom_machin_nakh_salon", machine)
+	query := `SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon
+		WHERE ` + where + ` AND ((chelle_id_nakh_salon>0 AND chelle_id_nakh_salon=?) OR
+			(COALESCE(chelle_id_nakh_salon,0)=0 AND TRIM(shom_chelle_nakh_salon)=?))
+		AND mosh_name_nakh_salon=? AND ham_nakh_salon=? AND COALESCE(nakh_name_nakh_salon,'')=? AND id_nakh_salon<>?`
+	allArgs := append(append(args, chelleID, shom), owner, hambaft, yarn, excludeID)
+	_ = a.queryRow(query, allArgs...).Scan(&balance)
 	return balance
 }
 
@@ -1694,7 +1744,7 @@ func (a *app) warperYarnAmounts(warper, owner, hambaft, yarn string, excludeChel
 	_ = a.queryRow(`SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
 		WHERE moshname_nakh_khor=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=?
 		AND COALESCE(destination_type_nakh_khor,'warper')='warper'
-		AND (COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=? OR COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=moshname_nakh_khor)`,
+		AND COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=?`,
 		warper, hambaft, yarn, owner).Scan(&sent)
 	_ = a.queryRow(`SELECT COALESCE(SUM(w_chelle),0) FROM chelle
 		WHERE pich_chelle=? AND mosh_chelle=? AND hambaft_chelle=? AND nakh_chelle=? AND id_chelle<>?`,
@@ -1716,14 +1766,14 @@ func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 		pich, err2 := a.nameByID("chellepich", "id_chellepich", "name_chellepich", p.PichID)
 		mosh, err3 := a.nameByID("mosh_name", "id_mosh_name", "name_mosh", p.MoshID)
 		kod, err4 := a.nameByID("kod_navard", "id_kod_navard", "kod_kod_navard", p.KodNavardID)
+		p.ShomChelle = strings.TrimSpace(machineDigits(p.ShomChelle))
+		p.Hambaft = strings.TrimSpace(machineDigits(p.Hambaft))
 		if errors.Join(err1, err2, err3, err4) != nil || p.ShomChelle == "" || p.Hambaft == "" || p.Weight <= 0 {
 			fail(w, 400, "اطلاعات چله کامل نیست")
 			return
 		}
-		p.ShomChelle = strings.TrimSpace(p.ShomChelle)
-		p.Hambaft = strings.TrimSpace(p.Hambaft)
 		var duplicate int64
-		_ = a.queryRow(`SELECT COUNT(*) FROM chelle WHERE shom_chelle=? AND id_chelle<>?`, p.ShomChelle, p.ID).Scan(&duplicate)
+		_ = a.queryRow(`SELECT COUNT(*) FROM chelle WHERE LOWER(shom_chelle)=LOWER(?) AND id_chelle<>?`, p.ShomChelle, p.ID).Scan(&duplicate)
 		if duplicate > 0 {
 			fail(w, 400, "شماره چله تکراری است؛ برای ردیابی صحیح یک شماره یکتا وارد کنید")
 			return
@@ -1763,7 +1813,8 @@ func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 	err = a.materialRow(tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
 		EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle))
 		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=c.shom_chelle))
-		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))))`, id).Scan(&referenced)
+		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=c.id_chelle)))`, id).Scan(&referenced)
 	if err != nil {
 		writeSave(w, err)
 		return
@@ -1876,14 +1927,16 @@ func (a *app) gereByID(w http.ResponseWriter, r *http.Request) {
 	var machine string
 	_ = a.queryRow(`SELECT COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`, id).Scan(&machine)
 	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM gere WHERE id_gere=?`, id)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
 	}
+	defer tx.Rollback()
+	_, err = txExec(a.dialect, tx, `DELETE FROM gere WHERE id_gere=?`, id)
 	if err == nil {
 		err = a.activateLatestChelleForMachineTx(tx, machine, 0)
 	}
 	if err != nil {
-		_ = tx.Rollback()
 		fail(w, 500, err.Error())
 		return
 	}
@@ -1921,7 +1974,7 @@ func (a *app) nakhSalon(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.Machine = machine
-		p.HamNakh = strings.TrimSpace(p.HamNakh)
+		p.HamNakh = machineDigits(p.HamNakh)
 		p.MoshName = strings.TrimSpace(p.MoshName)
 		p.NakhName = strings.TrimSpace(p.NakhName)
 		if p.Machine == "" || p.HamNakh == "" || p.Weight <= 0 || p.ChelleID == 0 || p.MoshName == "" || p.NakhName == "" || (p.VorKhor != "vorud" && p.VorKhor != "khoroj") {
@@ -1958,7 +2011,7 @@ func (a *app) nakhSalon(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
-			assigned := a.machineYarnBalance(p.Machine, p.ChelleID, p.MoshName, p.HamNakh, p.NakhName, p.ID)
+			assigned := a.machineYarnBalance(p.Machine, p.ChelleID, shom, p.MoshName, p.HamNakh, p.NakhName, p.ID)
 			if p.Weight > assigned+0.001 {
 				fail(w, 400, fmt.Sprintf("وزن مرجوعی از مانده پود روی ماشین بیشتر است؛ مانده قابل مرجوع %.3f کیلوگرم", assigned))
 				return
@@ -2057,6 +2110,7 @@ func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.Hambaft = strings.TrimSpace(p.Hambaft)
+		p.Hambaft = machineDigits(p.Hambaft)
 		p.MoshName = strings.TrimSpace(p.MoshName)
 		p.OwnerMosh = strings.TrimSpace(p.OwnerMosh)
 		p.NakhName = strings.TrimSpace(p.NakhName)
@@ -2079,7 +2133,12 @@ func (a *app) nakhKhor(w http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		if p.ID > 0 {
-			_, err = a.exec(`UPDATE nakh_khor SET hambaft_nakh_khor=?, w_vor_nakh_khor=?, moshname_nakh_khor=?, nakh_name_nakh_khor=?, owner_mosh_nakh_khor=?, destination_type_nakh_khor=? WHERE id_nakh_khor=?`, p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType, p.ID)
+			var affected int64
+			affected, err = a.execUpdate(`UPDATE nakh_khor SET hambaft_nakh_khor=?, w_vor_nakh_khor=?, moshname_nakh_khor=?, nakh_name_nakh_khor=?, owner_mosh_nakh_khor=?, destination_type_nakh_khor=? WHERE id_nakh_khor=?`, p.Hambaft, -p.Weight, p.MoshName, p.NakhName, p.OwnerMosh, p.DestinationType, p.ID)
+			if err == nil && affected == 0 {
+				fail(w, http.StatusNotFound, "رکورد مورد نظر دیگر وجود ندارد؛ صفحه را تازه‌سازی کنید")
+				return
+			}
 			if err == nil {
 				a.resolveMismatchReports("operational_yarn_out", p.ID)
 			}
@@ -2098,6 +2157,15 @@ func (a *app) nakhKhorByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := strconv.Atoi(pathLast(r.URL.Path))
+	var weight float64
+	var warper, owner, hambaft, nakh string
+	if err := a.queryRow(`SELECT ABS(COALESCE(w_vor_nakh_khor,0)),COALESCE(moshname_nakh_khor,''),COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor),COALESCE(hambaft_nakh_khor,''),COALESCE(nakh_name_nakh_khor,'') FROM nakh_khor WHERE id_nakh_khor=?`, id).Scan(&weight, &warper, &owner, &hambaft, &nakh); err == nil {
+		sent, returned := a.warperYarnAmounts(warper, owner, hambaft, nakh, 0)
+		if sent-weight < returned-0.001 {
+			fail(w, http.StatusConflict, "این خروج نخ در چله‌های ثبت‌شده مصرف شده است و قابل حذف نیست")
+			return
+		}
+	}
 	writeSave(w, execErr(a.exec(`DELETE FROM nakh_khor WHERE id_nakh_khor=?`, id)))
 }
 
@@ -2502,12 +2570,13 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Machine = machine
 		kala, err := a.nameByID("kala_name", "id_kala_name", "name_kala_name", p.KalaID)
-		p.HamPod = strings.TrimSpace(p.HamPod)
+		p.HamPod = machineDigits(p.HamPod)
+		p.HamChelle = machineDigits(p.HamChelle)
+		p.ShomChelle = machineDigits(p.ShomChelle)
 		if err != nil || p.Metr <= 0 || p.Weight <= 0 || p.Machine == "" || p.HamPod == "" || p.HamChelle == "" || p.ShomChelle == "" {
 			fail(w, 400, "اطلاعات تولید کامل نیست")
 			return
 		}
-		p.ShomChelle = strings.TrimSpace(p.ShomChelle)
 		session, ok := a.currentSession(r)
 		if !ok || strings.TrimSpace(session.Username) == "" {
 			fail(w, http.StatusUnauthorized, "نشست کاربر معتبر نیست؛ دوباره وارد سامانه شوید")
@@ -2550,6 +2619,10 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			p.TarPercent, p.PodPercent = savedBeam.tarPercent, savedBeam.podPercent
 		}
 		if !formulaIsValid(p.TarPercent, p.PodPercent) {
+			if formulaProvided {
+				fail(w, http.StatusBadRequest, "جمع درصد تار و پود باید 100 باشد")
+				return
+			}
 			p.TarPercent, p.PodPercent = knownFormula.TarPercent, knownFormula.PodPercent
 		}
 		if !knownFormula.Configured && !p.FormulaConfirmed {
@@ -2703,6 +2776,14 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "اطلاعات فاکتور خروج کامل نیست")
 			return
 		}
+		if !sameText(p.InvoiceNo, p.OldNo) {
+			var existingCount int64
+			_ = a.queryRow(`SELECT COUNT(*) FROM f_khor WHERE shom_f_khor=?`, p.InvoiceNo).Scan(&existingCount)
+			if existingCount > 0 {
+				fail(w, http.StatusConflict, "شماره فاکتور تکراری است؛ شماره دیگری انتخاب کنید")
+				return
+			}
+		}
 		var loading *loadingSession
 		if p.LoadingSessionToken != "" {
 			s, err := a.loadingSessionByToken(p.LoadingSessionToken)
@@ -2720,6 +2801,22 @@ func (a *app) outInvoice(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			fail(w, 500, err.Error())
 			return
+		}
+		defer tx.Rollback()
+		if err := a.lockSalonMaterials(tx); err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+		if !sameText(p.InvoiceNo, p.OldNo) {
+			var existingCount int64
+			if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM f_khor WHERE shom_f_khor=?`, p.InvoiceNo).Scan(&existingCount); err != nil {
+				fail(w, 500, err.Error())
+				return
+			}
+			if existingCount > 0 {
+				fail(w, http.StatusConflict, "شماره فاکتور تکراری است؛ شماره دیگری انتخاب کنید")
+				return
+			}
 		}
 		conflict := false
 		sort.Strings(p.Items)
@@ -2829,7 +2926,7 @@ func uniqueCodes(items []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(items))
 	for _, item := range items {
-		code := strings.TrimSpace(item)
+		code := normalizeStoredMachine(item)
 		if code == "" || seen[code] {
 			continue
 		}
@@ -3050,6 +3147,12 @@ func (a *app) loadingEmployee(w http.ResponseWriter, r *http.Request) (sessionIn
 	employee, ok := a.currentSession(r)
 	if !ok {
 		fail(w, http.StatusUnauthorized, "برای استفاده از بارکدخوان با حساب کارمند وارد شوید")
+		return sessionInfo{}, false
+	}
+	var active int64
+	if err := a.queryRow(`SELECT COALESCE(is_active,1) FROM users WHERE id_user=?`, employee.UserID).Scan(&active); err != nil || active != 1 {
+		a.clearSession(w, r)
+		fail(w, http.StatusUnauthorized, "حساب کاربری غیرفعال است")
 		return sessionInfo{}, false
 	}
 	allowed, err := a.userHasMenuAccess(employee.UserID, employee.Role, "out-invoice")
@@ -3362,7 +3465,12 @@ func (a *app) expenses(w http.ResponseWriter, r *http.Request) {
 		payAccountName := strings.TrimSpace(p.PayAccountName)
 		var err error
 		if p.ID > 0 {
-			_, err = a.exec(`UPDATE h_rozmare SET tarikh_h_rozmare=?, onvan_hazine=?, operator_name=?, weaver_name=?, mablagh_h_rozmare=?, tozih_h_rozmare=?, shomare_sanad=?, pay_account=?, pay_account_name=? WHERE id_h_rozmare=?`, tarikh, hazine, operator, weaver, p.Mablagh, p.Description, p.SanadNo, payAccount, payAccountName, p.ID)
+			var affected int64
+			affected, err = a.execUpdate(`UPDATE h_rozmare SET tarikh_h_rozmare=?, onvan_hazine=?, operator_name=?, weaver_name=?, mablagh_h_rozmare=?, tozih_h_rozmare=?, shomare_sanad=?, pay_account=?, pay_account_name=? WHERE id_h_rozmare=?`, tarikh, hazine, operator, weaver, p.Mablagh, p.Description, p.SanadNo, payAccount, payAccountName, p.ID)
+			if err == nil && affected == 0 {
+				fail(w, http.StatusNotFound, "رکورد مورد نظر دیگر وجود ندارد؛ صفحه را تازه‌سازی کنید")
+				return
+			}
 		} else {
 			_, err = a.exec(`INSERT INTO h_rozmare (tarikh_h_rozmare,onvan_hazine,operator_name,weaver_name,mablagh_h_rozmare,tozih_h_rozmare,shomare_sanad,pay_account,pay_account_name) VALUES (?,?,?,?,?,?,?,?,?)`, tarikh, hazine, operator, weaver, p.Mablagh, p.Description, p.SanadNo, payAccount, payAccountName)
 		}
@@ -3520,7 +3628,7 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 		p.ShomChelle = strings.TrimSpace(p.ShomChelle)
 		p.WasteType = strings.TrimSpace(p.WasteType)
 		allowed := map[string]bool{"tar": true, "pod": true, "fabric": true, "selvage": true, "other": true}
-		if p.Machine == "" || p.ShomChelle == "" || !allowed[p.WasteType] || p.Weight <= 0 || strings.TrimSpace(p.Reason) == "" {
+		if p.Machine == "" || (p.ShomChelle == "" && p.ChelleID <= 0) || !allowed[p.WasteType] || p.Weight <= 0 || strings.TrimSpace(p.Reason) == "" {
 			fail(w, 400, "ماشین، چله، نوع، وزن و علت ضایعات الزامی است")
 			return
 		}
@@ -3560,8 +3668,11 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 		}
 		oldMachine, oldChelle := "", ""
 		if p.ID > 0 {
-			_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, p.ID).Scan(&oldMachine, &oldChelle)
-			_, err = txExec(a.dialect, tx, `UPDATE production_waste SET waste_date=?,machine=?,shom_chelle=?,waste_type=?,weight=?,reason=?,operator_name=?,description=?,chelle_id_waste=?,corrective_action=? WHERE id_waste=?`, jalaliToday(), p.Machine, p.ShomChelle, p.WasteType, p.Weight, p.Reason, operator, p.Description, p.ChelleID, p.Corrective, p.ID)
+			if scanErr := txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,''),COALESCE(shom_chelle,'') FROM production_waste WHERE id_waste=?`, p.ID).Scan(&oldMachine, &oldChelle); errors.Is(scanErr, sql.ErrNoRows) {
+				fail(w, http.StatusNotFound, "رکورد مورد نظر دیگر وجود ندارد؛ صفحه را تازه‌سازی کنید")
+				return
+			}
+			_, err = txExec(a.dialect, tx, `UPDATE production_waste SET machine=?,shom_chelle=?,waste_type=?,weight=?,reason=?,operator_name=?,description=?,chelle_id_waste=?,corrective_action=? WHERE id_waste=?`, p.Machine, p.ShomChelle, p.WasteType, p.Weight, p.Reason, operator, p.Description, p.ChelleID, p.Corrective, p.ID)
 		} else {
 			_, err = txExec(a.dialect, tx, `INSERT INTO production_waste(waste_date,machine,shom_chelle,waste_type,weight,reason,operator_name,description,chelle_id_waste,corrective_action) VALUES(?,?,?,?,?,?,?,?,?,?)`, jalaliToday(), p.Machine, p.ShomChelle, p.WasteType, p.Weight, p.Reason, operator, p.Description, p.ChelleID, p.Corrective)
 		}
@@ -3627,14 +3738,16 @@ func (a *app) formulaByID(w http.ResponseWriter, r *http.Request) {
 	var machine string
 	_ = a.queryRow(`SELECT COALESCE(machine,'') FROM machine_formul WHERE id_formul=?`, id).Scan(&machine)
 	tx, err := a.db.Begin()
-	if err == nil {
-		_, err = txExec(a.dialect, tx, `DELETE FROM machine_formul WHERE id_formul=?`, id)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
 	}
+	defer tx.Rollback()
+	_, err = txExec(a.dialect, tx, `DELETE FROM machine_formul WHERE id_formul=?`, id)
 	if err == nil {
 		err = a.rebuildMachineConsumptionTx(tx, machine)
 	}
 	if err != nil {
-		_ = tx.Rollback()
 		fail(w, 500, err.Error())
 		return
 	}
@@ -4232,8 +4345,13 @@ func (a *app) machineryServices(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "نام ماشین و تاریخ سرویس الزامی است")
 			return
 		}
-		if p.Quantity <= 0 {
-			p.Quantity = 1
+		if p.SparePartID > 0 {
+			if p.Quantity <= 0 {
+				fail(w, 400, "تعداد مصرفی قطعه باید بزرگ‌تر از صفر باشد")
+				return
+			}
+		} else {
+			p.Quantity = 0
 		}
 		tx, err := a.db.Begin()
 		if err != nil {
@@ -4321,6 +4439,10 @@ func (a *app) users(w http.ResponseWriter, r *http.Request) {
 		rows, err := a.query(`SELECT id_user, username, role, COALESCE(is_active,1), COALESCE(created_at,'') FROM users ORDER BY id_user`)
 		writeRows(w, rows, err, []string{"id", "username", "role", "is_active", "created_at"})
 	case http.MethodPost:
+		if !a.sessionIsAdmin(r) {
+			fail(w, http.StatusForbidden, "این عملیات فقط برای مدیر سیستم مجاز است.")
+			return
+		}
 		var p struct {
 			Username string `json:"username"`
 			Password string `json:"password"`
@@ -4343,7 +4465,7 @@ func (a *app) users(w http.ResponseWriter, r *http.Request) {
 		}
 		if a.dialect == "postgres" {
 			session, ok := a.currentSession(r)
-			if !ok || session.CompanyID <= 0 {
+			if !ok || session.TenantID <= 0 {
 				fail(w, http.StatusUnauthorized, "نشست معتبر نیست")
 				return
 			}
@@ -4358,8 +4480,8 @@ func (a *app) users(w http.ResponseWriter, r *http.Request) {
 				fail(w, 500, err.Error())
 				return
 			}
-			platformUsername := fmt.Sprintf("tenant_%d_user_%d", session.CompanyID, userID)
-			if _, err := txExec(a.dialect, tx, `INSERT INTO public.operational_platform_users(tenant_id,local_user_id,username,password_hash,active) VALUES(?,?,?,?,1)`, session.CompanyID, userID, platformUsername, hash); err != nil {
+			platformUsername := fmt.Sprintf("tenant_%d_user_%d", session.TenantID, userID)
+			if _, err := txExec(a.dialect, tx, `INSERT INTO public.operational_platform_users(tenant_id,local_user_id,username,password_hash,active) VALUES(?,?,?,?,1)`, session.TenantID, userID, platformUsername, hash); err != nil {
 				fail(w, 500, err.Error())
 				return
 			}
@@ -4382,6 +4504,10 @@ func (a *app) userByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPost {
+			if !a.sessionIsAdmin(r) {
+				fail(w, http.StatusForbidden, "این عملیات فقط برای مدیر سیستم مجاز است.")
+				return
+			}
 			a.saveUserMenuAccess(w, r, int64(userID))
 			return
 		}
@@ -4389,10 +4515,18 @@ func (a *app) userByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasSuffix(path, "/toggle") {
+		if !a.sessionIsAdmin(r) {
+			fail(w, http.StatusForbidden, "این عملیات فقط برای مدیر سیستم مجاز است.")
+			return
+		}
 		id, _ := strconv.Atoi(strings.TrimSuffix(path, "/toggle"))
+		if id == 1 {
+			fail(w, 400, "ادمین اصلی قابل غیرفعال‌سازی نیست")
+			return
+		}
 		if a.dialect == "postgres" {
 			session, ok := a.currentSession(r)
-			if !ok || session.CompanyID <= 0 {
+			if !ok || session.TenantID <= 0 {
 				fail(w, http.StatusUnauthorized, "نشست معتبر نیست")
 				return
 			}
@@ -4407,7 +4541,7 @@ func (a *app) userByID(w http.ResponseWriter, r *http.Request) {
 				fail(w, 500, err.Error())
 				return
 			}
-			if _, err := txExec(a.dialect, tx, `UPDATE public.operational_platform_users SET active=? WHERE tenant_id=? AND local_user_id=?`, active, session.CompanyID, id); err != nil {
+			if _, err := txExec(a.dialect, tx, `UPDATE public.operational_platform_users SET active=? WHERE tenant_id=? AND local_user_id=?`, active, session.TenantID, id); err != nil {
 				fail(w, 500, err.Error())
 				return
 			}
@@ -4422,6 +4556,10 @@ func (a *app) userByID(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	if !a.sessionIsAdmin(r) {
+		fail(w, http.StatusForbidden, "این عملیات فقط برای مدیر سیستم مجاز است.")
+		return
+	}
 	id, _ := strconv.Atoi(pathLast(r.URL.Path))
 	if id == 1 {
 		fail(w, 400, "ادمین اصلی قابل حذف نیست")
@@ -4429,7 +4567,7 @@ func (a *app) userByID(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.dialect == "postgres" {
 		session, ok := a.currentSession(r)
-		if !ok || session.CompanyID <= 0 {
+		if !ok || session.TenantID <= 0 {
 			fail(w, http.StatusUnauthorized, "نشست معتبر نیست")
 			return
 		}
@@ -4439,7 +4577,7 @@ func (a *app) userByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
-		if _, err := txExec(a.dialect, tx, `DELETE FROM public.operational_platform_users WHERE tenant_id=? AND local_user_id=?`, session.CompanyID, id); err != nil {
+		if _, err := txExec(a.dialect, tx, `DELETE FROM public.operational_platform_users WHERE tenant_id=? AND local_user_id=?`, session.TenantID, id); err != nil {
 			fail(w, 500, err.Error())
 			return
 		}
@@ -4598,6 +4736,14 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(pathLast(r.URL.Path))
 		var machine, shom string
 		_ = a.queryRow(`SELECT COALESCE(machin_salon,''),COALESCE(shom_chelle_salon,'') FROM salon WHERE id_salon=?`, id).Scan(&machine, &shom)
+		code := strconv.Itoa(id)
+		var refInvoice, refLoading string
+		_ = a.queryRow(`SELECT COALESCE(shom_f_khor,'') FROM f_khor WHERE taghe_cod_f_khor=? LIMIT 1`, code).Scan(&refInvoice)
+		_ = a.queryRow(`SELECT COALESCE(session_id,'') FROM loading_reservations WHERE taghe_code=? LIMIT 1`, code).Scan(&refLoading)
+		if refInvoice != "" || refLoading != "" {
+			fail(w, http.StatusConflict, "این طاقه در فاکتور خروج یا بارگیری استفاده شده و قابل حذف نیست")
+			return
+		}
 		tx, err := a.db.Begin()
 		if err != nil {
 			fail(w, 500, err.Error())
@@ -4728,7 +4874,7 @@ func (a *app) resetCycle(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "برای پاک کردن اطلاعات سیکل باید عبارت «پاک شود» ارسال شود")
 		return
 	}
-	for _, tbl := range []string{"salon", "nakh_salon", "gere", "chelle_formul", "chelle", "nakh_vor", "machine_consumption"} {
+	for _, tbl := range []string{"salon", "nakh_salon", "gere", "chelle_formul", "chelle", "nakh_khor", "nakh_vor", "machine_consumption"} {
 		if _, err := a.exec("DELETE FROM " + tbl); err != nil {
 			fail(w, 500, err.Error())
 			return
@@ -4855,7 +5001,7 @@ func (a *app) productionByMachine(date string) []record {
 func (a *app) stockSummary() record {
 	rows, err := a.query(`SELECT s.kala_salon, COUNT(*), COALESCE(SUM(s.metr_salon),0), COALESCE(SUM(s.w_salon),0)
 		FROM salon s
-		WHERE s.id_salon NOT IN (SELECT DISTINCT CAST(taghe_cod_f_khor AS INTEGER) FROM f_khor WHERE COALESCE(taghe_cod_f_khor,'')<>'')
+		WHERE NOT EXISTS (SELECT 1 FROM f_khor f WHERE TRIM(CAST(f.taghe_cod_f_khor AS TEXT))=CAST(s.id_salon AS TEXT))
 		GROUP BY s.kala_salon ORDER BY s.kala_salon`)
 	if err != nil {
 		return record{"items": []record{}, "total_taghe": 0, "total_metr": 0, "total_weight": 0}
@@ -5384,7 +5530,7 @@ func (a *app) writeOutInvoices(w http.ResponseWriter, all bool) {
 		codeList = "STRING_AGG(f.taghe_cod_f_khor, ',' ORDER BY f.id_f_khor)"
 	}
 	query := `SELECT f.shom_f_khor, MIN(f.tarikh_f_khor), MIN(f.mosh_f_khor), MIN(f.shomare_sanad), MIN(COALESCE(f.kala_name_f_khor,'')), COUNT(*), COALESCE(SUM(s.metr_salon),0), COALESCE(SUM(s.w_salon),0), ` + codeList + `
-		FROM f_khor f LEFT JOIN salon s ON s.id_salon=CAST(f.taghe_cod_f_khor AS INTEGER)
+		FROM f_khor f LEFT JOIN salon s ON TRIM(CAST(f.taghe_cod_f_khor AS TEXT))=CAST(s.id_salon AS TEXT)
 		GROUP BY f.shom_f_khor ORDER BY MAX(f.id_f_khor) DESC`
 	if !all {
 		query += ` LIMIT 200`
@@ -5409,7 +5555,7 @@ func (a *app) writeOutInvoices(w http.ResponseWriter, all bool) {
 func (a *app) outInvoiceDetails(no string) record {
 	rows, err := a.query(`SELECT f.taghe_cod_f_khor, COALESCE(s.metr_salon,0), COALESCE(s.w_salon,0), COALESCE(s.machin_salon,''), COALESCE(s.kala_salon, f.kala_name_f_khor, ''), COALESCE(s.ham_pod_salon,''), COALESCE(s.ham_chelle_salon,''), COALESCE(s.shom_chelle_salon,'')
 		FROM f_khor f
-		LEFT JOIN salon s ON s.id_salon=CAST(f.taghe_cod_f_khor AS INTEGER)
+		LEFT JOIN salon s ON TRIM(CAST(f.taghe_cod_f_khor AS TEXT))=CAST(s.id_salon AS TEXT)
 		WHERE f.shom_f_khor=?
 		ORDER BY f.id_f_khor`, no)
 	if err != nil {
@@ -5429,7 +5575,7 @@ func (a *app) outInvoiceDetails(no string) record {
 func (a *app) stockTaghes(w http.ResponseWriter) {
 	rows, err := a.query(`SELECT s.id_salon, s.tarikh_salon, s.metr_salon, s.w_salon, s.machin_salon, s.kala_salon, s.ham_pod_salon, s.ham_chelle_salon, s.shom_chelle_salon
 		FROM salon s
-		WHERE NOT EXISTS (SELECT 1 FROM f_khor f WHERE f.taghe_cod_f_khor=CAST(s.id_salon AS TEXT))
+		WHERE NOT EXISTS (SELECT 1 FROM f_khor f WHERE TRIM(CAST(f.taghe_cod_f_khor AS TEXT))=CAST(s.id_salon AS TEXT))
 		ORDER BY s.id_salon DESC`)
 	if err != nil {
 		fail(w, 500, err.Error())
@@ -5449,7 +5595,11 @@ func (a *app) stockTaghes(w http.ResponseWriter) {
 
 func (a *app) nextSanadNumber() string {
 	var max sql.NullInt64
-	_ = a.queryRow(`SELECT MAX(CAST(shomare_sanad AS INTEGER)) FROM f_khor WHERE COALESCE(shomare_sanad,'')<>''`).Scan(&max)
+	if a.dialect == "postgres" {
+		_ = a.queryRow(`SELECT MAX(CAST(shomare_sanad AS INTEGER)) FROM f_khor WHERE shomare_sanad ~ '^[0-9]+$'`).Scan(&max)
+	} else {
+		_ = a.queryRow(`SELECT MAX(CAST(shomare_sanad AS INTEGER)) FROM f_khor WHERE COALESCE(shomare_sanad,'')<>'' AND shomare_sanad NOT GLOB '*[^0-9]*'`).Scan(&max)
+	}
 	n := int64(1)
 	if max.Valid {
 		n = max.Int64 + 1
@@ -5670,7 +5820,12 @@ func machineWhere(col, machine string) (string, []any) {
 }
 
 func jalaliToday() string {
-	jy, jm, jd := gregorianToJalali(time.Now().In(time.Local).Date())
+	loc, locErr := time.LoadLocation("Asia/Tehran")
+	now := time.Now()
+	if locErr == nil {
+		now = now.In(loc)
+	}
+	jy, jm, jd := gregorianToJalali(now.Date())
 	return fmt.Sprintf("%04d/%02d/%02d", jy, jm, jd)
 }
 
@@ -5713,7 +5868,10 @@ func writeRows(w http.ResponseWriter, rows *sql.Rows, err error, cols []string) 
 		ptrs[i] = &vals[i]
 	}
 	for rows.Next() {
-		_ = rows.Scan(ptrs...)
+		if scanErr := rows.Scan(ptrs...); scanErr != nil {
+			fail(w, 500, scanErr.Error())
+			return
+		}
 		item := record{}
 		for i, c := range cols {
 			switch v := vals[i].(type) {
@@ -5724,6 +5882,10 @@ func writeRows(w http.ResponseWriter, rows *sql.Rows, err error, cols []string) 
 			}
 		}
 		list = append(list, item)
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		fail(w, 500, rowsErr.Error())
+		return
 	}
 	writeJSON(w, list)
 }
@@ -5737,6 +5899,16 @@ func writeSave(w http.ResponseWriter, err error) {
 }
 
 func execErr(_ sql.Result, err error) error { return err }
+
+func (a *app) execUpdate(query string, args ...any) (int64, error) {
+	res, err := a.exec(query, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 func errString(err error) string {
 	if err == nil {
 		return ""
@@ -5758,8 +5930,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func fail(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
-	writeJSON(w, apiError{Success: false, Error: msg})
+	_ = json.NewEncoder(w).Encode(apiError{Success: false, Error: msg})
 }
 
 func withCORS(next http.Handler) http.Handler {
@@ -5774,8 +5947,8 @@ func withCORS(next http.Handler) http.Handler {
 		if allowed[origin] {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Operational-Portal-Secret")
+			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
 			if origin != "" && !allowed[origin] {
@@ -5838,7 +6011,12 @@ func (a *app) vKhMoto(w http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		if p.ID > 0 {
-			_, err = a.exec(`UPDATE v_kh_moto SET tarikh_v_kh_moto=?, operation_type=?, name_kala=?, shomare_kala=?, from_location=?, to_location=?, person=?, status=?, tozih_v_kh_moto=?, tarikh_bazgasht=? WHERE id=?`, p.Tarikh, p.OperationType, p.NameKala, p.ShomKala, p.FromLocation, p.ToLocation, p.Person, p.Status, p.Tozih, p.TarikhBazgasht, p.ID)
+			var affected int64
+			affected, err = a.execUpdate(`UPDATE v_kh_moto SET tarikh_v_kh_moto=?, operation_type=?, name_kala=?, shomare_kala=?, from_location=?, to_location=?, person=?, status=?, tozih_v_kh_moto=?, tarikh_bazgasht=? WHERE id=?`, p.Tarikh, p.OperationType, p.NameKala, p.ShomKala, p.FromLocation, p.ToLocation, p.Person, p.Status, p.Tozih, p.TarikhBazgasht, p.ID)
+			if err == nil && affected == 0 {
+				fail(w, http.StatusNotFound, "رکورد مورد نظر دیگر وجود ندارد؛ صفحه را تازه‌سازی کنید")
+				return
+			}
 		} else {
 			_, err = a.exec(`INSERT INTO v_kh_moto (tarikh_v_kh_moto, operation_type, name_kala, shomare_kala, from_location, to_location, person, status, tozih_v_kh_moto, tarikh_bazgasht) VALUES (?,?,?,?,?,?,?,?,?,?)`, p.Tarikh, p.OperationType, p.NameKala, p.ShomKala, p.FromLocation, p.ToLocation, p.Person, p.Status, p.Tozih, p.TarikhBazgasht)
 		}
@@ -5878,7 +6056,7 @@ func (a *app) managementOutInvoices(limit int) []record {
 		codeList = "STRING_AGG(f.taghe_cod_f_khor, ',' ORDER BY f.id_f_khor)"
 	}
 	rows, err := a.query(`SELECT f.shom_f_khor, MIN(f.tarikh_f_khor), MIN(f.mosh_f_khor), MIN(f.shomare_sanad), MIN(COALESCE(f.kala_name_f_khor,'')), COUNT(*), COALESCE(SUM(s.metr_salon),0), COALESCE(SUM(s.w_salon),0), `+codeList+`
-		FROM f_khor f LEFT JOIN salon s ON s.id_salon=CAST(f.taghe_cod_f_khor AS INTEGER)
+		FROM f_khor f LEFT JOIN salon s ON TRIM(CAST(f.taghe_cod_f_khor AS TEXT))=CAST(s.id_salon AS TEXT)
 		GROUP BY f.shom_f_khor ORDER BY MAX(f.id_f_khor) DESC LIMIT ?`, limit)
 	if err != nil {
 		return []record{}
@@ -6129,252 +6307,6 @@ func quoteColumns(cols []string) string {
 		out[i] = quoteIdent(c)
 	}
 	return strings.Join(out, ",")
-}
-
-func zipAdd(zw *zip.Writer, name, data string) error {
-	f, err := zw.Create(name)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write([]byte(data))
-	return err
-}
-
-func xlsxWriteStaticFiles(zw *zip.Writer) error {
-	files := map[string]string{
-		"_rels/.rels":   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-		"xl/styles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Tahoma"/></font><font><b/><sz val="11"/><name val="Tahoma"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>`,
-	}
-	for name, data := range files {
-		if err := zipAdd(zw, name, data); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func buildWorkbookXML(sheets []string) string {
-	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` + strings.Join(sheets, "") + `</sheets></workbook>`
-}
-
-func buildWorkbookRelsXML(rels []string) string {
-	rels = append(rels, `<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`)
-	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + strings.Join(rels, "") + `</Relationships>`
-}
-
-func buildContentTypesXML(overrides []string) string {
-	base := `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`
-	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` + base + strings.Join(overrides, "") + `</Types>`
-}
-
-func buildSheetXML(cols []string, data [][]string) string {
-	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><sheetData>`)
-	b.WriteString(`<row r="1">`)
-	for i, c := range cols {
-		b.WriteString(cellXML(1, i+1, c, true))
-	}
-	b.WriteString(`</row>`)
-	for r, row := range data {
-		rowNo := r + 2
-		b.WriteString(fmt.Sprintf(`<row r="%d">`, rowNo))
-		for c := range cols {
-			v := ""
-			if c < len(row) {
-				v = row[c]
-			}
-			b.WriteString(cellXML(rowNo, c+1, v, false))
-		}
-		b.WriteString(`</row>`)
-	}
-	b.WriteString(`</sheetData></worksheet>`)
-	return b.String()
-}
-
-func cellXML(row, col int, value string, header bool) string {
-	style := ""
-	if header {
-		style = ` s="1"`
-	}
-	ref := colName(col) + strconv.Itoa(row)
-	return fmt.Sprintf(`<c r="%s" t="inlineStr"%s><is><t>%s</t></is></c>`, ref, style, xmlEsc(value))
-}
-
-func colName(n int) string {
-	out := ""
-	for n > 0 {
-		n--
-		out = string(rune('A'+(n%26))) + out
-		n /= 26
-	}
-	return out
-}
-
-func sheetName(name string) string {
-	repl := strings.NewReplacer("[", "_", "]", "_", "*", "_", "?", "_", "/", "_", "\\", "_", ":", "_")
-	name = repl.Replace(name)
-	if len([]rune(name)) > 31 {
-		r := []rune(name)
-		name = string(r[:31])
-	}
-	if strings.TrimSpace(name) == "" {
-		return "Sheet"
-	}
-	return name
-}
-
-func xmlEsc(s string) string {
-	return html.EscapeString(s)
-}
-
-func parseXLSX(content []byte) (map[string][][]string, error) {
-	zr, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
-	if err != nil {
-		return nil, err
-	}
-	files := map[string]*zip.File{}
-	for _, f := range zr.File {
-		files[f.Name] = f
-	}
-	workbook, err := readZipText(files["xl/workbook.xml"])
-	if err != nil {
-		return nil, err
-	}
-	relsText, err := readZipText(files["xl/_rels/workbook.xml.rels"])
-	if err != nil {
-		return nil, err
-	}
-	rels := parseWorkbookRels(relsText)
-	sheets := parseWorkbookSheets(workbook)
-	sharedStrings := []string{}
-	if sharedText, err := readZipText(files["xl/sharedStrings.xml"]); err == nil {
-		sharedStrings = parseSharedStrings(sharedText)
-	}
-	out := map[string][][]string{}
-	for _, sh := range sheets {
-		target := rels[sh.relID]
-		if target == "" {
-			continue
-		}
-		path := "xl/" + strings.TrimPrefix(target, "/")
-		if !strings.HasPrefix(target, "worksheets/") && strings.HasPrefix(target, "xl/") {
-			path = target
-		}
-		if strings.HasPrefix(target, "worksheets/") {
-			path = "xl/" + target
-		}
-		txt, err := readZipText(files[path])
-		if err != nil {
-			continue
-		}
-		out[sh.name] = parseSheetRows(txt, sharedStrings)
-	}
-	return out, nil
-}
-
-type workbookSheet struct {
-	name  string
-	relID string
-}
-
-func readZipText(f *zip.File) (string, error) {
-	if f == nil {
-		return "", os.ErrNotExist
-	}
-	rc, err := f.Open()
-	if err != nil {
-		return "", err
-	}
-	defer rc.Close()
-	b, err := io.ReadAll(rc)
-	return string(b), err
-}
-
-func parseWorkbookRels(text string) map[string]string {
-	out := map[string]string{}
-	re := regexp.MustCompile(`<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"`)
-	for _, m := range re.FindAllStringSubmatch(text, -1) {
-		out[m[1]] = html.UnescapeString(m[2])
-	}
-	return out
-}
-
-func parseWorkbookSheets(text string) []workbookSheet {
-	out := []workbookSheet{}
-	re := regexp.MustCompile(`<sheet[^>]*name="([^"]+)"[^>]*r:id="([^"]+)"`)
-	for _, m := range re.FindAllStringSubmatch(text, -1) {
-		out = append(out, workbookSheet{name: html.UnescapeString(m[1]), relID: m[2]})
-	}
-	return out
-}
-
-func parseSharedStrings(text string) []string {
-	out := []string{}
-	siRe := regexp.MustCompile(`(?s)<si[^>]*>(.*?)</si>`)
-	tRe := regexp.MustCompile(`(?s)<t[^>]*>(.*?)</t>`)
-	for _, sm := range siRe.FindAllStringSubmatch(text, -1) {
-		parts := []string{}
-		for _, tm := range tRe.FindAllStringSubmatch(sm[1], -1) {
-			parts = append(parts, html.UnescapeString(stripXML(tm[1])))
-		}
-		out = append(out, strings.Join(parts, ""))
-	}
-	return out
-}
-
-func parseSheetRows(text string, sharedStrings []string) [][]string {
-	rows := [][]string{}
-	rowRe := regexp.MustCompile(`(?s)<row[^>]*>(.*?)</row>`)
-	cellRe := regexp.MustCompile(`(?s)<c([^>]*)>(.*?)</c>`)
-	refRe := regexp.MustCompile(`r="([A-Z]+)\d+"`)
-	typeRe := regexp.MustCompile(`t="([^"]+)"`)
-	textRe := regexp.MustCompile(`(?s)<t[^>]*>(.*?)</t>`)
-	vRe := regexp.MustCompile(`(?s)<v>(.*?)</v>`)
-	for _, rm := range rowRe.FindAllStringSubmatch(text, -1) {
-		row := []string{}
-		for _, cm := range cellRe.FindAllStringSubmatch(rm[1], -1) {
-			idx := len(row)
-			attrs := cm[1]
-			body := cm[2]
-			if ref := refRe.FindStringSubmatch(attrs); len(ref) > 1 {
-				idx = colIndex(ref[1]) - 1
-			}
-			for len(row) <= idx {
-				row = append(row, "")
-			}
-			val := ""
-			cellType := ""
-			if tm := typeRe.FindStringSubmatch(attrs); len(tm) > 1 {
-				cellType = tm[1]
-			}
-			if cellType == "s" {
-				if vm := vRe.FindStringSubmatch(body); len(vm) > 1 {
-					if i, err := strconv.Atoi(strings.TrimSpace(vm[1])); err == nil && i >= 0 && i < len(sharedStrings) {
-						val = sharedStrings[i]
-					}
-				}
-			} else if tm := textRe.FindStringSubmatch(body); len(tm) > 1 {
-				val = html.UnescapeString(stripXML(tm[1]))
-			} else if vm := vRe.FindStringSubmatch(body); len(vm) > 1 {
-				val = html.UnescapeString(stripXML(vm[1]))
-			}
-			row[idx] = val
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
-func colIndex(s string) int {
-	n := 0
-	for _, r := range s {
-		n = n*26 + int(r-'A'+1)
-	}
-	return n
-}
-
-func stripXML(s string) string {
-	return regexp.MustCompile(`<[^>]+>`).ReplaceAllString(s, "")
 }
 
 func scalarFloat(db *sql.DB, q string) float64 {

@@ -431,6 +431,7 @@ input, select {
 table { width: 100%; border-collapse: collapse; min-width: 800px; }
 th, td { border-bottom: 1px solid #33465f; padding: 12px 10px; text-align: right; white-space: nowrap; }
 th { color: #b7c7df; font-weight: 700; }
+tfoot.total-row td, tr.total-row td { background: #123524; color: #bbf7d0; font-weight: 800; border-top: 2px solid #16a34a; }
 .ghost { background: transparent; color: #fda4af; border-color: #7f1d1d; padding: 8px 12px; }
 .actions-row, .table-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .table-actions button { padding: 8px 12px; }

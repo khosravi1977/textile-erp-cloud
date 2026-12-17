@@ -56,7 +56,6 @@ func (a *app) podCarryover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var newID int64
-	note := "مرجوع پود باقیمانده به انبار"
 	if p.Action == "assign_new" {
 		scope, args := machineWhere("machin_chelle", p.Machine)
 		err := a.materialRow(tx, `SELECT id_chelle FROM chelle WHERE TRIM(shom_chelle)=? AND `+scope,
@@ -65,7 +64,6 @@ func (a *app) podCarryover(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "چله مقصد باید چله دیگری روی همین ماشین باشد")
 			return
 		}
-		note = "انتقال پود باقیمانده به چله جدید"
 	}
 	batches, err := a.carryoverBatches(tx, p.Machine, oldID, p.OldChelle)
 	if errors.Is(err, errAmbiguousWeftCarryover) {
@@ -78,17 +76,17 @@ func (a *app) podCarryover(w http.ResponseWriter, r *http.Request) {
 	}
 	var moved float64
 	for _, batch := range batches {
-		insert := func(weight float64, shom string, chelleID int64) error {
+		insert := func(weight float64, shom string, chelleID int64, direction string) error {
 			_, err := txExec(a.dialect, tx, `INSERT INTO nakh_salon (tarikh_nakh_salon, shom_machin_nakh_salon, ham_nakh_salon, w_nakh_salon, shom_chelle_nakh_salon, mosh_name_nakh_salon, vor_khor_nakh_salon, nakh_name_nakh_salon, chelle_id_nakh_salon) VALUES (?,?,?,?,?,?,?,?,?)`,
-				jalaliToday(), p.Machine, batch.code, weight, shom, batch.owner, note, batch.yarn, chelleID)
+				jalaliToday(), p.Machine, batch.code, weight, shom, batch.owner, direction, batch.yarn, chelleID)
 			return err
 		}
-		if err := insert(-batch.weight, p.OldChelle, oldID); err != nil {
+		if err := insert(-batch.weight, p.OldChelle, oldID, "khoroj"); err != nil {
 			writeSave(w, err)
 			return
 		}
 		if newID > 0 {
-			if err := insert(batch.weight, p.NewChelle, newID); err != nil {
+			if err := insert(batch.weight, p.NewChelle, newID, "vorud"); err != nil {
 				writeSave(w, err)
 				return
 			}

@@ -61,6 +61,15 @@ func (a *app) saveChelleReturn(w http.ResponseWriter, r *http.Request, entry che
 		writeSave(w, err)
 		return
 	}
+	var duplicate int64
+	if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM chelle WHERE LOWER(shom_chelle)=LOWER(?) AND id_chelle<>?`, entry.ShomChelle, entry.ID).Scan(&duplicate); err != nil {
+		writeSave(w, err)
+		return
+	}
+	if duplicate > 0 {
+		fail(w, 400, "شماره چله تکراری است؛ برای ردیابی صحیح یک شماره یکتا وارد کنید")
+		return
+	}
 	var oldBeam, oldWarper string
 	if entry.ID > 0 {
 		var machine, shom string
