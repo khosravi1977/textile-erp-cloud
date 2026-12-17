@@ -233,7 +233,10 @@ export function createStatusView(ctx) {
     const original = refreshRefsButton.textContent;
     refreshRefsButton.textContent = 'در حال به‌روزرسانی...';
     try {
-      await sync.refreshBootstrap();
+      const refreshed = await sync.refreshBootstrap();
+      if (!refreshed) {
+        throw new Error('دریافت اطلاعات مرجع از مبدا انجام نشد؛ اتصال و نشست کاربری را بررسی کنید.');
+      }
       toast('اطلاعات مرجع به‌روزرسانی شد.', 'success');
       await refresh();
       if (ctx.refreshShell) ctx.refreshShell();

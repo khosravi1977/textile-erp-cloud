@@ -42,7 +42,7 @@ export function createApi(cfg = config) {
   const defaultTimeout = Number(cfg.REQUEST_TIMEOUT_MS) || 20000;
   const sessionTimeout = Number(cfg.SESSION_TIMEOUT_MS) || 15000;
 
-  async function rawRequest(url, { method = 'GET', body, timeout = defaultTimeout, headers = {} } = {}) {
+  async function rawRequest(url, { method = 'GET', body, timeout = defaultTimeout, headers = {}, cache } = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       try {
@@ -59,6 +59,7 @@ export function createApi(cfg = config) {
         signal: controller.signal,
         headers: { Accept: 'application/json', ...headers },
       };
+      if (cache) init.cache = cache;
       if (body !== undefined) {
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(body);
@@ -168,7 +169,7 @@ export function createApi(cfg = config) {
 
   async function fetchBootstrap(deviceId) {
     const query = deviceId ? `?device_id=${encodeURIComponent(String(deviceId))}` : '';
-    const data = await request(`/offline-salon/bootstrap${query}`);
+    const data = await request(`/offline-salon/bootstrap${query}`, { cache: 'no-store' });
     if (!data || data.success === false) {
       throw new ApiError(serverMessageOf(data) || 'دریافت اطلاعات مرجع انجام نشد', { kind: 'http', data });
     }

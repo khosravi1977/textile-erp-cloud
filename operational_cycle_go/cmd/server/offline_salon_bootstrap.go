@@ -134,6 +134,8 @@ func (a *app) offlineSalonBootstrap(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, "این روش درخواست پشتیبانی نمی‌شود")
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	w.Header().Set("Pragma", "no-cache")
 	session, ok := a.currentSession(r)
 	if !ok || strings.TrimSpace(session.Username) == "" {
 		fail(w, http.StatusUnauthorized, "نشست شما معتبر نیست. دوباره وارد شوید.")
@@ -396,7 +398,7 @@ func (a *app) offlineSnapshotPodOptions(machine string, chelleID int64, shom str
 	query, args := salonWeftBalances(machine, chelleID, shom)
 	rows, err := a.query(query+`SELECT hambaft,yarn,owner,balance FROM balances
 		WHERE hambaft<>'' AND (balance>? OR balance<?)
-		ORDER BY (balance>?) DESC, last_entry DESC LIMIT 2`,
+		ORDER BY (balance>?) DESC, last_entry DESC`,
 		append(args, salonWeftEpsilon, -salonWeftEpsilon, salonWeftEpsilon)...)
 	if err != nil {
 		return nil, err
