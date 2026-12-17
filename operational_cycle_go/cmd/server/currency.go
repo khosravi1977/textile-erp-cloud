@@ -29,7 +29,9 @@ func withRialCurrency(next http.Handler) http.Handler {
 				d.UseNumber()
 				if d.Decode(&value) == nil {
 					if err := validateOperationalMoney(value); err != nil {
-						http.Error(w, err.Error(), 400)
+						w.Header().Set("Content-Type", "application/json; charset=utf-8")
+						w.WriteHeader(http.StatusBadRequest)
+						_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": err.Error()})
 						return
 					}
 				}
@@ -52,7 +54,7 @@ func validateOperationalMoney(value any) error {
 			}
 			if lower == "mablagh" || lower == "amount" || lower == "unit_price" || lower == "price" || lower == "cost" {
 				if field != nil && field != "" {
-					n, err := strconv.ParseFloat(fmt.Sprint(field), 64)
+					n, err := strconv.ParseFloat(machineDigits(fmt.Sprint(field)), 64)
 					if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || math.Abs(n) > 9007199254740991 {
 						return fmt.Errorf("مبلغ ریالی نامعتبر است")
 					}
