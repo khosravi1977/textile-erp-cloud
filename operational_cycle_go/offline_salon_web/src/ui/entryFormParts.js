@@ -1,0 +1,206 @@
+/* Normalizers + markup template for the «ثبت طاقه» form (split out to respect the 800-line file limit). */
+import { faKg, normalizeMachineNumber } from './format.js';
+
+export function asArray(value) {
+  if (Array.isArray(value)) return value;
+  if (value && Array.isArray(value.items)) return value.items;
+  return [];
+}
+
+export function unwrapList(value, key) {
+  if (Array.isArray(value)) return value;
+  if (value && Array.isArray(value[key])) return value[key];
+  return [];
+}
+
+export function normalizeMachineRecord(value) {
+  if (typeof value === 'string') return { machine: normalizeMachineNumber(value), recent_chelles: [], active_chelle: null };
+  const record = value || {};
+  return {
+    machine: normalizeMachineNumber(record.machine ?? record.machin ?? ''),
+    recent_chelles: asArray(record.recent_chelles),
+    active_chelle: record.active_chelle || null,
+  };
+}
+
+export function normalizeProduct(value) {
+  const row = value || {};
+  return { id: Number(row.id ?? row.id_kala_name ?? 0), name: String(row.name ?? row.name_kala_name ?? '') };
+}
+
+function finiteNumber(value, fallback = 0) {
+  if (value == null || value === '') return fallback;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+export function normalizeChelle(value) {
+  const row = value || {};
+  const warpBalance = finiteNumber(row.warp_balance ?? row.warp);
+  const weftBalance = finiteNumber(row.weft_balance ?? row.weft);
+  return {
+    id: Number(row.chelle_id ?? row.id_chelle ?? 0),
+    shom: String(row.shom_chelle ?? ''),
+    hambaft: String(row.hambaft ?? row.ham_chelle ?? row.hambaft_chelle ?? ''),
+    machine: normalizeMachineNumber(row.machine ?? row.machin_chelle ?? ''),
+    weight: finiteNumber(row.weight ?? row.w_chelle),
+    warp: warpBalance,
+    weft: weftBalance,
+    warp_balance: warpBalance,
+    weft_balance: weftBalance,
+    weft_shortage: finiteNumber(row.weft_shortage),
+    podOptions: asArray(row.pod_options ?? row.podOptions),
+  };
+}
+
+export function normalizePodOption(value) {
+  const row = value || {};
+  return {
+    machine: normalizeMachineNumber(row.machine ?? ''),
+    chelle_id: Number(row.chelle_id ?? 0),
+    hambaft: String(row.hambaft ?? ''),
+    yarn: String(row.yarn ?? ''),
+    owner: String(row.owner ?? ''),
+    balance: Number(row.balance ?? 0),
+    available: row.available == null ? null : Number(row.available),
+    selectable: row.recorded === true ? true : row.selectable !== false,
+    recorded: row.recorded === true,
+  };
+}
+
+export function normalizeChelleFormula(value) {
+  const row = value || {};
+  return {
+    chelle_id: Number(row.chelle_id ?? 0),
+    machine: normalizeMachineNumber(row.machine ?? ''),
+    shom_chelle: String(row.shom_chelle ?? ''),
+    kala_name: String(row.kala_name ?? ''),
+    ham_chelle: String(row.ham_chelle ?? ''),
+    ham_pod: String(row.ham_pod ?? ''),
+    tar_percent: Number(row.tar_percent),
+    pod_percent: Number(row.pod_percent),
+    updated_at: String(row.updated_at ?? ''),
+  };
+}
+
+export function normalizeMachineFormula(value) {
+  const row = value || {};
+  return { machine: normalizeMachineNumber(row.machine ?? ''), tar_percent: Number(row.tar_percent), pod_percent: Number(row.pod_percent) };
+}
+
+export function podLabel(option) {
+  const parts = [option.hambaft];
+  if (option.yarn) parts.push(option.yarn);
+  if (option.owner) parts.push(option.owner);
+  if (option.available != null) parts.push(`مانده ${faKg(option.available)} کیلو`);
+  let label = parts.filter(Boolean).join(' - ');
+  if (option.selectable === false) label += ' - غیرقابل انتخاب';
+  return label;
+}
+
+export function chelleLabel(chelle) {
+  const parts = [chelle.shom || '—'];
+  parts.push(chelle.hambaft || 'بدون همبافت');
+  if (chelle.weight) parts.push(`${faKg(chelle.weight)} کیلو`);
+  return parts.join(' - ');
+}
+
+export const ENTRY_TEMPLATE = `
+  <div class="view-head">
+    <h2>ثبت طاقه</h2>
+    <p class="view-sub">ثبت آفلاین با کد رزروشده؛ پس از اتصال به‌صورت خودکار ارسال می‌شود.</p>
+  </div>
+  <div class="resubmit-banner" data-role="resubmit-banner" hidden>
+    <div>
+      <strong>اصلاح طاقه ردشده</strong>
+      <span data-role="resubmit-text"></span>
+    </div>
+    <button type="button" class="btn btn-ghost" data-role="cancel-resubmit">لغو اصلاح</button>
+  </div>
+  <div class="taghe-card">
+    <span class="taghe-label" data-role="taghe-label">کد طاقه بعدی</span>
+    <strong class="taghe-code" data-role="taghe-code">—</strong>
+    <small class="taghe-hint" data-role="taghe-hint"></small>
+  </div>
+  <div class="entry-layout">
+    <form class="entry-form" data-role="form" novalidate>
+      <div class="form-grid">
+        <label class="field">
+          <span>شماره ماشین</span>
+          <input name="machine" list="offline-salon-machines" inputmode="numeric" autocomplete="off" placeholder="مثلاً ۵" />
+        </label>
+        <label class="field">
+          <span>نام کالا</span>
+          <select name="kala_id"><option value="">انتخاب کنید</option></select>
+        </label>
+        <label class="field">
+          <span>متراژ</span>
+          <input name="metr" type="number" inputmode="decimal" min="0" step="0.01" />
+        </label>
+        <label class="field">
+          <span>وزن (کیلوگرم)</span>
+          <input name="weight" type="number" inputmode="decimal" min="0" step="0.001" />
+        </label>
+        <label class="field">
+          <span>درصد مصرف تار همین چله</span>
+          <input name="tar_percent" type="number" inputmode="decimal" min="0" max="100" step="0.01" />
+          <small class="field-hint">این درصد فقط برای همین چله و همین پارچه ذخیره می‌شود.</small>
+        </label>
+        <label class="field">
+          <span>درصد مصرف پود همین چله</span>
+          <input name="pod_percent" type="number" inputmode="decimal" min="0" max="100" step="0.01" />
+          <small class="field-hint">جمع درصد تار و پود باید ۱۰۰ باشد.</small>
+        </label>
+        <label class="field field-wide">
+          <span>هم‌بافت نخ پود</span>
+          <select name="ham_pod"><option value="">انتخاب کنید</option></select>
+        </label>
+        <label class="field field-wide">
+          <span>چله تولید (یکی از دو چله آخر ماشین)</span>
+          <select name="chelle_id"><option value="">انتخاب کنید</option></select>
+        </label>
+        <label class="field">
+          <span>هم‌بافت تار / چله</span>
+          <input name="ham_chelle" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>ثبت‌کننده</span>
+          <input value="از نشست کاربر واردشده ثبت می‌شود" disabled />
+        </label>
+      </div>
+      <datalist id="offline-salon-machines"></datalist>
+      <div class="formula-note needs-confirmation" data-role="formula-note">
+        <strong data-role="formula-title">هم‌بافت یا پارچه جدید؛ درصدها را تأیید کنید</strong>
+        <span>برای ترکیب یکسان هم‌بافت تار، هم‌بافت پود و پارچه دوباره سؤال نمی‌شود. درصد نهایی همراه هر طاقه نگهداری می‌شود.</span>
+        <label class="check-line" data-role="formula-confirm-row" hidden>
+          <input type="checkbox" name="formula_confirmed" />
+          <span>درصد مصرف تار و پود را تأیید می‌کنم</span>
+        </label>
+      </div>
+      <div class="check-row">
+        <label class="check-line">
+          <input type="checkbox" name="skip_print" />
+          <span>بعد از ثبت لیبل چاپ نشود</span>
+        </label>
+        <span class="date-note">تاریخ ثبت (دستگاه): <b data-role="tarikh"></b></span>
+      </div>
+      <div class="actions-row">
+        <button type="submit" class="btn btn-primary" data-role="submit">ثبت طاقه</button>
+        <button type="button" class="btn" data-role="print-draft">چاپ لیبل و بارکد</button>
+      </div>
+      <div class="error-box" role="alert" data-role="error" hidden></div>
+    </form>
+    <aside class="entry-side">
+      <div class="panel-label">پیش‌نمایش لیبل</div>
+      <div data-role="preview"></div>
+      <section class="stock-panel">
+        <h3>برآورد موجودی</h3>
+        <p class="stock-warning">برآورد آفلاین — کنترل نهایی با سرور</p>
+        <dl class="stock-grid">
+          <div><dt>مانده تار</dt><dd data-role="stock-warp">—</dd></div>
+          <div><dt>مانده پود</dt><dd data-role="stock-weft">—</dd></div>
+        </dl>
+        <ul class="stock-pods" data-role="stock-pods"></ul>
+      </section>
+    </aside>
+  </div>`;

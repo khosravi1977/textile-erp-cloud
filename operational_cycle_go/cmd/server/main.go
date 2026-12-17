@@ -422,6 +422,7 @@ func (a *app) serializeDatabaseAccess(next http.Handler) http.Handler {
 }
 
 func (a *app) routes(mux *http.ServeMux) {
+	a.registerOfflineSalonRoutes(mux)
 	mux.HandleFunc("/api/health", a.health)
 	mux.HandleFunc("/api/portal/provision", a.portalProvision)
 	mux.HandleFunc("/api/portal/deprovision", a.portalDeprovision)
@@ -777,6 +778,9 @@ func (a *app) migrate() error {
 		  AND s.id_salon=(SELECT MAX(s2.id_salon) FROM salon s2 WHERE s2.chelle_id_salon=s.chelle_id_salon AND TRIM(COALESCE(s2.kala_salon,''))=TRIM(COALESCE(s.kala_salon,'')) AND TRIM(COALESCE(s2.ham_chelle_salon,''))=TRIM(COALESCE(s.ham_chelle_salon,'')) AND TRIM(COALESCE(s2.ham_pod_salon,''))=TRIM(COALESCE(s.ham_pod_salon,'')))
 		ON CONFLICT(chelle_id,kala_name,ham_chelle,ham_pod) DO NOTHING`)
 	if err := a.reconcileActiveChelles(); err != nil {
+		return err
+	}
+	if err := a.migrateOfflineSalon(); err != nil {
 		return err
 	}
 	return nil
@@ -1603,8 +1607,11 @@ func (a *app) dashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) nextSalonID(w http.ResponseWriter, r *http.Request) {
-	next := int64(1)
-	_ = a.queryRow(`SELECT COALESCE(MAX(id_salon),0)+1 FROM salon`).Scan(&next)
+	next, err := a.nextSalonCode()
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
 	writeJSON(w, record{"success": true, "next_id": next})
 }
 
@@ -2718,8 +2725,11 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			writeSave(w, tx.Commit())
 			return
 		}
-		next := int64(1)
-		_ = txQueryRow(a.dialect, tx, `SELECT COALESCE(MAX(id_salon),0)+1 FROM salon`).Scan(&next)
+		next, nextErr := nextSalonCodeTx(a, tx)
+		if nextErr != nil {
+			fail(w, 500, nextErr.Error())
+			return
+		}
 		err = a.saveChelleFormulaTx(tx, chelleFormula{
 			ChelleID: p.ChelleID, Machine: p.Machine, ShomChelle: p.ShomChelle, Kala: kala,
 			HamChelle: p.HamChelle, HamPod: p.HamPod,

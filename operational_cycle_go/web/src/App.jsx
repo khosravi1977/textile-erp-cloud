@@ -129,7 +129,7 @@ const sidebarTabs = [
   ['nakh-salon', 'ورود نخ سالن'],
 
   ['formulas', 'فرمول تولید ماشین‌ها'],
-
+  ['offline-salon', 'نصب اپ آفلاین سالن'],
   ['salon', 'سالن تولید'],
 
   ['consumption', 'مصرف تار و پود و ضایعات'],
@@ -470,7 +470,12 @@ function App() {
 
   const allowedTabs = new Set((session.menus || []).map(m => m.menu_key));
 
-  const visibleTabs = sidebarTabs.filter(([id]) => allowedTabs.size === 0 || allowedTabs.has(id));
+  const visibleTabs = sidebarTabs.filter(([id]) => {
+    if (id === 'offline-salon') {
+      return allowedTabs.size === 0 || allowedTabs.has('salon') || allowedTabs.has(id);
+    }
+    return allowedTabs.size === 0 || allowedTabs.has(id);
+  });
 
   if (visibleTabs.length && !visibleTabs.some(([id]) => id === tab)) {
 
@@ -490,7 +495,14 @@ function App() {
 
         <p>سیکل عملیاتی Go</p>
 
-        <nav>{visibleTabs.map(([id, label]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}</nav>
+        <nav>{visibleTabs.map(([id, label]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => {
+          if (id === 'offline-salon') {
+            const prefix = window.location.pathname.startsWith('/operational/') ? '/operational' : '';
+            window.location.assign(`${prefix}/offline-salon/?install=1`);
+            return;
+          }
+          setTab(id);
+        }}>{label}</button>)}</nav>
 
         <button className="ghost" onClick={logout}>خروج و ورود کاربر دیگر</button>
 

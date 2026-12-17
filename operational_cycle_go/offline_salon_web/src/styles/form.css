@@ -1,0 +1,392 @@
+/* «ثبت طاقه» form, label preview (mirrors LabelPrint.jsx look), stock estimate panel. */
+.entry-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 16px;
+  align-items: start;
+}
+
+.entry-form {
+  display: grid;
+  gap: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  align-content: start;
+}
+
+.field > span {
+  font-size: 13px;
+  font-weight: 700;
+  color: #29443e;
+}
+
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+.field input,
+.field select {
+  min-height: 44px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #c7d6d2;
+  background: #fff;
+  color: var(--ink);
+}
+
+.field input:focus,
+.field select:focus {
+  outline: 2px solid rgba(23, 107, 91, 0.35);
+  border-color: var(--teal);
+}
+
+.field input:disabled {
+  background: #f0f4f3;
+  color: #6b7a76;
+  opacity: 1;
+}
+
+.field input[type="number"] {
+  direction: ltr;
+  text-align: right;
+}
+
+.field-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+/* ---------------------------------------------------------- taghe card */
+
+.taghe-card {
+  background: linear-gradient(135deg, var(--teal-dark), var(--teal));
+  border: 1px solid #2b8a76;
+  color: #fff;
+  border-radius: var(--radius);
+  min-height: 118px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 12px;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+
+.taghe-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: #c8f3e7;
+}
+
+.taghe-code {
+  font-size: 56px;
+  line-height: 1.05;
+  font-weight: 900;
+  letter-spacing: 1px;
+  direction: ltr;
+}
+
+.taghe-hint {
+  font-size: 12px;
+  color: #d8f5ee;
+  opacity: 0.92;
+}
+
+/* -------------------------------------------------------- formula note */
+
+.formula-note {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.formula-note.configured {
+  background: var(--ok-soft);
+  border: 1px solid #9fd9b4;
+  color: #0b5137;
+}
+
+.formula-note.needs-confirmation {
+  background: var(--warn-soft);
+  border: 1px solid #f2c38d;
+  color: #7a3e07;
+}
+
+.formula-note strong {
+  font-size: 13px;
+}
+
+.formula-note > span {
+  opacity: 0.92;
+}
+
+.formula-note .check-line {
+  margin-top: 4px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------ checks+actions */
+
+.check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.check-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.check-line[hidden] {
+  display: none;
+}
+
+.check-line input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--teal);
+  flex: 0 0 auto;
+}
+
+.date-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.date-note b {
+  color: var(--teal-dark);
+}
+
+.actions-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.actions-row .btn-primary {
+  flex: 1 1 220px;
+}
+
+/* ------------------------------------------------------------- banners */
+
+.resubmit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--warn-soft);
+  border: 1px solid #f2c38d;
+  border-radius: 10px;
+  padding: 10px 14px;
+  color: #7a3e07;
+  font-size: 13px;
+}
+
+.resubmit-banner[hidden] {
+  display: none;
+}
+
+.resubmit-banner strong {
+  display: block;
+}
+
+/* ----------------------------------------------- label preview (main) */
+
+.label-preview {
+  background: #fff;
+  color: #000;
+  border: 4px solid #000;
+  width: 250px;
+  min-height: 384px;
+  padding: 0;
+  margin: 0 auto;
+}
+
+.label-preview h3 {
+  margin: 0;
+  text-align: center;
+  font-size: 24px;
+  line-height: 40px;
+  border-bottom: 2px solid #000;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.label-preview div {
+  display: grid;
+  grid-template-columns: 44% 56%;
+  border-bottom: 2px solid #000;
+  min-height: 34px;
+  align-items: center;
+}
+
+.label-preview span {
+  font-size: 12px;
+  font-weight: 900;
+  padding: 0 6px;
+  border-left: 2px solid #000;
+}
+
+.label-preview b {
+  font-size: clamp(14px, 1.4vw, 20px);
+  font-weight: 900;
+  text-align: center;
+  direction: ltr;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.label-preview .fake-barcode {
+  display: flex;
+  grid-template-columns: none;
+  border-bottom: 0;
+  min-height: 78px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.fake-barcode i {
+  display: block;
+  width: 4px;
+  height: 58px;
+  background: #000;
+}
+
+/* ------------------------------------------------------- entry side */
+
+.entry-side {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.panel-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+}
+
+.stock-panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  box-shadow: var(--shadow);
+}
+
+.stock-panel h3 {
+  font-size: 14px;
+  color: var(--teal-dark);
+}
+
+.stock-warning {
+  font-size: 11.5px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.stock-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+}
+
+.stock-grid div {
+  background: var(--teal-soft);
+  border-radius: 8px;
+  padding: 8px;
+  text-align: center;
+}
+
+.stock-grid dt {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.stock-grid dd {
+  margin: 2px 0 0;
+  font-weight: 900;
+  color: var(--teal-dark);
+}
+
+.stock-pods {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.stock-pods li {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px dashed var(--line);
+  padding-bottom: 4px;
+}
+
+.stock-pods .stock-empty {
+  color: var(--muted);
+  border-bottom: 0;
+}
+
+/* ---------------------------------------------------------- responsive */
+
+@media (max-width: 960px) {
+  .entry-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .taghe-code {
+    font-size: 46px;
+  }
+
+  .label-preview {
+    width: 100%;
+    max-width: 260px;
+  }
+}
