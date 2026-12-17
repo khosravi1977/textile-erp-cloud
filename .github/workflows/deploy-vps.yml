@@ -193,14 +193,14 @@ jobs:
           timeout --foreground 60s ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
             "set -e
              echo '=== docker ==='
-             docker --version
-             docker compose version
+             sudo -n docker --version
+             sudo -n docker compose version
              echo '=== disk ==='
              df -h / /var /tmp 2>/dev/null || df -h
              echo '=== containers ==='
-             docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+             sudo -n docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
              echo '=== docker disk ==='
-             docker system df || true
+             sudo -n docker system df || true
              echo '=== deploy helper ==='
              sudo -n sed -n '1,320p' /usr/local/sbin/viora-deploy 2>/dev/null \
                | sed -E 's/(TOKEN|PASSWORD|SECRET|KEY|PASS)=([^[:space:]]+)/\1=***/g'"
