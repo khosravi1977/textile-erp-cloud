@@ -25,6 +25,10 @@ if [ -f "$PUBLIC_COMPOSE_FILE" ]; then
   COMPOSE_ARGS+=(-f "$PUBLIC_COMPOSE_FILE")
 fi
 
+if docker ps -a --format '{{.Names}}' | grep -qx 'textile-erp-portal'; then
+  docker rm -f textile-erp-portal
+fi
+
 docker compose --project-directory "$APP_DIR" "${COMPOSE_ARGS[@]}" --env-file "$ENV_FILE" up -d --build
 
 if [ -n "$DOMAIN" ]; then
