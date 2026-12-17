@@ -298,13 +298,13 @@ func (a *app) buildOfflineSalonSnapshot(deviceID string) (offlineSnapshot, error
 
 func (a *app) offlineSnapshotMachines() ([]string, error) {
 	order := machineOrder(a.dialect, "machine")
-	rows, err := a.query(`SELECT DISTINCT TRIM(machine) FROM (
+	rows, err := a.query(`SELECT machine FROM (SELECT DISTINCT TRIM(machine) AS machine FROM (
 		SELECT machin_gere AS machine FROM gere WHERE COALESCE(TRIM(machin_gere),'')<>''
 		UNION ALL
 		SELECT machine AS machine FROM machine_formul WHERE COALESCE(TRIM(machine),'')<>''
 		UNION ALL
 		SELECT machin_chelle AS machine FROM chelle WHERE COALESCE(TRIM(machin_chelle),'')<>''
-	) offline_machines WHERE COALESCE(TRIM(machine),'')<>'' ORDER BY ` + order)
+	) offline_machines WHERE COALESCE(TRIM(machine),'')<>'') distinct_machines ORDER BY ` + order)
 	if err != nil {
 		return nil, err
 	}
