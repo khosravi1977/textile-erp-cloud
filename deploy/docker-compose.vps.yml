@@ -150,6 +150,7 @@ services:
       retries: 5
 
   portal:
+    profiles: ["portal-rebuild"]
     build:
       context: ./portal_server
       dockerfile: Dockerfile
