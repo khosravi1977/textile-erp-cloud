@@ -1,0 +1,21 @@
+{
+  "name": "offline-salon-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Offline-first PWA for salon roll registration (phase 1)",
+  "scripts": {
+    "dev": "vite --port 5175",
+    "build": "vite build",
+    "preview": "vite preview --port 5175",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "jsbarcode": "3.11.6"
+  },
+  "devDependencies": {
+    "vite": "5.4.21",
+    "vitest": "2.1.9"
+  }
+}

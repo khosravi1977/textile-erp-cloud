@@ -1,0 +1,27 @@
+{
+  "name": "سالن تولید — ثبت طاقه",
+  "short_name": "ثبت طاقه",
+  "description": "ثبت آفلاین طاقه سالن تولید با کد رزروشده و همگام‌سازی خودکار",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#176b5b",
+  "theme_color": "#176b5b",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
