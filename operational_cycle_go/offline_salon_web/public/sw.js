@@ -1,9 +1,9 @@
 /* Offline Salon PWA - hand written service worker (copied verbatim to dist root).
- * Cache name: offline-salon-shell-v1 (prefix offline-salon-shell- is reserved for this app).
+ * Cache name: offline-salon-shell-v2 (prefix offline-salon-shell- is reserved for this app).
  * Never calls skipWaiting() automatically; the page asks for it via {type:'SKIP_WAITING'}.
  */
 const CACHE_PREFIX = 'offline-salon-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v1';
+const CACHE_NAME = CACHE_PREFIX + 'v2';
 
 const SCOPE_URL = new URL(self.registration.scope);
 const ROOT_URL = new URL('./', SCOPE_URL).href;

@@ -122,7 +122,7 @@ function setupServiceWorker() {
   }
   const register = async () => {
     try {
-      const registration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      const registration = await navigator.serviceWorker.register('./sw.js?v=2', { scope: './' });
       swUpdate.registration = registration;
       if (registration.waiting && navigator.serviceWorker.controller) markUpdateReady(registration.waiting);
       if (registration.installing) watchInstalling(registration, registration.installing);
