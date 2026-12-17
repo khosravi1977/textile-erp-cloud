@@ -71,7 +71,6 @@ func offlineSalonStaticHandler() http.HandlerFunc {
 		}
 		switch {
 		case clean == "sw.js":
-			w.Header().Set("Service-Worker-Allowed", "/offline-salon/")
 			offlineServeStaticFile(w, r, absTarget, "application/javascript; charset=utf-8", "no-cache")
 		case clean == "manifest.webmanifest":
 			offlineServeStaticFile(w, r, absTarget, "application/manifest+json; charset=utf-8", "no-cache")
