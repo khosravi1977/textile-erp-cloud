@@ -200,7 +200,7 @@ jobs:
              echo '=== containers ==='
              sudo -n docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
              echo '=== docker disk ==='
-             sudo -n docker system df || true
+             sudo -n docker system df
              echo '=== deploy helper ==='
              sudo -n sed -n '1,320p' /usr/local/sbin/viora-deploy 2>/dev/null \
                | sed -E 's/(TOKEN|PASSWORD|SECRET|KEY|PASS)=([^[:space:]]+)/\1=***/g'"
