@@ -183,6 +183,27 @@ jobs:
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
             "sudo /usr/local/sbin/viora-deploy ghcr-login '${{ github.actor }}'"
+      - name: Inspect VPS deploy runtime
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          timeout --foreground 60s ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "set -e
+             echo '=== docker ==='
+             docker --version
+             docker compose version
+             echo '=== disk ==='
+             df -h / /var /tmp 2>/dev/null || df -h
+             echo '=== containers ==='
+             docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+             echo '=== docker disk ==='
+             docker system df || true
+             echo '=== deploy helper ==='
+             sudo -n sed -n '1,320p' /usr/local/sbin/viora-deploy 2>/dev/null \
+               | sed -E 's/(TOKEN|PASSWORD|SECRET|KEY|PASS)=([^[:space:]]+)/\1=***/g'"
       - name: Deploy immutable release
         shell: bash
         env:
@@ -190,8 +211,8 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           set -euo pipefail
-          scp -o BatchMode=yes "$RUNNER_TEMP/release.tar.gz" "$VPS_USER@$VPS_HOST:$REMOTE_ARCHIVE"
-          ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+          timeout --foreground 120s scp -o BatchMode=yes "$RUNNER_TEMP/release.tar.gz" "$VPS_USER@$VPS_HOST:$REMOTE_ARCHIVE"
+          timeout --foreground 15m ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
             "sudo /usr/local/sbin/viora-deploy textile-erp '$RELEASE_SHA' '$REMOTE_ARCHIVE'"
       - name: Remove temporary registry credentials
         if: always()
