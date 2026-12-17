@@ -6,6 +6,12 @@ RUN npm install
 COPY web ./
 RUN npm run build
 
+WORKDIR /offline-salon
+COPY offline_salon_web/package*.json ./
+RUN npm install
+COPY offline_salon_web ./
+RUN npm run build
+
 FROM golang:1.24-alpine AS builder
 
 WORKDIR /app
