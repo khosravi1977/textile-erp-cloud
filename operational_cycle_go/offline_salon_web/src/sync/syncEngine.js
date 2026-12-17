@@ -183,9 +183,7 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
       return first;
     }
     if (first && first.authRequired) {
-      const portalInjected =
-        typeof window !== 'undefined' && Boolean(window.ERP_PORTAL_OPERATIONAL_SESSION);
-      if (portalInjected) {
+      if (typeof api.refreshPortalSession === 'function') {
         const refreshed = await api.refreshPortalSession();
         if (refreshed) {
           const second = await api.getSession();
@@ -506,6 +504,8 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
   }
 
   async function refreshBootstrapNow() {
+    const session = await ensureSession();
+    if (!session) return false;
     const ok = await refreshBootstrap({ force: true, reason: 'manual-bootstrap' });
     emit({ online: isOnline() });
     return ok;
