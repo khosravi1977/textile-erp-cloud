@@ -1705,7 +1705,7 @@ func (a *app) warperYarnAmounts(warper, owner, hambaft, yarn string, excludeChel
 func (a *app) chelle(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := a.query(exportListQuery(r, `SELECT c.id_chelle, c.tarikh_chelle, c.shom_chelle, c.nakh_chelle, c.w_chelle, c.pich_chelle, c.mosh_chelle, c.hambaft_chelle, c.codnavard_chelle, COALESCE(c.machin_chelle,''), COALESCE(n.id_nakh_name,0), COALESCE(cp.id_chellepich,0), COALESCE(m.id_mosh_name,0), COALESCE(k.id_kod_navard,0) FROM chelle c LEFT JOIN nakh_name n ON n.name_nakh_name=c.nakh_chelle LEFT JOIN chellepich cp ON cp.name_chellepich=c.pich_chelle LEFT JOIN mosh_name m ON m.name_mosh=c.mosh_chelle LEFT JOIN kod_navard k ON k.kod_kod_navard=c.codnavard_chelle ORDER BY c.id_chelle DESC LIMIT 200`))
+		rows, err := a.query(exportListQuery(r, `SELECT c.id_chelle, c.tarikh_chelle, c.shom_chelle, c.nakh_chelle, c.w_chelle, c.pich_chelle, c.mosh_chelle, c.hambaft_chelle, c.codnavard_chelle, COALESCE(NULLIF(TRIM(c.machin_chelle),''),(SELECT g.machin_gere FROM gere g WHERE COALESCE(g.chelle_id_gere,0)=c.id_chelle OR (COALESCE(g.chelle_id_gere,0)=0 AND TRIM(COALESCE(g.shom_chelle_gere,''))<>'' AND LOWER(TRIM(g.shom_chelle_gere))=LOWER(TRIM(COALESCE(c.shom_chelle,'')))) ORDER BY COALESCE(g.tarikh_gere,'') DESC, g.id_gere DESC LIMIT 1),''), COALESCE(n.id_nakh_name,0), COALESCE(cp.id_chellepich,0), COALESCE(m.id_mosh_name,0), COALESCE(k.id_kod_navard,0) FROM chelle c LEFT JOIN nakh_name n ON n.name_nakh_name=c.nakh_chelle LEFT JOIN chellepich cp ON cp.name_chellepich=c.pich_chelle LEFT JOIN mosh_name m ON m.name_mosh=c.mosh_chelle LEFT JOIN kod_navard k ON k.kod_kod_navard=c.codnavard_chelle ORDER BY c.id_chelle DESC LIMIT 200`))
 		writeRows(w, rows, err, []string{"id", "tarikh", "shom_chelle", "nakh", "weight", "pich", "mosh", "hambaft", "kod_navard", "machine", "nakh_id", "pich_id", "mosh_id", "kod_navard_id"})
 	case http.MethodPost:
 		var p chelleEntry
@@ -1787,7 +1787,7 @@ func (a *app) gere(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		if r.URL.Query().Get("available") == "1" {
-			rows, err := a.query(`SELECT id_chelle, shom_chelle, w_chelle, hambaft_chelle FROM chelle WHERE COALESCE(machin_chelle,'')='' ORDER BY id_chelle DESC`)
+			rows, err := a.query(gereAvailableQuery)
 			writeRows(w, rows, err, []string{"id", "shom_chelle", "weight", "hambaft"})
 			return
 		}
@@ -1820,18 +1820,23 @@ func (a *app) gere(w http.ResponseWriter, r *http.Request) {
 		if p.ID > 0 {
 			_ = a.queryRow(`SELECT COALESCE(chelle_id_gere,0),COALESCE(machin_gere,'') FROM gere WHERE id_gere=?`, p.ID).Scan(&oldChelleID, &oldMachine)
 		}
-		var assignedMachine string
-		if err := a.queryRow(`SELECT shom_chelle,COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&shom, &assignedMachine); err != nil {
+		if err := a.queryRow(`SELECT shom_chelle FROM chelle WHERE id_chelle=?`, p.ChelleID).Scan(&shom); err != nil {
 			fail(w, 400, "چله معتبر نیست")
-			return
-		}
-		if assignedMachine != "" && assignedMachine != p.Machine && oldChelleID != p.ChelleID {
-			fail(w, 400, "این چله هم‌اکنون روی ماشین دیگری فعال است")
 			return
 		}
 		tx, err := a.db.Begin()
 		if err != nil {
 			fail(w, 500, err.Error())
+			return
+		}
+		if err := a.validateGereAssignmentTx(tx, p.ChelleID, shom, p.Machine, oldChelleID, oldMachine, p.ID); err != nil {
+			_ = tx.Rollback()
+			var validation *gereAssignmentError
+			if errors.As(err, &validation) {
+				fail(w, 400, validation.Error())
+			} else {
+				fail(w, 500, err.Error())
+			}
 			return
 		}
 		if p.ID > 0 {
