@@ -271,9 +271,15 @@ close are now implemented:
   with `aria-invalid`/`aria-describedby`, and clear those attributes after a successful submit.
 - **No markup from server text.** Blocking/error screens are built with DOM nodes and
   `textContent`, removing the `innerHTML` injection path for server or network error messages.
+- **Automatic machine reference refresh.** Entering a machine number applies local snapshot data
+  immediately and, when online, triggers a coalesced forced bootstrap refresh in the background.
+  The form then reloads references and re-applies the machine's previous roll / pod options
+  (`هم‌بافت نخ پود`) from the fresh snapshot, without pressing «همگام‌سازی اکنون». Manual edits made
+  while the refresh is in flight are preserved; offline or failed refreshes keep local data.
 
 Evidence: `tests/shell-notice.test.js`, `tests/sync-outcome.test.js`, `tests/rejections.test.js`,
-`tests/entry-draft.test.js` and the extended `tests/entry-refresh.test.js` cover these paths.
+`tests/entry-draft.test.js`, `tests/machine-refs-refresh.test.js` and the extended
+`tests/entry-refresh.test.js` cover these paths.
 
 ## Known limitations / accepted decisions (phase 1)
 
