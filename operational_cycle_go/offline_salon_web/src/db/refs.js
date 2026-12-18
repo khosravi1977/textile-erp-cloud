@@ -58,6 +58,7 @@ export function replaceRefSnapshot(db, snapshot = {}, now = new Date()) {
   const label = data.label || {};
 
   db.exec('DELETE FROM ref_machines');
+  db.exec('DELETE FROM ref_machine_last_roll');
   db.exec('DELETE FROM ref_chelles');
   db.exec('DELETE FROM ref_pod_options');
   db.exec('DELETE FROM ref_products');
@@ -66,7 +67,7 @@ export function replaceRefSnapshot(db, snapshot = {}, now = new Date()) {
   db.exec('DELETE FROM ref_machine_formulas');
   db.exec('DELETE FROM ref_label');
 
-  const counts = { machines: 0, chelles: 0, podOptions: 0, products: 0, labelHeaders: 0, chelleFormulas: 0, machineFormulas: 0, label: 0 };
+  const counts = { machines: 0, lastRolls: 0, chelles: 0, podOptions: 0, products: 0, labelHeaders: 0, chelleFormulas: 0, machineFormulas: 0, label: 0 };
 
   for (const item of machines) {
     if (!item || !item.machine) continue;
@@ -82,6 +83,14 @@ export function replaceRefSnapshot(db, snapshot = {}, now = new Date()) {
         stamp,
       ]
     );
+    if (item.last_roll && typeof item.last_roll === 'object') {
+      insertRow(
+        db,
+        'INSERT OR REPLACE INTO ref_machine_last_roll(machine, roll_json, updated_at) VALUES(?, ?, ?)',
+        [String(item.machine), JSON.stringify(item.last_roll), stamp]
+      );
+      counts.lastRolls += 1;
+    }
     counts.machines += 1;
   }
 
@@ -183,27 +192,41 @@ export function replaceRefSnapshot(db, snapshot = {}, now = new Date()) {
   return counts;
 }
 
-function parseMachineRow(row) {
+function parseMachineRow(row, lastRoll = null) {
   return {
     machine: String(row.machine),
     formula: parseJson(row.formula_json, null),
     active_chelle: parseJson(row.active_chelle_json, null),
     recent_chelles: parseJson(row.recent_chelles_json, []) || [],
+    last_roll: lastRoll && typeof lastRoll === 'object' ? lastRoll : null,
   };
 }
 
-/* Everything the entry form needs for one machine. `machine` may be empty, in
- * which case only the reference lists (machines/products/label) are returned. */
+/* Everything the entry form needs. With an empty `machine` the complete
+ * snapshot (schema, beams, pods, formulas) is returned so selecting a machine
+ * can fill the form without another async round-trip. */
 export function listRefsForMachine(db, machine = '') {
   const wanted = String(machine == null ? '' : machine).trim();
+  const lastRollRows = db.selectObjects('SELECT machine, roll_json FROM ref_machine_last_roll ORDER BY machine');
+  const lastRollByMachine = new Map();
+  const lastRollByCanonical = new Map();
+  for (const row of lastRollRows) {
+    const roll = parseJson(row.roll_json, null);
+    if (!roll) continue;
+    lastRollByMachine.set(String(row.machine), roll);
+    lastRollByCanonical.set(canonicalMachine(row.machine), roll);
+  }
+  const lastRollOf = (machineValue) =>
+    lastRollByMachine.get(String(machineValue)) ?? lastRollByCanonical.get(canonicalMachine(machineValue)) ?? null;
+
   const machineRows = db.selectObjects('SELECT * FROM ref_machines ORDER BY machine');
-  const machines = machineRows.map(parseMachineRow);
+  const machines = machineRows.map((row) => parseMachineRow(row, lastRollOf(row.machine)));
   const matched = wanted ? machines.find((item) => machineMatches(item.machine, wanted)) || null : null;
   const resolvedMachine = matched ? matched.machine : wanted;
 
   const chelleRows = resolvedMachine
     ? db.selectObjects('SELECT * FROM ref_chelles WHERE machine = ? ORDER BY chelle_id DESC', [resolvedMachine])
-    : [];
+    : db.selectObjects('SELECT * FROM ref_chelles ORDER BY machine, chelle_id DESC');
   const chelles = chelleRows.map((row) => ({ ...row }));
   const chelleIds = chelles.map((row) => Number(row.chelle_id)).filter((id) => Number.isFinite(id));
 
@@ -212,16 +235,22 @@ export function listRefsForMachine(db, machine = '') {
     podOptions = db
       .selectObjects('SELECT * FROM ref_pod_options WHERE machine = ? ORDER BY hambaft', [resolvedMachine])
       .map((row) => ({ ...row, selectable: Number(row.selectable) === 1 }));
+  } else {
+    podOptions = db
+      .selectObjects('SELECT * FROM ref_pod_options ORDER BY machine, chelle_id, hambaft')
+      .map((row) => ({ ...row, selectable: Number(row.selectable) === 1 }));
   }
 
   let chelleFormulas = [];
-  if (chelleIds.length && resolvedMachine) {
+  if (!resolvedMachine) {
+    chelleFormulas = db.selectObjects('SELECT * FROM ref_chelle_formulas ORDER BY id');
+  } else if (chelleIds.length) {
     const marks = chelleIds.map(() => '?').join(',');
     chelleFormulas = db.selectObjects(
       `SELECT * FROM ref_chelle_formulas WHERE machine = ? OR chelle_id IN (${marks}) ORDER BY id`,
       [resolvedMachine, ...chelleIds]
     );
-  } else if (resolvedMachine) {
+  } else {
     chelleFormulas = db.selectObjects('SELECT * FROM ref_chelle_formulas WHERE machine = ? ORDER BY id', [resolvedMachine]);
   }
 

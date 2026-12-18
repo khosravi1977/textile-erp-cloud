@@ -11,6 +11,20 @@ export function toLatinDigits(value) {
     .replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)));
 }
 
+/* Operator-friendly decimal input: Persian/Arabic digits, Arabic decimal
+ * separator (٫) and thousands separator (٬) become plain ASCII. Returns NaN
+ * for empty or non-numeric text so callers can validate the same way. */
+export function toLatinNumberText(value) {
+  return toLatinDigits(value).replace(/٫/g, '.').replace(/٬/g, '').trim();
+}
+
+export function parseDecimalNumber(value) {
+  const text = toLatinNumberText(value);
+  if (!text) return NaN;
+  const num = Number(text);
+  return Number.isFinite(num) ? num : NaN;
+}
+
 /* Mirrors normalizeMachineNumber in the main Salon app (App.jsx). */
 export function normalizeMachineNumber(value) {
   const text = String(value ?? '').trim();

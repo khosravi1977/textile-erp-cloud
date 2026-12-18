@@ -56,12 +56,19 @@ Returns the full reference snapshot needed by the form:
 - `contract_version`, `snapshot_version` (`<generated_at>-<first 16 hex of sha256>`),
   `generated_at` (UTC RFC3339), `user`, `label` (`header`, `default_header`), `label_headers`.
 - `machines[]`: `machine`, `formula` (`tar_percent`, `pod_percent`), `active_chelle`
-  (latest `gere` row joined to `chelle`, fallback to `chelle.machin_chelle`), `recent_chelles` (2).
+  (latest `gere` row joined to `chelle`, fallback to `chelle.machin_chelle`), `recent_chelles` (2),
+  and `last_roll`: the newest `salon` production roll of that machine with `roll_code`, `tarikh`,
+  `kala_id`, `kala`, `chelle_id`, `shom_chelle`, `ham_chelle`, `ham_pod`, `tar_percent`,
+  `pod_percent` (normalized with server formula rules; `kala_id` resolves the product by name and
+  missing `chelle_id`/`shom_chelle`/`ham_chelle` fall back to the linked `chelle` row). `null` when
+  the machine has no production roll. `last_roll` participates in `snapshot_version` digesting, so
+  a new production roll changes the snapshot version and the PWA refreshes its references.
 - `products[]`: `id`, `name` (from `kala_name`).
-- `chelles[]`: union of active + recent chelles across machines, with `warp_balance`,
+- `chelles[]`: union of active + recent + `last_roll` chelles across machines, with `warp_balance`,
   `weft_balance`, `weft_shortage` (computed with the same stock functions as the main app) and
   `pod_options[]` (`hambaft`, `yarn`, `owner`, `balance`, `available`, `selectable`).
-- `formulas`: `chelle_formulas[]` for snapshot chelles, `machine_formulas[]` (all).
+- `formulas`: `chelle_formulas[]` for snapshot chelles (including the last-roll chelles),
+  `machine_formulas[]` (all).
 - `leases[]`: active `production_roll` leases of the given `device_id` with
   `next_code <= end_code`.
 
@@ -182,8 +189,10 @@ IndexedDB snapshot after each mutation). Tables:
 - `sync_meta(key, value)`: `schema_version`, `device_id`, `snapshot_version`,
   `snapshot_loaded_at`, `last_sync_at`, `last_sync_error`, `backoff_until`, `sync_attempts`,
   `last_user_json`, `active_lease_production_roll`, `storage_mode`.
-- Reference mirrors: `ref_machines`, `ref_chelles`, `ref_pod_options`, `ref_products`,
-  `ref_label_headers`, `ref_chelle_formulas`, `ref_machine_formulas`, `ref_label`.
+- Reference mirrors: `ref_machines`, `ref_machine_last_roll`, `ref_chelles`, `ref_pod_options`,
+  `ref_products`, `ref_label_headers`, `ref_chelle_formulas`, `ref_machine_formulas`, `ref_label`.
+  `ref_machine_last_roll` is an additive table (schema v1 stays compatible with existing local
+  databases because `applySchema` runs `CREATE TABLE IF NOT EXISTS` on every open).
 - `code_leases(lease_id, entity_type, device_id, start_code, end_code, next_code, status,
   issued_at, updated_at)`.
 - `rolls(roll_code PRIMARY KEY, client_uuid UNIQUE, entity_type, lease_id, machine, kala_id, kala,
@@ -219,6 +228,52 @@ other tabs show a blocking Persian card. Sync is additionally single-flight via 
   `superseded_by`. «بایگانی» sets `superseded_by='archived'`.
 - Offline stock numbers are labelled «برآورد آفلاین — کنترل نهایی با سرور». The server is the only
   authority on stock, active chelle, duplicates and formula rules.
+
+### Entry form auto-fill from the previous roll
+
+- The form always loads the complete local reference snapshot (`listRefsForMachine('')`), so
+  selecting any machine is synchronous and works offline without an extra DB round-trip.
+- When the selected machine has a `last_roll`, machine selection pre-fills the product
+  (`kala_id`/`kala`), chelle (`chelle_id`, `shom_chelle`) and warp yarn (`ham_chelle`) from the
+  roll (falling back to the linked `chelle` row), the weft yarn (`ham_pod`) from the roll, and
+  `tar_percent`/`pod_percent` from the roll when no configured chelle formula matches the selected
+  tuple. A configured `beam` or `same_hambaft` formula keeps precedence over historical percentages.
+- The previous-roll percentages apply only while the visible product/chelle/warp/weft tuple still
+  matches the roll; changing any of them (or editing percentages) re-evaluates the formula lookup
+  and drops the fallback. `refresh()` preserves manual percentage edits. Resubmitting a rejected
+  roll keeps its recorded values and never auto-overwrites them.
+- The previous-roll chelle is included in `snapshot.Chelles` and its formulas, so the offline stock
+  estimate and formula lookup work for it even when it is no longer the active beam. Sync still
+  validates active chelle, stock and formula rules on the server.
+
+## Operator-facing hardening (four-persona review)
+
+Reviewed as a strict production salon supervisor, an offline/PWA engineer, a data/security auditor
+and a UX/accessibility designer. The high-impact gaps they expected an auxiliary capture app to
+close are now implemented:
+
+- **Persistent operational notice.** The shell (not only the status tab) now surfaces the single
+  most important condition with an action: expired session (`ورود مجدد`), volatile `memory`
+  storage, unsupported service worker, last sync error, missing/stale reference snapshot
+  (`به‌روزرسانی اطلاعات مرجع`) and a ready PWA update (`بارگذاری نسخه جدید`).
+- **Honest manual sync feedback.** `syncEngine.requestSync` returns the run outcome
+  (`done|auth|offline|error`, `synced`, `rejected`, `pending`), and every manual sync button awaits
+  it and reports the real result instead of always toasting success.
+- **Rejection guidance everywhere.** The rejected-roll list, queue cards and the resubmit banner
+  in the entry form share one error-code-to-guidance map, so the server reason and the corrective
+  action stay visible while the operator fixes the roll.
+- **Draft safety.** A partially typed roll is autosaved in `localStorage` and restored after a
+  reload or service-worker update. Drafts are discarded on successful submit, reset and logout;
+  selections that disappeared from the snapshot are cleared instead of being silently reused.
+- **Persian input and preview accuracy.** Metr/weight/percent fields accept Persian/Arabic digits
+  and separators (`۱۲۵٫۵`, `٬`), and the label preview refreshes while metr/weight are typed.
+- **Accessible validation.** Submit errors focus the `role="alert"` box, mark the offending fields
+  with `aria-invalid`/`aria-describedby`, and clear those attributes after a successful submit.
+- **No markup from server text.** Blocking/error screens are built with DOM nodes and
+  `textContent`, removing the `innerHTML` injection path for server or network error messages.
+
+Evidence: `tests/shell-notice.test.js`, `tests/sync-outcome.test.js`, `tests/rejections.test.js`,
+`tests/entry-draft.test.js` and the extended `tests/entry-refresh.test.js` cover these paths.
 
 ## Known limitations / accepted decisions (phase 1)
 

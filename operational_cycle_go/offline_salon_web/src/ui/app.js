@@ -5,6 +5,9 @@ import { createQueueView } from './queueView.js';
 import { createReviewView } from './reviewView.js';
 import { createStatusView } from './statusView.js';
 import { faInt, formatRelativeFa } from './format.js';
+import { syncFlags, buildShellNotice } from './shellNotice.js';
+import { syncFeedback } from './syncFeedback.js';
+import { clearEntryDraft } from './entryDraft.js';
 
 const TABS = [
   { id: 'entry', label: 'ثبت طاقه', icon: 'M12 5v14M5 12h14' },
@@ -113,16 +116,28 @@ function redirectToPortalLogin() {
   window.location.assign(`/module-login?module=operational&next=${next}`);
 }
 
+/* Built with DOM nodes so server/error messages can never become markup. */
 function renderBlocked(root, title, message) {
-  root.innerHTML = `
-    <div class="auth-shell">
-      <div class="auth-card">
-        <h1>${title}</h1>
-        <p>${message}</p>
-        <button type="button" class="btn btn-primary" data-role="retry">تلاش دوباره</button>
-      </div>
-    </div>`;
-  root.querySelector('[data-role="retry"]').addEventListener('click', () => window.location.reload());
+  root.textContent = '';
+  const shell = document.createElement('div');
+  shell.className = 'auth-shell';
+  const card = document.createElement('div');
+  card.className = 'auth-card';
+  const heading = document.createElement('h1');
+  heading.textContent = String(title || '');
+  const body = document.createElement('p');
+  body.textContent = String(message || '');
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn btn-primary';
+  retry.setAttribute('data-role', 'retry');
+  retry.textContent = 'تلاش دوباره';
+  retry.addEventListener('click', () => window.location.reload());
+  card.appendChild(heading);
+  card.appendChild(body);
+  card.appendChild(retry);
+  shell.appendChild(card);
+  root.appendChild(shell);
 }
 
 function renderLogin(root, services, toast, cachedUser) {
@@ -222,18 +237,6 @@ function safeSyncState(sync) {
   } catch (err) {
     return null;
   }
-}
-
-/* Normalizes the sync engine state bag across snake_case / camelCase shapes. */
-function syncFlags(state) {
-  const raw = state || {};
-  const running = Boolean(raw.running || raw.active || raw.inFlight || raw.syncing);
-  const authRequired = Boolean(raw.authRequired || raw.auth_required || raw.authExpired);
-  const lastSyncAt = raw.lastSyncAt || raw.last_sync_at || '';
-  const lastError = raw.lastError || raw.last_error || '';
-  const backoffUntil = raw.backoffUntil || raw.backoff_until || '';
-  const onlineFlag = raw.online === false ? false : true;
-  return { running, authRequired, lastSyncAt, lastError, backoffUntil, onlineFlag };
 }
 
 export async function mountApp(root, services) {
@@ -375,6 +378,87 @@ export async function mountApp(root, services) {
     }
   }
 
+  let renderedNoticeKey = '';
+
+  function renderNotice(notice) {
+    const key = notice && notice.text ? `${notice.tone || ''}|${notice.text}|${notice.action ? notice.action.id : ''}` : '';
+    if (key === renderedNoticeKey) return;
+    renderedNoticeKey = key;
+    noticeBox.textContent = '';
+    if (!key) {
+      noticeBox.hidden = true;
+      return;
+    }
+    noticeBox.className = `notice notice-${notice.tone || 'info'}`;
+    const text = document.createElement('span');
+    text.className = 'notice-text';
+    text.textContent = notice.text;
+    noticeBox.appendChild(text);
+    if (notice.action) {
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'btn btn-ghost notice-action';
+      action.dataset.noticeAction = notice.action.id;
+      action.textContent = notice.action.label;
+      action.addEventListener('click', () => handleNoticeAction(notice.action.id, action));
+      noticeBox.appendChild(action);
+    }
+    noticeBox.hidden = false;
+  }
+
+  async function handleNoticeAction(id, button) {
+    if (id === 'relogin') {
+      if (config.PORTAL_PREFIX) redirectToPortalLogin();
+      else window.location.reload();
+      return;
+    }
+    if (id === 'refresh-refs') {
+      if (navigator.onLine === false) {
+        toast('برای به‌روزرسانی اطلاعات مرجع به اینترنت وصل شوید.', 'error');
+        return;
+      }
+      if (!sync || typeof sync.refreshBootstrap !== 'function') {
+        toast('به‌روزرسانی اطلاعات مرجع در این نسخه در دسترس نیست.', 'error');
+        return;
+      }
+      if (button) button.disabled = true;
+      try {
+        const ok = await sync.refreshBootstrap();
+        toast(
+          ok ? 'اطلاعات مرجع به‌روزرسانی شد.' : 'دریافت اطلاعات مرجع از مبدا انجام نشد؛ اتصال و نشست کاربری را بررسی کنید.',
+          ok ? 'success' : 'error'
+        );
+      } catch (err) {
+        toast((err && err.message) || 'به‌روزرسانی اطلاعات مرجع انجام نشد.', 'error');
+      } finally {
+        if (button) button.disabled = false;
+        refreshShell();
+      }
+      return;
+    }
+    if (id === 'apply-update') {
+      const apply = services.swUpdate && typeof services.swUpdate.apply === 'function' ? services.swUpdate.apply : window.__offlineSalonApplySwUpdate;
+      if (typeof apply === 'function') {
+        try {
+          apply();
+          return;
+        } catch (err) {
+          /* fall through to manual reload guidance */
+        }
+      }
+      toast('بارگذاری نسخه جدید انجام نشد؛ صفحه را دستی بازخوانی کنید.', 'error');
+    }
+  }
+
+  async function readSnapshot() {
+    if (typeof db.getRefSnapshotMeta !== 'function') return null;
+    try {
+      return (await db.getRefSnapshotMeta()) || null;
+    } catch (err) {
+      return null;
+    }
+  }
+
   async function refreshShell() {
     const flags = syncFlags(safeSyncState(sync));
     const online = navigator.onLine !== false && flags.onlineFlag;
@@ -403,22 +487,43 @@ export async function mountApp(root, services) {
     syncButton.disabled = flags.running;
     syncButton.textContent = flags.running ? 'در حال همگام‌سازی…' : 'همگام‌سازی اکنون';
 
-    let notice = '';
-    if (flags.authRequired) notice = 'نشست شما منقضی شده است؛ برای همگام‌سازی دوباره وارد شوید.';
-    else if (online && flags.lastError) notice = String(flags.lastError);
-    noticeBox.textContent = notice;
-    noticeBox.hidden = !notice;
+    const snapshot = await readSnapshot();
+    if (snapshot && !snapshot.storageMode && flags.storageMode) snapshot.storageMode = flags.storageMode;
+    const sw = services.swUpdate;
+    renderNotice(
+      buildShellNotice({
+        flags,
+        online,
+        snapshot,
+        swSupported: sw && typeof sw.supported === 'boolean' ? sw.supported : null,
+        staleMs: (config && config.SNAPSHOT_STALE_MS) || 600000,
+      })
+    );
   }
 
-  function requestSync(reason) {
+  /* Manual triggers await the run and report the real outcome; automatic
+   * triggers stay quiet so background retries do not spam toasts. */
+  async function requestSync(reason) {
+    const why = reason || 'manual';
     if (!sync || typeof sync.requestSync !== 'function') {
-      toast('همگام‌سازی در این نسخه در دسترس نیست.', 'error');
-      return;
+      if (why === 'manual') toast('همگام‌سازی در این نسخه در دسترس نیست.', 'error');
+      return { skipped: 'unavailable' };
+    }
+    if (why === 'manual' && navigator.onLine === false) {
+      toast('اتصال به اینترنت برقرار نیست؛ طاقه‌ها در صف می‌مانند.', 'error');
+      return { skipped: 'offline' };
     }
     try {
-      sync.requestSync(reason || 'manual');
+      const result = await sync.requestSync(why);
+      if (why === 'manual') {
+        const feedback = syncFeedback(result);
+        if (feedback.message) toast(feedback.message, feedback.kind, feedback.kind === 'error' ? 7000 : 4500);
+      }
+      refreshShell();
+      return result;
     } catch (err) {
-      toast((err && err.message) || 'درخواست همگام‌سازی انجام نشد.', 'error');
+      if (why === 'manual') toast((err && err.message) || 'درخواست همگام‌سازی انجام نشد.', 'error');
+      return { skipped: 'error' };
     }
   }
 
@@ -431,6 +536,7 @@ export async function mountApp(root, services) {
     }
     const pending = Number(counts.pending || 0) + Number(counts.sending || 0);
     if (pending > 0 && !window.confirm(`هنوز ${faInt(pending)} طاقه ارسال‌نشده دارید. با خروج، ارسال آن‌ها تا ورود دوباره متوقف می‌شود. خارج می‌شوید؟`)) return;
+    clearEntryDraft();
     try {
       await db.setMeta('last_user_json', '');
     } catch (err) {
@@ -462,13 +568,12 @@ export async function mountApp(root, services) {
     }
   }
 
-  syncButton.addEventListener('click', () => {
+  syncButton.addEventListener('click', async () => {
     if (navigator.onLine === false) {
       toast('اتصال به اینترنت برقرار نیست؛ طاقه‌ها در صف می‌مانند.', 'error');
       return;
     }
-    requestSync('manual');
-    toast('درخواست همگام‌سازی ثبت شد.', 'info');
+    await requestSync('manual');
   });
 
   let refreshTimer = 0;
