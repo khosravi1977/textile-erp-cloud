@@ -281,6 +281,8 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
           }
         }
       }
+      await resetBackoff();
+      emit({ online: true, lastError: null, authRequired: false });
       return true;
     } catch (err) {
       if (err && err.kind === 'auth') emit({ authRequired: true, lastError: err.message });
