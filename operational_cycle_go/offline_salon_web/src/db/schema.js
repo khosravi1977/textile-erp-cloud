@@ -9,6 +9,9 @@ export const SCHEMA_STATEMENTS = Object.freeze([
   `CREATE TABLE IF NOT EXISTS ref_machines (
     machine TEXT PRIMARY KEY, formula_json TEXT, active_chelle_json TEXT, recent_chelles_json TEXT, updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS ref_machine_last_roll (
+    machine TEXT PRIMARY KEY, roll_json TEXT, updated_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS ref_chelles (
     chelle_id INTEGER PRIMARY KEY, shom_chelle TEXT, hambaft TEXT, machine TEXT, weight REAL,
     warp_balance REAL, weft_balance REAL, weft_shortage REAL, updated_at TEXT NOT NULL

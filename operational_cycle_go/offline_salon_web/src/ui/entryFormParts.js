@@ -1,5 +1,6 @@
 /* Normalizers + markup template for the «ثبت طاقه» form (split out to respect the 800-line file limit). */
 import { faKg, normalizeMachineNumber } from './format.js';
+import { normalizedFormula, sameText } from './formulaHelper.js';
 
 export function asArray(value) {
   if (Array.isArray(value)) return value;
@@ -13,13 +14,95 @@ export function unwrapList(value, key) {
   return [];
 }
 
+export function normalizeLastRoll(value) {
+  if (!value || typeof value !== 'object') return null;
+  const row = value;
+  return {
+    roll_code: Number(row.roll_code ?? 0),
+    tarikh: String(row.tarikh ?? ''),
+    kala_id: Number(row.kala_id ?? 0),
+    kala: String(row.kala ?? ''),
+    chelle_id: Number(row.chelle_id ?? 0),
+    shom_chelle: String(row.shom_chelle ?? ''),
+    ham_chelle: String(row.ham_chelle ?? ''),
+    ham_pod: String(row.ham_pod ?? ''),
+    tar_percent: Number(row.tar_percent),
+    pod_percent: Number(row.pod_percent),
+  };
+}
+
+export function lastRollFormula(lastRoll) {
+  if (!lastRoll) return null;
+  const tar = Number(lastRoll.tar_percent);
+  const pod = Number(lastRoll.pod_percent);
+  /* Production only records rolls with both percentages above zero; treat
+   * anything else as unusable so the resolved machine default stays in place. */
+  if (!Number.isFinite(tar) || !Number.isFinite(pod) || tar <= 0 || pod <= 0) return null;
+  return normalizedFormula(tar, pod);
+}
+
+/* True when the visible form still represents the exact product/beam/warp/weft
+ * tuple recorded by the machine's previous roll, so its percentages are safe
+ * to reuse until the user changes one of those fields. */
+export function lastRollMatches(lastRoll, selection) {
+  if (!lastRoll || !selection) return false;
+  const productMatches =
+    (lastRoll.kala_id > 0 && Number(selection.productId || 0) === lastRoll.kala_id) ||
+    (Boolean(lastRoll.kala) && Boolean(selection.productName) && sameText(lastRoll.kala, selection.productName));
+  if (!productMatches) return false;
+  const chelleMatches =
+    lastRoll.chelle_id > 0
+      ? Number(selection.chelleId || 0) === lastRoll.chelle_id
+      : Boolean(lastRoll.shom_chelle) && Boolean(selection.shomChelle) && sameText(lastRoll.shom_chelle, selection.shomChelle);
+  if (!chelleMatches) return false;
+  if (lastRoll.ham_chelle && !sameText(lastRoll.ham_chelle, selection.hamChelle)) return false;
+  if (lastRoll.ham_pod && !sameText(lastRoll.ham_pod, selection.hamPod)) return false;
+  return true;
+}
+
+export function lastRollFormulaIfMatches(lastRoll, selection) {
+  return lastRollMatches(lastRoll, selection) ? lastRollFormula(lastRoll) : null;
+}
+
+export function lastRollChelleMatches(lastRoll, chelle) {
+  if (!lastRoll || !chelle) return false;
+  if (lastRoll.chelle_id > 0) return Number(chelle.id) === Number(lastRoll.chelle_id);
+  return Boolean(lastRoll.shom_chelle) && sameText(chelle.shom, lastRoll.shom_chelle);
+}
+
+export function pickLastRollChelle(list, lastRoll) {
+  if (!lastRoll) return null;
+  const items = Array.isArray(list) ? list : [];
+  if (lastRoll.chelle_id > 0) {
+    const byId = items.find((item) => Number(item.id) === Number(lastRoll.chelle_id));
+    if (byId) return byId;
+  }
+  return (lastRoll.shom_chelle && items.find((item) => sameText(item.shom, lastRoll.shom_chelle))) || null;
+}
+
+export function pickLastRollProduct(products, lastRoll) {
+  if (!lastRoll) return null;
+  return (Array.isArray(products) ? products : []).find(
+    (item) =>
+      item &&
+      ((lastRoll.kala_id > 0 && Number(item.id) === Number(lastRoll.kala_id)) ||
+        (lastRoll.kala && sameText(item.name, lastRoll.kala)))
+  ) || null;
+}
+
+export function lastRollKeepPod(lastRoll, chelle, currentPod) {
+  if (!lastRoll || !lastRoll.ham_pod || !lastRollChelleMatches(lastRoll, chelle)) return '';
+  return sameText(currentPod, lastRoll.ham_pod) ? lastRoll.ham_pod : '';
+}
+
 export function normalizeMachineRecord(value) {
-  if (typeof value === 'string') return { machine: normalizeMachineNumber(value), recent_chelles: [], active_chelle: null };
+  if (typeof value === 'string') return { machine: normalizeMachineNumber(value), recent_chelles: [], active_chelle: null, last_roll: null };
   const record = value || {};
   return {
     machine: normalizeMachineNumber(record.machine ?? record.machin ?? ''),
     recent_chelles: asArray(record.recent_chelles),
     active_chelle: record.active_chelle || null,
+    last_roll: normalizeLastRoll(record.last_roll),
   };
 }
 

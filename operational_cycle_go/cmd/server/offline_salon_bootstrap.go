@@ -44,11 +44,25 @@ type offlineRecentChelleView struct {
 	Weight     float64 `json:"weight"`
 }
 
+type offlineMachineLastRollView struct {
+	RollCode   int64   `json:"roll_code"`
+	Tarikh     string  `json:"tarikh"`
+	KalaID     int64   `json:"kala_id"`
+	Kala       string  `json:"kala"`
+	ChelleID   int64   `json:"chelle_id"`
+	ShomChelle string  `json:"shom_chelle"`
+	HamChelle  string  `json:"ham_chelle"`
+	HamPod     string  `json:"ham_pod"`
+	TarPercent float64 `json:"tar_percent"`
+	PodPercent float64 `json:"pod_percent"`
+}
+
 type offlineMachineView struct {
-	Machine       string                    `json:"machine"`
-	Formula       offlineMachineFormulaView `json:"formula"`
-	ActiveChelle  *offlineActiveChelleView  `json:"active_chelle"`
-	RecentChelles []offlineRecentChelleView `json:"recent_chelles"`
+	Machine       string                      `json:"machine"`
+	Formula       offlineMachineFormulaView   `json:"formula"`
+	ActiveChelle  *offlineActiveChelleView    `json:"active_chelle"`
+	RecentChelles []offlineRecentChelleView   `json:"recent_chelles"`
+	LastRoll      *offlineMachineLastRollView `json:"last_roll"`
 }
 
 type offlinePodOption struct {
@@ -265,8 +279,18 @@ func (a *app) buildOfflineSalonSnapshot(deviceID string) (offlineSnapshot, error
 				return snapshot, err
 			}
 		}
+		lastRoll, lastRollChelle, chelleFound, hasLastRoll, err := a.offlineSnapshotLastRoll(machine)
+		if err != nil {
+			return snapshot, err
+		}
+		if hasLastRoll && chelleFound {
+			if err := addChelle(lastRollChelle, machine); err != nil {
+				return snapshot, err
+			}
+		}
 		snapshot.Machines = append(snapshot.Machines, offlineMachineView{
 			Machine: machine, Formula: formula, ActiveChelle: active, RecentChelles: recent,
+			LastRoll: lastRoll,
 		})
 	}
 	formulas, err := a.offlineSnapshotFormulas(chelleIDs)
@@ -294,6 +318,51 @@ func (a *app) buildOfflineSalonSnapshot(deviceID string) (offlineSnapshot, error
 		}
 	}
 	return snapshot, nil
+}
+
+// offlineSnapshotLastRoll mirrors salon/defaults: the newest production roll
+// for the machine, joined to its product and chelle record so the offline form
+// can recall the last product, beam, warp, weft and percentages without network.
+func (a *app) offlineSnapshotLastRoll(machine string) (*offlineMachineLastRollView, offlineChelleRow, bool, bool, error) {
+	where, args := machineWhere("s.machin_salon", machine)
+	roll := offlineMachineLastRollView{}
+	err := a.queryRow(`SELECT s.id_salon, COALESCE(s.tarikh_salon,''), COALESCE(k.id_kala_name,0), COALESCE(s.kala_salon,''),
+		COALESCE(s.chelle_id_salon,0), COALESCE(s.shom_chelle_salon,''), COALESCE(s.ham_chelle_salon,''), COALESCE(s.ham_pod_salon,''),
+		COALESCE(s.tar_percent_salon,50), COALESCE(s.pod_percent_salon,50)
+		FROM salon s LEFT JOIN kala_name k ON k.name_kala_name=s.kala_salon
+		WHERE `+where+` ORDER BY s.id_salon DESC LIMIT 1`, args...).
+		Scan(&roll.RollCode, &roll.Tarikh, &roll.KalaID, &roll.Kala, &roll.ChelleID, &roll.ShomChelle, &roll.HamChelle, &roll.HamPod, &roll.TarPercent, &roll.PodPercent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, offlineChelleRow{}, false, false, nil
+	}
+	if err != nil {
+		return nil, offlineChelleRow{}, false, false, err
+	}
+	roll.Tarikh = strings.TrimSpace(roll.Tarikh)
+	roll.Kala = strings.TrimSpace(roll.Kala)
+	roll.ShomChelle = strings.TrimSpace(roll.ShomChelle)
+	roll.HamChelle = strings.TrimSpace(roll.HamChelle)
+	roll.HamPod = strings.TrimSpace(roll.HamPod)
+	roll.TarPercent, roll.PodPercent, _ = normalizedFormula(roll.TarPercent, roll.PodPercent)
+
+	row, found, err := a.offlineSnapshotFindChelle(roll.ChelleID, roll.ShomChelle)
+	if err != nil {
+		return nil, offlineChelleRow{}, false, false, err
+	}
+	if found {
+		roll.ChelleID = row.ID
+		if roll.ShomChelle == "" {
+			roll.ShomChelle = row.Shom
+		}
+		if roll.HamChelle == "" {
+			roll.HamChelle = row.Hambaft
+		}
+		row.Shom = roll.ShomChelle
+		row.Hambaft = roll.HamChelle
+	} else {
+		row = offlineChelleRow{ID: roll.ChelleID, Shom: roll.ShomChelle, Hambaft: roll.HamChelle}
+	}
+	return &roll, row, found, true, nil
 }
 
 func (a *app) offlineSnapshotMachines() ([]string, error) {

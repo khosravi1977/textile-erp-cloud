@@ -100,18 +100,112 @@ describe('entry reference refresh', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  async function openForm() {
+  async function openForm({ manualSelection = true } = {}) {
     const view = createEntryForm({ services: { db }, toast });
     await vi.waitFor(() => expect(view.element.roles.get('taghe-code').textContent).toBe('100'));
     const fields = view.element.elements;
     fields.machine.value = '5';
     await fields.machine.emit('change');
-    fields.kala_id.value = '12';
-    await fields.kala_id.emit('change');
-    fields.ham_pod.value = 'پود';
-    await fields.ham_pod.emit('change');
+    if (manualSelection) {
+      fields.kala_id.value = '12';
+      await fields.kala_id.emit('change');
+      fields.ham_pod.value = 'پود';
+      await fields.ham_pod.emit('change');
+    }
     return { view, fields };
   }
+
+  function usePreviousRollReferences() {
+    references = {
+      machines: [{
+        machine: '5',
+        active_chelle: { chelle_id: 21, shom_chelle: '201', hambaft: 'تار جدید', machine: '5' },
+        recent_chelles: [{ chelle_id: 21, shom_chelle: '201', hambaft: 'تار جدید', machine: '5' }],
+        last_roll: {
+          roll_code: 102, tarikh: '1405/09/27', kala_id: 12, kala: 'پارچه',
+          chelle_id: 20, shom_chelle: '200', ham_chelle: 'تار قبلی', ham_pod: 'پود قبلی',
+          tar_percent: 65, pod_percent: 35,
+        },
+      }],
+      products: [{ id: 12, name: 'پارچه' }, { id: 13, name: 'پارچه دوم' }],
+      chelles: [
+        { chelle_id: 21, machine: '5', shom_chelle: '201', hambaft: 'تار جدید', warp_balance: 300, weft_balance: 80 },
+        { chelle_id: 20, machine: '5', shom_chelle: '200', hambaft: 'تار قبلی', warp_balance: 250, weft_balance: 120 },
+      ],
+      /* The latest beam's pod list no longer contains the previous roll's pod. */
+      podOptions: [{ machine: '5', chelle_id: 20, hambaft: 'پود جدید', yarn: 'نخ', available: 80, selectable: true }],
+      chelleFormulas: [],
+      machineFormulas: [{ machine: '5', tar_percent: 60, pod_percent: 40 }],
+    };
+  }
+
+  it('auto-fills product, beam, warp, weft and percentages from the previous roll', async () => {
+    usePreviousRollReferences();
+    const { fields } = await openForm({ manualSelection: false });
+    expect(fields.kala_id.value).toBe('12');
+    expect(fields.chelle_id.value).toBe('20');
+    expect(fields.ham_chelle.value).toBe('تار قبلی');
+    expect(fields.ham_pod.value).toBe('پود قبلی');
+    expect(fields.tar_percent.value).toBe('65');
+    expect(fields.pod_percent.value).toBe('35');
+    expect(previewUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ shomChelle: '200', hamChelle: 'تار قبلی', hamPod: 'پود قبلی' }),
+      expect.any(String)
+    );
+  });
+
+  it('keeps previous-roll auto-fill on refresh and preserves manual percentage edits', async () => {
+    usePreviousRollReferences();
+    const { view, fields } = await openForm({ manualSelection: false });
+    await view.refresh();
+    expect(fields.kala_id.value).toBe('12');
+    expect(fields.chelle_id.value).toBe('20');
+    expect(fields.ham_chelle.value).toBe('تار قبلی');
+    expect(fields.ham_pod.value).toBe('پود قبلی');
+    expect(fields.tar_percent.value).toBe('65');
+    expect(fields.pod_percent.value).toBe('35');
+
+    fields.tar_percent.value = '70';
+    await fields.tar_percent.emit('input');
+    await view.refresh();
+    expect(fields.ham_chelle.value).toBe('تار قبلی');
+    expect(fields.ham_pod.value).toBe('پود قبلی');
+    expect(fields.tar_percent.value).toBe('70');
+    expect(fields.pod_percent.value).toBe('30');
+  });
+
+  it('uses previous-roll percentages only while the previous tuple is selected', async () => {
+    usePreviousRollReferences();
+    const { fields } = await openForm({ manualSelection: false });
+    fields.kala_id.value = '13';
+    await fields.kala_id.emit('change');
+    expect(fields.tar_percent.value).toBe('60');
+    expect(fields.pod_percent.value).toBe('40');
+  });
+
+  it('drops previous-roll percentages when warp yarn changes', async () => {
+    usePreviousRollReferences();
+    const { fields } = await openForm({ manualSelection: false });
+    fields.ham_chelle.value = 'تار دیگر';
+    await fields.ham_chelle.emit('change');
+    expect(fields.tar_percent.value).toBe('60');
+    expect(fields.pod_percent.value).toBe('40');
+  });
+
+  it('prefers a configured beam formula over previous-roll percentages', async () => {
+    usePreviousRollReferences();
+    references.chelleFormulas = [{
+      id: 7, chelle_id: 20, machine: '5', shom_chelle: '200', kala_name: 'پارچه',
+      ham_chelle: 'تار قبلی', ham_pod: 'پود قبلی', tar_percent: 75, pod_percent: 25,
+      updated_at: '2026-12-18T00:00:00Z',
+    }];
+    const { fields } = await openForm({ manualSelection: false });
+    expect(fields.chelle_id.value).toBe('20');
+    expect(fields.ham_chelle.value).toBe('تار قبلی');
+    expect(fields.ham_pod.value).toBe('پود قبلی');
+    expect(fields.tar_percent.value).toBe('75');
+    expect(fields.pod_percent.value).toBe('25');
+  });
 
   it('loads and persists the skip-print preference', async () => {
     const { fields } = await openForm();

@@ -13,6 +13,11 @@ import {
   normalizePodOption,
   normalizeChelleFormula,
   normalizeMachineFormula,
+  lastRollFormulaIfMatches,
+  lastRollChelleMatches,
+  lastRollKeepPod,
+  pickLastRollChelle,
+  pickLastRollProduct,
   podLabel,
   chelleLabel,
   ENTRY_TEMPLATE,
@@ -76,6 +81,7 @@ export function createEntryForm(ctx) {
     chelle: null,
     chelleId: 0,
     shom: '',
+    lastRoll: null,
     formula: { tar_percent: 50, pod_percent: 50, source: 'machine_default', configured: false },
     manual: false,
     lease: null,
@@ -264,8 +270,10 @@ export function createEntryForm(ctx) {
 
   /* -------------------------------------------------------------- data io */
 
-  async function loadRefs(machine) {
-    const refs = (await db.listRefsForMachine(machine || '')) || {};
+  /* Always load the full snapshot: the operator may pick any machine next and
+   * switching must not depend on an extra DB round-trip while offline. */
+  async function loadRefs() {
+    const refs = (await db.listRefsForMachine('')) || {};
     state.machines = asArray(refs.machines).map(normalizeMachineRecord);
     state.products = asArray(refs.products).map(normalizeProduct);
     const label = refs.label || {};
@@ -294,6 +302,11 @@ export function createEntryForm(ctx) {
     return chelle;
   }
 
+  function lastRollFor(machine) {
+    const record = state.machines.find((item) => sameText(item.machine, machine));
+    return record && record.last_roll ? record.last_roll : null;
+  }
+
   function pushUniqueChelle(list, rawChelle) {
     if (!rawChelle) return;
     const chelle = preferFullChelle(rawChelle);
@@ -315,6 +328,22 @@ export function createEntryForm(ctx) {
     }
     if (extra) pushUniqueChelle(list, extra);
     for (const chelle of state.chelles.filter((item) => sameText(item.machine, machine))) pushUniqueChelle(list, chelle);
+    if (record && record.last_roll) {
+      const lastRoll = record.last_roll;
+      let prior = pickLastRollChelle(list, lastRoll);
+      if (!prior) {
+        const derived = normalizeChelle({
+          chelle_id: lastRoll.chelle_id, shom_chelle: lastRoll.shom_chelle, hambaft: lastRoll.ham_chelle, machine,
+        });
+        if (derived.id > 0 || derived.shom) {
+          list.unshift(derived);
+          prior = derived;
+        }
+      } else if (list[0] !== prior) {
+        list.splice(list.indexOf(prior), 1);
+        list.unshift(prior);
+      }
+    }
     state.machineChelles = list;
     renderChelleOptions(list);
     return list;
@@ -354,24 +383,35 @@ export function createEntryForm(ctx) {
     });
     state.formula = resolved;
     if (!state.manual && !state.resubmit) {
-      tarInput.value = String(resolved.tar_percent);
-      podInput.value = String(resolved.pod_percent);
+      const fallback = resolved.configured ? null : lastRollFormulaIfMatches(state.lastRoll, {
+        productId: product ? product.id : 0, productName: product ? product.name : '',
+        chelleId: state.chelleId, shomChelle: state.shom,
+        hamChelle: hamChelleInput.value, hamPod: podSelect.value,
+      });
+      if (fallback) state.formula = { ...resolved, ...fallback };
+      tarInput.value = String(fallback ? fallback.tar_percent : resolved.tar_percent);
+      podInput.value = String(fallback ? fallback.pod_percent : resolved.pod_percent);
     }
     updateFormulaNote();
     updatePreview();
   }
 
-  function selectChelle(chelle) {
+  function selectChelle(chelle, defaults = null) {
     state.chelle = chelle || null;
     state.chelleId = chelle ? chelle.id : 0;
     state.shom = chelle ? chelle.shom : '';
     chelleSelect.value = chelle ? String(chelle.id) : '';
     if (chelle) {
-      hamChelleInput.value = chelle.hambaft || '';
+      hamChelleInput.value = (defaults && defaults.ham_chelle) || chelle.hambaft || '';
       hamChelleInput.readOnly = false;
     }
     state.manual = false;
-    buildPodOptions(state.machine, state.chelleId, '');
+    const priorPod = defaults && defaults.ham_pod ? defaults.ham_pod : '';
+    buildPodOptions(state.machine, state.chelleId, priorPod);
+    if (priorPod) {
+      const option = state.podOptionsForChelle.find((item) => sameText(item.hambaft, priorPod) && item.selectable !== false);
+      if (option) podSelect.value = option.hambaft;
+    }
     applyFormula();
     updateStock();
   }
@@ -382,6 +422,7 @@ export function createEntryForm(ctx) {
     machineInput.value = canonical;
     state.manual = false;
     if (!canonical) {
+      state.lastRoll = null;
       state.machineChelles = [];
       state.podOptionsForChelle = [];
       renderChelleOptions([]);
@@ -395,9 +436,13 @@ export function createEntryForm(ctx) {
       updateFormulaNote();
       return;
     }
+    const lastRoll = lastRollFor(canonical);
+    state.lastRoll = lastRoll;
     const list = buildMachineChelles(canonical, null);
-    const preferred = list.find((chelle) => chelle.id === state.chelleId) || list[0] || null;
-    selectChelle(preferred);
+    const preferred = pickLastRollChelle(list, lastRoll) || list.find((chelle) => chelle.id === state.chelleId) || list[0] || null;
+    const product = pickLastRollProduct(state.products, lastRoll);
+    if (lastRoll) kalaSelect.value = product ? String(product.id) : '';
+    selectChelle(preferred, lastRollChelleMatches(lastRoll, preferred) ? lastRoll : null);
     updateTagheCard();
   }
 
@@ -406,7 +451,8 @@ export function createEntryForm(ctx) {
       state.snapshotLoadedAt = (await db.getMeta('snapshot_loaded_at')) || '';
       state.lease = await db.getActiveLease('production_roll');
       state.rolls = asArray(await db.listRolls('all'));
-      await loadRefs(state.machine);
+      await loadRefs();
+      state.lastRoll = state.machine ? lastRollFor(state.machine) : null;
       renderMachineList();
       renderProducts();
       if (state.machine && !state.resubmit) {
@@ -421,7 +467,7 @@ export function createEntryForm(ctx) {
           hamChelleInput.value = state.chelle ? state.chelle.hambaft : '';
         }
         if (state.chelleId !== previousChelleId) state.manual = false;
-        buildPodOptions(state.machine, state.chelleId, '');
+        buildPodOptions(state.machine, state.chelleId, lastRollKeepPod(state.lastRoll, state.chelle, podSelect.value));
         applyFormula();
       }
       updateTagheCard();
@@ -516,6 +562,7 @@ export function createEntryForm(ctx) {
     state.chelle = null;
     state.chelleId = 0;
     state.shom = '';
+    state.lastRoll = null;
     state.manual = false;
     state.machineChelles = [];
     state.podOptionsForChelle = [];
@@ -624,7 +671,7 @@ export function createEntryForm(ctx) {
     state.manual = true;
     const machine = normalizeMachineNumber(item.machine || '');
     try {
-      await loadRefs(machine);
+      await loadRefs();
     } catch (err) {
       /* keep previously loaded refs */
     }
