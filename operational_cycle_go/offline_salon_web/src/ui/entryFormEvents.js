@@ -47,11 +47,13 @@ export function bindEntryEvents({
 
   kalaSelect.addEventListener('change', () => {
     state.manual = false;
+    state.autoFillDirty = true;
     applyFormula();
     updateStock();
   });
 
   chelleSelect.addEventListener('change', () => {
+    state.autoFillDirty = true;
     const chelle = state.machineChelles.find((item) => String(item.id) === String(chelleSelect.value)) || null;
     selectChelle(chelle);
     updateTagheCard();
@@ -59,24 +61,31 @@ export function bindEntryEvents({
 
   podSelect.addEventListener('change', () => {
     state.manual = false;
+    state.autoFillDirty = true;
     applyFormula();
     updateStock();
   });
 
-  hamChelleInput.addEventListener('input', updatePreview);
+  hamChelleInput.addEventListener('input', () => {
+    state.autoFillDirty = true;
+    updatePreview();
+  });
   hamChelleInput.addEventListener('change', () => {
     state.manual = false;
+    state.autoFillDirty = true;
     applyFormula();
     updateStock();
   });
 
   tarInput.addEventListener('input', () => {
+    state.autoFillDirty = true;
     markManual({ tar_percent: syncPercent(tarInput, podInput) });
     updateFormulaNote();
     updatePreview();
   });
 
   podInput.addEventListener('input', () => {
+    state.autoFillDirty = true;
     markManual({ pod_percent: syncPercent(podInput, tarInput) });
     updateFormulaNote();
     updatePreview();
@@ -95,7 +104,10 @@ export function bindEntryEvents({
     }
   });
 
-  formulaConfirmInput.addEventListener('change', updateFormulaNote);
+  formulaConfirmInput.addEventListener('change', () => {
+    state.autoFillDirty = true;
+    updateFormulaNote();
+  });
   form.addEventListener('submit', onSubmit);
   printDraftButton.addEventListener('click', printCurrent);
   cancelResubmitButton.addEventListener('click', cancelResubmit);

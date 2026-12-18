@@ -7,6 +7,8 @@ import { faKg, jalaliDisplay, jalaliTodayString, normalizeMachineNumber, parseDe
 import { resubmitBannerText } from '../domain/rejections.js';
 import { draftFieldsFromForm, readEntryDraft, writeEntryDraft, clearEntryDraft, restoreEntryDraft } from './entryDraft.js';
 import { bindEntryEvents } from './entryFormEvents.js';
+import { renderMachineList, renderProducts, renderChelleOptions, renderPodOptions } from './entryOptions.js';
+import { createMachineRefsRefresher } from './machineRefsRefresh.js';
 import {
   asArray,
   unwrapList,
@@ -21,8 +23,6 @@ import {
   lastRollKeepPod,
   pickLastRollChelle,
   pickLastRollProduct,
-  podLabel,
-  chelleLabel,
   validateEntryValues,
   buildEntryPayload,
   ENTRY_TEMPLATE,
@@ -92,6 +92,7 @@ export function createEntryForm(ctx) {
     snapshotLoadedAt: '',
     resubmit: null,
     draftRestored: false,
+    autoFillDirty: false,
     busy: false,
   };
 
@@ -106,6 +107,26 @@ export function createEntryForm(ctx) {
   function draftFieldRefs() {
     return { machineInput, kalaSelect, chelleSelect, metrInput, weightInput, hamChelleInput, podSelect, tarInput, podInput };
   }
+
+  /* Reload references after a machine-triggered server refresh. When the
+   * operator has not edited any auto-filled field since entering the machine,
+   * re-apply the machine so the latest previous roll / weft hambaft is shown;
+   * otherwise keep the manual edits and only rebuild the option lists. */
+  async function applyRefreshedRefs() {
+    if (state.resubmit || !state.machine) return;
+    const machine = state.machine;
+    const ok = await refresh();
+    if (ok && !state.autoFillDirty && state.machine === machine) {
+      applyMachine(machine);
+      persistDraft();
+    }
+  }
+
+  const refsRefresher = createMachineRefsRefresher({
+    sync: services.sync,
+    isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+    onRefreshed: applyRefreshedRefs,
+  });
 
   function persistDraft() {
     if (state.resubmit || state.busy) return;
@@ -128,7 +149,9 @@ export function createEntryForm(ctx) {
       updateStock,
       updateTagheCard,
     });
-    if (restored) toast('پیش‌نویس ثبت‌نشده فرم بازیابی شد؛ اطلاعات را بازبینی و ثبت کنید.', 'info', 6000);
+    if (!restored) return;
+    state.autoFillDirty = true;
+    toast('پیش‌نویس ثبت‌نشده فرم بازیابی شد؛ اطلاعات را بازبینی و ثبت کنید.', 'info', 6000);
   }
 
   tarikhNote.textContent = jalaliDisplay(jalaliTodayString());
@@ -136,72 +159,6 @@ export function createEntryForm(ctx) {
     skipPrintInput.checked = window.localStorage.getItem('offline-salon-skip-print') === '1';
   } catch (err) {
     skipPrintInput.checked = false;
-  }
-
-  /* ------------------------------------------------------------ rendering */
-
-  function renderMachineList() {
-    machineList.textContent = '';
-    for (const record of state.machines) {
-      if (!record.machine) continue;
-      const option = document.createElement('option');
-      option.value = record.machine;
-      machineList.appendChild(option);
-    }
-  }
-
-  function renderProducts() {
-    const current = kalaSelect.value;
-    kalaSelect.textContent = '';
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = 'انتخاب کنید';
-    kalaSelect.appendChild(placeholder);
-    for (const product of state.products) {
-      if (!product.id) continue;
-      const option = document.createElement('option');
-      option.value = String(product.id);
-      option.textContent = product.name;
-      kalaSelect.appendChild(option);
-    }
-    if (current) kalaSelect.value = current;
-  }
-
-  function renderChelleOptions(list) {
-    const current = String(state.chelleId || '');
-    chelleSelect.textContent = '';
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = 'انتخاب کنید';
-    chelleSelect.appendChild(placeholder);
-    for (const chelle of list) {
-      const option = document.createElement('option');
-      option.value = String(chelle.id);
-      option.textContent = chelleLabel(chelle);
-      chelleSelect.appendChild(option);
-    }
-    chelleSelect.value = current;
-  }
-
-  function renderPodOptions(list) {
-    const current = podSelect.value;
-    podSelect.textContent = '';
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = list.length ? 'انتخاب کنید' : 'هم‌بافت پودی موجود نیست';
-    podSelect.appendChild(placeholder);
-    for (const option of list) {
-      const node = document.createElement('option');
-      node.value = option.hambaft;
-      node.textContent = podLabel(option);
-      if (option.selectable === false) node.disabled = true;
-      podSelect.appendChild(node);
-    }
-    if (current && list.some((option) => sameText(option.hambaft, current) && option.selectable !== false)) {
-      podSelect.value = current;
-    } else {
-      podSelect.value = '';
-    }
   }
 
   function previewCode() {
@@ -404,7 +361,7 @@ export function createEntryForm(ctx) {
       }
     }
     state.machineChelles = list;
-    renderChelleOptions(list);
+    renderChelleOptions(chelleSelect, list, state.chelleId);
     return list;
   }
 
@@ -425,7 +382,7 @@ export function createEntryForm(ctx) {
       }
     }
     state.podOptionsForChelle = list;
-    renderPodOptions(list);
+    renderPodOptions(podSelect, list);
     return list;
   }
 
@@ -480,12 +437,13 @@ export function createEntryForm(ctx) {
     state.machine = canonical;
     machineInput.value = canonical;
     state.manual = false;
+    state.autoFillDirty = false;
     if (!canonical) {
       state.lastRoll = null;
       state.machineChelles = [];
       state.podOptionsForChelle = [];
-      renderChelleOptions([]);
-      renderPodOptions([]);
+      renderChelleOptions(chelleSelect, [], 0);
+      renderPodOptions(podSelect, []);
       state.chelle = null;
       state.chelleId = 0;
       state.shom = '';
@@ -512,8 +470,8 @@ export function createEntryForm(ctx) {
       state.rolls = asArray(await db.listRolls('all'));
       await loadRefs();
       state.lastRoll = state.machine ? lastRollFor(state.machine) : null;
-      renderMachineList();
-      renderProducts();
+      renderMachineList(machineList, state.machines);
+      renderProducts(kalaSelect, state.products);
       if (state.machine && !state.resubmit) {
         const previousChelleId = state.chelleId;
         const editedWarp = hamChelleInput.value !== (state.chelle ? state.chelle.hambaft : '');
@@ -537,8 +495,10 @@ export function createEntryForm(ctx) {
         state.draftRestored = true;
         restoreSavedDraft();
       }
+      return true;
     } catch (err) {
       showError(err && err.message ? err.message : 'اطلاعات مرجع خوانده نشد؛ ابتدا آنلاین شوید.');
+      return false;
     }
   }
 
@@ -581,11 +541,12 @@ export function createEntryForm(ctx) {
     state.shom = '';
     state.lastRoll = null;
     state.manual = false;
+    state.autoFillDirty = false;
     state.machineChelles = [];
     state.podOptionsForChelle = [];
     state.formula = { tar_percent: 50, pod_percent: 50, source: 'machine_default', configured: false };
-    renderChelleOptions([]);
-    renderPodOptions([]);
+    renderChelleOptions(chelleSelect, [], 0);
+    renderPodOptions(podSelect, []);
     updateTagheCard();
     updatePreview();
     updateStock();
@@ -707,8 +668,8 @@ export function createEntryForm(ctx) {
     } catch (err) {
       /* keep previously loaded refs */
     }
-    renderMachineList();
-    renderProducts();
+    renderMachineList(machineList, state.machines);
+    renderProducts(kalaSelect, state.products);
     state.machine = machine;
     machineInput.value = machine;
     const savedChelle = item.chelle_id
@@ -757,6 +718,7 @@ export function createEntryForm(ctx) {
     const canonical = normalizeMachineNumber(machineInput.value);
     if (canonical === state.machine) return;
     applyMachine(canonical);
+    if (canonical && !state.resubmit) refsRefresher.refresh();
   }
 
   bindEntryEvents({

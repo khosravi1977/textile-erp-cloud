@@ -378,4 +378,95 @@ describe('entry reference refresh', () => {
     );
     expect(view.element.roles.get('resubmit-banner').hidden).toBe(true);
   });
+
+  it('auto-refreshes references when a machine number is entered and updates the weft hambaft', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    const freshReferences = {
+      machines: [{
+        machine: '6',
+        active_chelle: { chelle_id: 30, shom_chelle: '300', hambaft: 'تار جدید', machine: '6' },
+        last_roll: {
+          roll_code: 150, tarikh: '1405/09/28', kala_id: 13, kala: 'پارچه دوم',
+          chelle_id: 30, shom_chelle: '300', ham_chelle: 'تار جدید', ham_pod: 'پود تازه',
+          tar_percent: 70, pod_percent: 30,
+        },
+      }],
+      products: [{ id: 12, name: 'پارچه' }, { id: 13, name: 'پارچه دوم' }],
+      chelles: [{ chelle_id: 30, machine: '6', shom_chelle: '300', hambaft: 'تار جدید' }],
+      podOptions: [{ machine: '6', chelle_id: 30, hambaft: 'پود تازه', yarn: 'نخ', available: 90, selectable: true }],
+      chelleFormulas: [],
+      machineFormulas: [],
+    };
+    const sync = {
+      refreshBootstrap: vi.fn(async () => {
+        references = freshReferences;
+        return true;
+      }),
+    };
+    const view = createEntryForm({ services: { db, sync }, toast });
+    await vi.waitFor(() => expect(view.element.roles.get('taghe-code').textContent).toBe('100'));
+    const fields = view.element.elements;
+    fields.metr.value = '120';
+    fields.weight.value = '40';
+    fields.machine.value = '6';
+    await fields.machine.emit('change');
+
+    expect(sync.refreshBootstrap).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(fields.ham_pod.value).toBe('پود تازه'));
+    expect(fields.kala_id.value).toBe('13');
+    expect(fields.chelle_id.value).toBe('30');
+    expect(fields.ham_chelle.value).toBe('تار جدید');
+    expect(fields.tar_percent.value).toBe('70');
+    expect(fields.pod_percent.value).toBe('30');
+    expect(fields.metr.value).toBe('120');
+    expect(fields.weight.value).toBe('40');
+  });
+
+  it('keeps local references without fetching when offline', async () => {
+    usePreviousRollReferences();
+    const sync = { refreshBootstrap: vi.fn().mockResolvedValue(true) };
+    const view = createEntryForm({ services: { db, sync }, toast });
+    await vi.waitFor(() => expect(view.element.roles.get('taghe-code').textContent).toBe('100'));
+    const fields = view.element.elements;
+    fields.machine.value = '5';
+    await fields.machine.emit('change');
+    await Promise.resolve();
+    expect(sync.refreshBootstrap).not.toHaveBeenCalled();
+    expect(fields.ham_pod.value).toBe('پود قبلی');
+  });
+
+  it('does not overwrite manual selections when the machine refresh finishes later', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    usePreviousRollReferences();
+    let release;
+    const sync = {
+      refreshBootstrap: vi.fn(() => new Promise((resolve) => { release = resolve; })),
+    };
+    const view = createEntryForm({ services: { db, sync }, toast });
+    await vi.waitFor(() => expect(view.element.roles.get('taghe-code').textContent).toBe('100'));
+    const fields = view.element.elements;
+    fields.machine.value = '5';
+    await fields.machine.emit('change');
+    await vi.waitFor(() => expect(sync.refreshBootstrap).toHaveBeenCalledTimes(1));
+
+    fields.ham_pod.value = 'پود جدید';
+    await fields.ham_pod.emit('change');
+    references = {
+      ...references,
+      machines: [{
+        ...references.machines[0],
+        last_roll: { ...references.machines[0].last_roll, ham_pod: 'پود تازه', tar_percent: 70, pod_percent: 30 },
+      }],
+      podOptions: [
+        { machine: '5', chelle_id: 20, hambaft: 'پود جدید', yarn: 'نخ', available: 80, selectable: true },
+        { machine: '5', chelle_id: 20, hambaft: 'پود تازه', yarn: 'نخ', available: 60, selectable: true },
+      ],
+    };
+    release(true);
+    await vi.waitFor(() => expect(db.listRefsForMachine.mock.calls.length).toBeGreaterThanOrEqual(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fields.ham_pod.value).toBe('پود جدید');
+    expect(fields.kala_id.value).toBe('12');
+    expect(fields.chelle_id.value).toBe('20');
+  });
 });
