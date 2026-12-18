@@ -1,7 +1,7 @@
 /* Sync engine (main thread).
  *
  * Triggers: boot, window 'online', visibilitychange -> visible, manual button,
- * 5-minute interval (only when pending > 0 and online), after local enqueue.
+ * 5-minute interval (when pending > 0 or references are stale), after local enqueue.
  * Single-flight across tabs with Web Lock `offline-salon-sync`
  * (`ifAvailable: true`). Backoff (5s * 2^(attempt-1), jitter 0.75-1.25, cap 5m)
  * pauses automatic triggers; manual sync ignores it. 401/403 pauses sync with
@@ -243,6 +243,12 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
     }
   }
 
+  function snapshotIsStale(meta) {
+    const loadedMs = meta && meta.snapshotLoadedAt ? Date.parse(meta.snapshotLoadedAt) : NaN;
+    const staleMs = Number(config.SNAPSHOT_STALE_MS) || 600000;
+    return !Number.isFinite(loadedMs) || Date.now() - loadedMs > staleMs;
+  }
+
   /* Step 4: best-effort reference snapshot refresh. */
   async function refreshBootstrap({ reason = '', force = false } = {}) {
     let meta = null;
@@ -256,9 +262,7 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
     if (reason === 'batch') {
       /* internal hint: only refresh when the stored snapshot is stale */
     }
-    const loadedMs = meta.snapshotLoadedAt ? Date.parse(meta.snapshotLoadedAt) : NaN;
-    const staleMs = Number(config.SNAPSHOT_STALE_MS) || 600000;
-    const stale = !Number.isFinite(loadedMs) || Date.now() - loadedMs > staleMs;
+    const stale = snapshotIsStale(meta);
     const should = force || stale || reason === 'boot';
     if (!should) return false;
     try {
@@ -399,7 +403,7 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
   }
 
   /* Public trigger. Never throws. `manual` ignores backoff; `interval` returns
-   * immediately without any network request when nothing is pending. */
+   * immediately when the queue is empty and references are still fresh. */
   async function requestSync(reason = 'manual') {
     if (!started) return { skipped: 'not-started' };
     const online = isOnline();
@@ -414,7 +418,10 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
     if (reason === 'interval') {
       try {
         const counts = await db.outboxCounts();
-        if (!counts || Number(counts.pending || 0) === 0) return { skipped: 'idle' };
+        if (!counts || Number(counts.pending || 0) === 0) {
+          const meta = await db.getRefSnapshotMeta();
+          if (!snapshotIsStale(meta)) return { skipped: 'idle' };
+        }
       } catch (err) {
         return { skipped: 'error' };
       }

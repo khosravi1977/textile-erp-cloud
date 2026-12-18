@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, isAbsolute, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
@@ -74,9 +75,24 @@ function offlineSwManifestPlugin() {
       files.push(...listRelativeFiles(join(outDir, 'icons'), outDir));
       files.push(...listRelativeFiles(join(outDir, 'static'), outDir));
       const unique = Array.from(new Set(files)).sort();
+      const workerPath = join(outDir, 'sw.js');
+      const workerSource = readFileSync(workerPath, 'utf8');
+      if (!workerSource.includes('__OFFLINE_SALON_BUILD_ID__')) {
+        throw new Error('service worker build marker is missing');
+      }
+      const digest = createHash('sha256');
+      for (const file of unique) {
+        digest.update(file);
+        digest.update('\0');
+        digest.update(readFileSync(join(outDir, file)));
+        digest.update('\0');
+      }
+      const buildId = digest.digest('hex').slice(0, 24);
+      writeFileSync(workerPath, workerSource.replace('__OFFLINE_SALON_BUILD_ID__', buildId));
       const manifest = {
         name: 'offline-salon',
         version: pkg.version,
+        build_id: buildId,
         generated_at: new Date().toISOString(),
         files: unique,
       };

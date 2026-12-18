@@ -106,9 +106,16 @@ export function chelleLabel(chelle) {
 }
 
 export const ENTRY_TEMPLATE = `
+  <div class="entry-overview">
   <div class="view-head">
     <h2>ثبت طاقه</h2>
-    <p class="view-sub">ثبت آفلاین با کد رزروشده؛ پس از اتصال به‌صورت خودکار ارسال می‌شود.</p>
+    <p class="view-sub">اطلاعات تولید را ثبت کنید؛ ارسال به سرور پس از اتصال به‌صورت خودکار انجام می‌شود.</p>
+  </div>
+  <div class="taghe-card" aria-live="polite">
+    <span class="taghe-label" data-role="taghe-label">کد طاقه بعدی</span>
+    <strong class="taghe-code" data-role="taghe-code">—</strong>
+    <small class="taghe-hint" data-role="taghe-hint"></small>
+  </div>
   </div>
   <div class="resubmit-banner" data-role="resubmit-banner" hidden>
     <div>
@@ -117,57 +124,61 @@ export const ENTRY_TEMPLATE = `
     </div>
     <button type="button" class="btn btn-ghost" data-role="cancel-resubmit">لغو اصلاح</button>
   </div>
-  <div class="taghe-card">
-    <span class="taghe-label" data-role="taghe-label">کد طاقه بعدی</span>
-    <strong class="taghe-code" data-role="taghe-code">—</strong>
-    <small class="taghe-hint" data-role="taghe-hint"></small>
-  </div>
   <div class="entry-layout">
     <form class="entry-form" data-role="form" novalidate>
+      <fieldset class="form-section">
+      <legend><span class="section-number" aria-hidden="true">۱</span>ماشین و مشخصات تولید</legend>
       <div class="form-grid">
         <label class="field">
           <span>شماره ماشین</span>
-          <input name="machine" list="offline-salon-machines" inputmode="numeric" autocomplete="off" placeholder="مثلاً ۵" />
+          <input name="machine" list="offline-salon-machines" inputmode="numeric" autocomplete="off" placeholder="مثلاً ۵" required />
         </label>
         <label class="field">
           <span>نام کالا</span>
-          <select name="kala_id"><option value="">انتخاب کنید</option></select>
+          <select name="kala_id" required><option value="">انتخاب کنید</option></select>
         </label>
         <label class="field">
+          <span>چله تولید</span>
+          <select name="chelle_id" required><option value="">انتخاب کنید</option></select>
+          <small class="field-hint">یکی از دو چله آخر ماشین</small>
+        </label>
+      </div>
+      </fieldset>
+      <fieldset class="form-section">
+      <legend><span class="section-number" aria-hidden="true">۲</span>مقدار تولید و ترکیب نخ</legend>
+      <div class="form-grid">
+        <label class="field">
           <span>متراژ</span>
-          <input name="metr" type="number" inputmode="decimal" min="0" step="0.01" />
+          <input name="metr" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="۰٫۰۰" required />
         </label>
         <label class="field">
           <span>وزن (کیلوگرم)</span>
-          <input name="weight" type="number" inputmode="decimal" min="0" step="0.001" />
+          <input name="weight" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="۰٫۰۰۰" required />
+        </label>
+        <label class="field">
+          <span>هم‌بافت تار / چله</span>
+          <input name="ham_chelle" autocomplete="off" required />
         </label>
         <label class="field">
           <span>درصد مصرف تار همین چله</span>
-          <input name="tar_percent" type="number" inputmode="decimal" min="0" max="100" step="0.01" />
+          <input name="tar_percent" type="number" inputmode="decimal" min="0" max="100" step="0.01" required />
           <small class="field-hint">این درصد فقط برای همین چله و همین پارچه ذخیره می‌شود.</small>
         </label>
         <label class="field">
           <span>درصد مصرف پود همین چله</span>
-          <input name="pod_percent" type="number" inputmode="decimal" min="0" max="100" step="0.01" />
+          <input name="pod_percent" type="number" inputmode="decimal" min="0" max="100" step="0.01" required />
           <small class="field-hint">جمع درصد تار و پود باید ۱۰۰ باشد.</small>
         </label>
         <label class="field field-wide">
           <span>هم‌بافت نخ پود</span>
-          <select name="ham_pod"><option value="">انتخاب کنید</option></select>
-        </label>
-        <label class="field field-wide">
-          <span>چله تولید (یکی از دو چله آخر ماشین)</span>
-          <select name="chelle_id"><option value="">انتخاب کنید</option></select>
-        </label>
-        <label class="field">
-          <span>هم‌بافت تار / چله</span>
-          <input name="ham_chelle" autocomplete="off" />
+          <select name="ham_pod" required><option value="">انتخاب کنید</option></select>
         </label>
         <label class="field">
           <span>ثبت‌کننده</span>
           <input value="از نشست کاربر واردشده ثبت می‌شود" disabled />
         </label>
       </div>
+      </fieldset>
       <datalist id="offline-salon-machines"></datalist>
       <div class="formula-note needs-confirmation" data-role="formula-note">
         <strong data-role="formula-title">هم‌بافت یا پارچه جدید؛ درصدها را تأیید کنید</strong>
@@ -191,8 +202,10 @@ export const ENTRY_TEMPLATE = `
       <div class="error-box" role="alert" data-role="error" hidden></div>
     </form>
     <aside class="entry-side">
-      <div class="panel-label">پیش‌نمایش لیبل</div>
+      <details class="preview-panel">
+      <summary>پیش‌نمایش لیبل</summary>
       <div data-role="preview"></div>
+      </details>
       <section class="stock-panel">
         <h3>برآورد موجودی</h3>
         <p class="stock-warning">برآورد آفلاین — کنترل نهایی با سرور</p>
