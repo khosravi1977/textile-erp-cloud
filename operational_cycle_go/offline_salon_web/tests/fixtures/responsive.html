@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head><meta charset="UTF-8" /><title>آزمون اندازه صفحه</title></head>
+  <body style="margin:0;background:#dce4e9;font-family:Tahoma">
+    <nav style="padding:12px;display:flex;gap:12px;align-items:center">
+      <strong>محیط آزمایشی — داده ساختگی</strong>
+      <label>عرض صفحه <select id="width"><option value="1440">۱۴۴۰ — دسکتاپ</option><option value="960">۹۶۰ — تبلت</option><option value="720">۷۲۰ — فضای معادل زوم ۲۰۰٪</option><option value="390">۳۹۰ — موبایل</option><option value="320">۳۲۰ — موبایل کوچک</option></select></label>
+    </nav>
+    <iframe title="پیش‌نمایش برنامه" src="./workspace.html" style="display:block;border:0;width:1440px;height:calc(100vh - 50px);margin:auto;background:white"></iframe>
+    <script>document.getElementById('width').addEventListener('change', (event) => { document.querySelector('iframe').style.width = event.target.value + 'px'; });</script>
+  </body>
+</html>

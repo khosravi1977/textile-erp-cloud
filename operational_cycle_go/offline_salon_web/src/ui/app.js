@@ -7,41 +7,56 @@ import { createStatusView } from './statusView.js';
 import { faInt, formatRelativeFa } from './format.js';
 
 const TABS = [
-  { id: 'entry', label: 'ثبت طاقه' },
-  { id: 'queue', label: 'صف ارسال' },
-  { id: 'review', label: 'بازبینی ردشده‌ها' },
-  { id: 'status', label: 'وضعیت' },
+  { id: 'entry', label: 'ثبت طاقه', icon: 'M12 5v14M5 12h14' },
+  { id: 'queue', label: 'صف ارسال', icon: 'M4 6h16M4 12h10M4 18h7m5-4 4 4-4 4m4-4h-7' },
+  { id: 'review', label: 'بازبینی ردشده‌ها', icon: 'm12 3 10 18H2L12 3Zm0 6v4m0 3v1' },
+  { id: 'status', label: 'وضعیت و اطلاعات مبدا', icon: 'M4 19V9m8 10V4m8 15v-7' },
 ];
 
 const SHELL = `
   <div class="app-shell">
+    <a class="skip-link" href="#workspace">رفتن به محتوای اصلی</a>
+    <aside class="app-sidebar" id="app-navigation" aria-label="منوی اصلی">
+      <div class="sidebar-brand">
+        <span class="brand-mark" aria-hidden="true">ت</span>
+        <div class="brand"><strong>تکستایل</strong><span>مدیریت سالن تولید</span></div>
+        <button type="button" class="icon-button sidebar-close" data-role="menu-close" aria-label="بستن منو">×</button>
+      </div>
+      <span class="nav-caption">فضای کار</span>
+      <nav class="sidebar-nav" aria-label="بخش‌های برنامه">
+        ${TABS.map((tab) => `<button type="button" class="tab" data-tab="${tab.id}" aria-controls="view-${tab.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${tab.icon}" /></svg><span>${tab.label}</span></button>`).join('')}
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-note"><span class="offline-symbol" aria-hidden="true">✓</span><div><strong>همراه شما، حتی آفلاین</strong><p>ثبت‌ها روی این دستگاه نگهداری و پس از اتصال ارسال می‌شوند.</p></div></div>
+        <span class="user-chip" data-role="user"></span>
+      </div>
+    </aside>
+    <button type="button" class="sidebar-scrim" data-role="menu-scrim" aria-label="بستن منو" tabindex="-1" hidden></button>
+    <div class="app-main">
     <header class="app-header">
       <div class="header-row">
-        <div class="brand">
-          <h1>سالن تولید — ثبت طاقه</h1>
-          <span class="brand-sub">نسخه آفلاین</span>
+        <div class="header-title">
+          <button type="button" class="icon-button menu-toggle" data-role="menu-toggle" aria-label="باز کردن منو" aria-controls="app-navigation" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
+          <div><span class="header-eyebrow">عملیات / سالن تولید</span><h1 data-role="page-title">ثبت طاقه</h1></div>
         </div>
         <div class="header-actions">
+          <span class="badge" data-role="conn">آفلاین</span>
           <button type="button" class="btn btn-light" data-role="sync">همگام‌سازی اکنون</button>
-          <span class="user-chip" data-role="user"></span>
         </div>
       </div>
-      <div class="badges">
-        <span class="badge" data-role="conn">آفلاین</span>
+    </header>
+    <div class="workspace-status" aria-label="خلاصه وضعیت">
         <span class="badge" data-role="pending">در صف: ۰</span>
         <span class="badge" data-role="last-sync">آخرین همگام‌سازی: —</span>
         <span class="badge" data-role="lease">بازه کد: —</span>
-      </div>
-      <nav class="tabs" role="tablist" aria-label="بخش‌های برنامه">
-        ${TABS.map((tab) => `<button type="button" role="tab" class="tab" data-tab="${tab.id}" aria-selected="false">${tab.label}</button>`).join('')}
-      </nav>
-    </header>
+    </div>
     <div class="notice" data-role="notice" role="status" hidden></div>
-    <main class="views" data-role="views"></main>
+    <main id="workspace" class="views" data-role="views" tabindex="-1"></main>
     <footer class="app-footer">
       <span>کدهای طاقه روی این دستگاه رزرو شده‌اند و پس از اتصال به سرور ارسال می‌شوند.</span>
       <span data-role="version"></span>
     </footer>
+    </div>
   </div>`;
 
 /* ------------------------------------------------------------------ auth */
@@ -247,6 +262,54 @@ export async function mountApp(root, services) {
   const noticeBox = $('notice');
   const viewsBox = $('views');
   const versionLabel = $('version');
+  const shell = root.querySelector('.app-shell');
+  const appMain = root.querySelector('.app-main');
+  const sidebar = root.querySelector('.app-sidebar');
+  const menuToggle = $('menu-toggle');
+  const menuScrim = $('menu-scrim');
+  const mobileNavigation = window.matchMedia('(max-width: 70rem)');
+
+  function setSidebar(open, restoreFocus = false) {
+    const visible = mobileNavigation.matches && open;
+    shell.classList.toggle('navigation-open', visible);
+    menuToggle.setAttribute('aria-expanded', String(visible));
+    menuScrim.hidden = !visible;
+    sidebar.inert = mobileNavigation.matches && !visible;
+    appMain.inert = visible;
+    if (visible) {
+      sidebar.setAttribute('role', 'dialog');
+      sidebar.setAttribute('aria-modal', 'true');
+    } else {
+      sidebar.removeAttribute('role');
+      sidebar.removeAttribute('aria-modal');
+    }
+    if (visible) sidebar.querySelector('[aria-current="page"], button').focus();
+    else if (restoreFocus) menuToggle.focus();
+  }
+
+  menuToggle.addEventListener('click', () => setSidebar(!shell.classList.contains('navigation-open')));
+  $('menu-close').addEventListener('click', () => setSidebar(false, true));
+  menuScrim.addEventListener('click', () => setSidebar(false, true));
+  mobileNavigation.addEventListener('change', () => setSidebar(false));
+  sidebar.addEventListener('keydown', (event) => {
+    if (!mobileNavigation.matches) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setSidebar(false, true);
+    }
+    if (event.key !== 'Tab') return;
+    const buttons = [...sidebar.querySelectorAll('button:not(:disabled)')];
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+  setSidebar(false);
 
   userChip.textContent = (auth.user && auth.user.username) || 'کاربر';
   if (auth.offline) userChip.classList.add('offline-user');
@@ -280,13 +343,19 @@ export async function mountApp(root, services) {
       if (button) {
         const selected = tab.id === id;
         button.classList.toggle('active', selected);
-        button.setAttribute('aria-selected', selected ? 'true' : 'false');
+        if (selected) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
       }
       const view = viewInstances[tab.id];
       if (view && view.element) view.element.hidden = tab.id !== id;
     }
     const activeView = viewInstances[id];
     if (activeView && typeof activeView.refresh === 'function') activeView.refresh();
+    $('page-title').textContent = TABS.find((tab) => tab.id === id)?.label || 'سالن تولید';
+    if (shell.classList.contains('navigation-open')) {
+      setSidebar(false);
+      viewsBox.focus({ preventScroll: true });
+    }
     refreshShell();
   }
 
@@ -386,6 +455,8 @@ export async function mountApp(root, services) {
     if (button) button.addEventListener('click', () => setTab(tab.id));
     const view = viewInstances[tab.id];
     if (view && view.element) {
+      view.element.id = `view-${tab.id}`;
+      view.element.setAttribute('aria-label', tab.label);
       view.element.hidden = true;
       viewsBox.appendChild(view.element);
     }

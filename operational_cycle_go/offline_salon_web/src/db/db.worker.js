@@ -29,6 +29,8 @@ let storageMode = 'memory-idb';
 let idbAvailable = true;
 let idbPromise = null;
 let ready = false;
+let persistedSnapshot = null;
+let requestQueue = Promise.resolve();
 
 function appError(code, message) {
   return { __app: true, code, message: message || ERROR_MESSAGES[code] || ERROR_MESSAGES.DB_ERROR };
@@ -137,9 +139,21 @@ async function persist() {
   if (storageMode !== 'memory-idb' || !idbAvailable) return;
   try {
     const bytes = sqlite3.capi.sqlite3_js_db_export(db.pointer);
-    await idbPut(IDB_SNAPSHOT_KEY, bytes.slice());
+    const snapshot = bytes.slice();
+    await idbPut(IDB_SNAPSHOT_KEY, snapshot);
+    persistedSnapshot = snapshot;
   } catch (err) {
     console.warn('[sqlite] persist failed', err);
+    if (persistedSnapshot) {
+      try {
+        restoreSnapshot(db, persistedSnapshot);
+      } catch (restoreError) {
+        ready = false;
+        console.error('[sqlite] recovery failed', restoreError);
+      }
+    } else {
+      ready = false;
+    }
     throw appError('DB_ERROR', ERROR_MESSAGES.DB_ERROR);
   }
 }
@@ -284,14 +298,6 @@ function allocateCodeAndEnqueue(draft) {
 }
 
 async function resubmitRejected(oldClientUuid, draft) {
-  const old = outboxStore.getOutboxByUuid(db, oldClientUuid);
-  if (!old) return { ok: false, code: 'NOT_REJECTED', message: ERROR_MESSAGES.NOT_REJECTED };
-  if (old.status === 'synced') return { ok: false, code: 'ALREADY_SYNCED', message: ERROR_MESSAGES.ALREADY_SYNCED };
-  if (old.status !== 'rejected') return { ok: false, code: 'NOT_REJECTED', message: ERROR_MESSAGES.NOT_REJECTED };
-  const roll = rollStore.getRollByCode(db, old.roll_code);
-  if (roll && roll.status === 'synced') {
-    return { ok: false, code: 'ALREADY_SYNCED', message: ERROR_MESSAGES.ALREADY_SYNCED };
-  }
   const input = draft || {};
   const check = validateRollDraft(input);
   if (!check.ok) return { ok: false, code: check.code, message: check.message, validation: true };
@@ -301,9 +307,22 @@ async function resubmitRejected(oldClientUuid, draft) {
   const payloadHash = await sha256Hex(payloadJson);
   const clientUuid = randomUuid();
   const stamp = new Date().toISOString();
-  const entityType = String(old.entity_type || leaseStore.DEFAULT_ENTITY_TYPE);
 
   return transaction(() => {
+    const old = outboxStore.getOutboxByUuid(db, oldClientUuid);
+    if (!old) return { ok: false, code: 'NOT_REJECTED', message: ERROR_MESSAGES.NOT_REJECTED };
+    if (old.status === 'synced') return { ok: false, code: 'ALREADY_SYNCED', message: ERROR_MESSAGES.ALREADY_SYNCED };
+    if (old.status !== 'rejected' || old.superseded_by) {
+      return { ok: false, code: 'NOT_REJECTED', message: ERROR_MESSAGES.NOT_REJECTED };
+    }
+    const roll = rollStore.getRollByCode(db, old.roll_code);
+    if (roll && roll.status === 'synced') {
+      return { ok: false, code: 'ALREADY_SYNCED', message: ERROR_MESSAGES.ALREADY_SYNCED };
+    }
+    const entityType = String(old.entity_type || leaseStore.DEFAULT_ENTITY_TYPE);
+    if (outboxStore.markSuperseded(db, old.client_uuid, clientUuid, stamp) !== 1) {
+      return { ok: false, code: 'NOT_REJECTED', message: ERROR_MESSAGES.NOT_REJECTED };
+    }
     const outboxId = outboxStore.insertOutbox(db, {
       client_uuid: clientUuid,
       entity_type: entityType,
@@ -316,7 +335,6 @@ async function resubmitRejected(oldClientUuid, draft) {
       created_at: stamp,
       updated_at: stamp,
     });
-    outboxStore.markSuperseded(db, old.client_uuid, clientUuid, stamp);
     db.exec({
       sql: `UPDATE rolls
             SET client_uuid = ?, entity_type = ?, status = 'pending',
@@ -424,15 +442,19 @@ async function handle(op, args) {
   return result === undefined ? null : result;
 }
 
-self.onmessage = async (event) => {
+self.onmessage = (event) => {
   const data = event.data || {};
   const id = data.id;
   if (id === undefined || id === null) return;
-  try {
-    const result = await handle(data.op, data.args);
-    self.postMessage({ id, ok: true, result });
-  } catch (err) {
-    if (!err || !err.__app) console.error('[db.worker]', data.op, err);
-    self.postMessage({ id, ok: false, error: toRpcError(err) });
-  }
+  const pending = requestQueue.then(async () => {
+    try {
+      const result = await handle(data.op, data.args);
+      self.postMessage({ id, ok: true, result });
+    } catch (err) {
+      if (!err || !err.__app) console.error('[db.worker]', data.op, err);
+      self.postMessage({ id, ok: false, error: toRpcError(err) });
+    }
+  });
+  requestQueue = pending.catch(() => {});
+  return pending;
 };

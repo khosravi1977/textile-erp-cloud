@@ -1,9 +1,10 @@
-/* Offline Salon PWA - hand written service worker (copied verbatim to dist root).
- * Cache name: offline-salon-shell-v2 (prefix offline-salon-shell- is reserved for this app).
+/* Offline Salon PWA - hand written service worker (stamped with the release digest at build time).
+ * Cache prefix offline-salon-shell- is reserved for this app.
  * Never calls skipWaiting() automatically; the page asks for it via {type:'SKIP_WAITING'}.
  */
 const CACHE_PREFIX = 'offline-salon-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v2';
+const BUILD_ID = '__OFFLINE_SALON_BUILD_ID__';
+const CACHE_NAME = CACHE_PREFIX + BUILD_ID;
 
 const SCOPE_URL = new URL(self.registration.scope);
 const ROOT_URL = new URL('./', SCOPE_URL).href;
@@ -24,6 +25,8 @@ const EXPECTED_TYPES = {
   svg: ['image/svg+xml'],
   ico: ['image/'],
   txt: ['text/plain'],
+  woff: ['font/woff', 'application/font-woff', 'application/octet-stream'],
+  woff2: ['font/woff2', 'application/font-woff2', 'application/octet-stream'],
 };
 
 function expectedTypesFor(url) {

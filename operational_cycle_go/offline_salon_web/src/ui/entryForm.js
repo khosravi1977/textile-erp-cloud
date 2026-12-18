@@ -17,6 +17,10 @@ import {
   chelleLabel,
   ENTRY_TEMPLATE,
 } from './entryFormParts.js';
+
+const SKIP_PRINT_KEY = 'offline-salon-skip-print';
+const LEASE_EXHAUSTED_MESSAGE = 'بازه کد طاقه تمام شده است؛ برای دریافت کد جدید به اینترنت وصل شوید.';
+
 export function createEntryForm(ctx) {
   const { services, toast } = ctx;
   const { db } = services;
@@ -406,12 +410,19 @@ export function createEntryForm(ctx) {
       renderMachineList();
       renderProducts();
       if (state.machine && !state.resubmit) {
-        buildMachineChelles(state.machine, state.chelle);
-        if (state.chelleId) {
-          state.chelle = state.machineChelles.find((item) => item.id === state.chelleId) || state.chelle;
-          chelleSelect.value = String(state.chelleId);
-          buildPodOptions(state.machine, state.chelleId, '');
+        const previousChelleId = state.chelleId;
+        const editedWarp = hamChelleInput.value !== (state.chelle ? state.chelle.hambaft : '');
+        const chelles = buildMachineChelles(state.machine, null);
+        state.chelle = chelles.find((item) => item.id === previousChelleId) || chelles[0] || null;
+        state.chelleId = state.chelle ? state.chelle.id : 0;
+        state.shom = state.chelle ? state.chelle.shom : '';
+        chelleSelect.value = state.chelleId ? String(state.chelleId) : '';
+        if (!editedWarp || state.chelleId !== previousChelleId) {
+          hamChelleInput.value = state.chelle ? state.chelle.hambaft : '';
         }
+        if (state.chelleId !== previousChelleId) state.manual = false;
+        buildPodOptions(state.machine, state.chelleId, '');
+        applyFormula();
       }
       updateTagheCard();
       updatePreview();
