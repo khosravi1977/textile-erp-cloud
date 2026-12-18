@@ -296,11 +296,18 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
   }
 
   async function runSync(reason) {
+    /* Accumulated outcome so manual sync buttons can report what actually happened. */
+    const outcome = { status: 'done', synced: 0, rejected: 0, pending: 0 };
+    const fail = (status, message) => ({ ...outcome, status, message: message || '' });
     emit({ running: true, online: isOnline(), lastReason: reason });
     try {
-      if (!isOnline()) return;
+      if (!isOnline()) return fail('offline');
       const session = await ensureSession();
-      if (!session) return;
+      if (!session) {
+        if (state.authRequired) return fail('auth', state.lastError || ERROR_MESSAGES.AUTH_REQUIRED);
+        if (state.online === false) return fail('offline', state.lastError || ERROR_MESSAGES.NETWORK_ERROR);
+        return fail('error', state.lastError || ERROR_MESSAGES.UNKNOWN);
+      }
 
       /* Step 6: recover rows left in `sending` by a crashed/closed tab. */
       try {
@@ -324,7 +331,7 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
           const message = (err && err.message) || ERROR_MESSAGES.DB_ERROR;
           emit({ lastError: message });
           await applyBackoff(message);
-          return;
+          return fail('error', message);
         }
         if (!Array.isArray(rows) || rows.length === 0) break;
         const ids = rows.map((row) => row.id);
@@ -344,11 +351,11 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
           await safeRevert(ids, message);
           if (err && err.kind === 'auth') {
             emitAuthRequired(message);
-            return;
+            return fail('auth', message);
           }
           await applyBackoff(message);
           await log('error', batchId, ids.length, 0, 0, message);
-          return;
+          return fail('error', message);
         }
 
         if (!response || !Array.isArray(response.results)) {
@@ -356,7 +363,7 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
           await safeRevert(ids, message);
           await applyBackoff(message);
           await log('error', batchId, ids.length, 0, 0, message);
-          return;
+          return fail('error', message);
         }
 
         let summary = { synced: 0, rejected: 0, pending: 0 };
@@ -367,9 +374,11 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
           /* Local write failed: rows stay `sending`; next run recovers them. */
           emit({ lastError: message });
           await applyBackoff(message);
-          return;
+          return fail('error', message);
         }
 
+        outcome.synced += Number(summary.synced || 0);
+        outcome.rejected += Number(summary.rejected || 0);
         await resetBackoff();
         const syncAt = new Date().toISOString();
         emit({ authRequired: false, lastError: null, lastSyncAt: syncAt, backoffUntil: null, nextRetryAt: null });
@@ -390,11 +399,19 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
       }
 
       if (state.authRequired) emit({ authRequired: false });
+      try {
+        const counts = await db.outboxCounts();
+        outcome.pending = Number(counts && counts.pending ? counts.pending : 0) + Number(counts && counts.sending ? counts.sending : 0);
+      } catch (err) {
+        outcome.pending = 0;
+      }
+      return outcome;
     } catch (err) {
       const message = (err && err.message) || ERROR_MESSAGES.UNKNOWN;
       console.warn('[sync] unexpected failure', err);
       emit({ lastError: message });
       await applyBackoff(message);
+      return fail('error', message);
     } finally {
       const until = state.backoffUntil && state.backoffUntil > Date.now() ? state.backoffUntil : null;
       emit({ running: false, nextRetryAt: until });
@@ -431,21 +448,23 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
       emit({ lastError: 'مرورگر از همگام‌سازی چندتبی پشتیبانی نمی‌کند؛ فقط یک تب باز باشد' });
       return { skipped: 'no-locks' };
     }
+    let outcome = null;
     try {
       await locks.request(config.SYNC_LOCK, { ifAvailable: true }, async (lock) => {
         if (!lock || inFlight) return;
         inFlight = true;
         try {
-          await runSync(reason);
+          outcome = await runSync(reason);
         } finally {
           inFlight = false;
         }
       });
-      return { ok: true };
     } catch (err) {
       console.warn('[sync] lock request failed', err);
       return { skipped: 'lock-error' };
     }
+    if (!outcome) return { skipped: 'busy' };
+    return { ok: outcome.status === 'done', ...outcome };
   }
 
   function start() {

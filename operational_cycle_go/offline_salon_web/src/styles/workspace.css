@@ -100,7 +100,11 @@ button, a, input, select, summary { -webkit-tap-highlight-color: transparent; }
 .view-head h2 { font-size: 25px; color: var(--ink); font-weight: 800; letter-spacing: -0.5px; }
 .view-sub { font-size: 15px; line-height: 1.9; max-width: 58ch; }
 .panel { padding: 22px; }
-.notice { max-width: 1576px; margin: 20px 32px 0; width: auto; font-size: 15px; line-height: 1.8; }
+.notice { max-width: 1576px; margin: 20px 32px 0; width: auto; font-size: 15px; line-height: 1.8; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.notice-danger { background: var(--danger-soft); border-color: #f5b5ae; color: #7d1a10; }
+.notice-success { background: var(--ok-soft); border-color: #9fd9b4; color: #0b5137; }
+.notice-text { flex: 1 1 240px; }
+.notice .notice-action { min-height: 40px; padding: 6px 14px; font-size: 14px; background: #fff; color: var(--teal-dark); border-color: #b9d3c9; flex: 0 0 auto; }
 .app-footer { max-width: 1640px; padding: 0 32px 24px; font-size: 13px; line-height: 1.9; }
 .btn { min-height: 48px; padding: 11px 18px; border-radius: 11px; font-size: 16px; transition: background .15s, box-shadow .15s; }
 .btn-primary { box-shadow: 0 3px 5px #146b5b15; }
@@ -128,10 +132,11 @@ button, a, input, select, summary { -webkit-tap-highlight-color: transparent; }
 .field input:hover, .field select:hover { border-color: #809b93; }
 .field input:focus, .field select:focus { outline: 3px solid #146b5b1c; outline-offset: 0; border-color: var(--teal); }
 .field input:disabled { background: #f4f7f9; color: #596f7a; }
+.field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--danger); background: #fff8f7; }
 .field-hint { font-size: 13px; line-height: 1.8; }
 .formula-note { padding: 14px 16px; font-size: 14px; line-height: 1.8; border-radius: 12px; }
 .formula-note strong { font-size: 15px; }
-.formula-note > span { display: none; }
+.formula-note > span { display: block; opacity: .92; }
 .check-line { font-size: 15px; line-height: 1.8; }
 .date-note { font-size: 13px; }
 .actions-row { padding-top: 18px; border-top: 1px solid var(--line); gap: 12px; }
@@ -163,7 +168,7 @@ button, a, input, select, summary { -webkit-tap-highlight-color: transparent; }
 .chip { font-size: 13px; padding: 5px 12px; }
 .roll-facts, .review-facts { font-size: 15px; gap: 8px 24px; }
 .roll-actions .btn, .review-actions .btn { min-height: 44px; font-size: 15px; padding: 8px 16px; }
-.roll-error, .review-guidance, .review-error, .sw-update { font-size: 15px; line-height: 1.9; }
+.roll-error, .roll-guidance, .review-guidance, .review-error, .sw-update { font-size: 15px; line-height: 1.9; }
 .roll-error-code, .review-code { font-size: 13px; }
 .empty { padding: 50px 24px; font-size: 16px; line-height: 1.9; }
 .status-grid { gap: 20px; }

@@ -18,7 +18,22 @@ class TestNode {
     this.listeners = new Map();
     this.roles = new Map();
     this.elements = {};
+    this.attrs = {};
+    this.focused = false;
+    this.hidden = false;
     this.classList = { toggle: vi.fn() };
+  }
+
+  setAttribute(name, value) {
+    this.attrs[name] = String(value);
+  }
+
+  removeAttribute(name) {
+    delete this.attrs[name];
+  }
+
+  focus() {
+    this.focused = true;
   }
 
   set textContent(value) {
@@ -269,5 +284,98 @@ describe('entry reference refresh', () => {
     expect(db.allocateCodeAndEnqueue).toHaveBeenCalledOnce();
     expect(view.element.roles.get('error').textContent).toContain('بازه کد طاقه تمام شده');
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('بازه کد طاقه تمام شده'), 'error', 8000);
+  });
+
+  it('accepts Persian digits in numeric fields and refreshes the label preview while typing', async () => {
+    const { view, fields } = await openForm();
+    previewUpdate.mockClear();
+    fields.metr.value = '۱۲۵٫۵';
+    await fields.metr.emit('input');
+    expect(previewUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ metr: '۱۲۵٫۵' }), expect.any(String));
+    fields.weight.value = '۳۰٫۲۵';
+    await fields.weight.emit('input');
+    expect(previewUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ weight: '۳۰٫۲۵' }), expect.any(String));
+
+    fields.tar_percent.value = '۶۵';
+    await fields.tar_percent.emit('input');
+    expect(fields.pod_percent.value).toBe('35');
+
+    db.allocateCodeAndEnqueue.mockResolvedValueOnce({ ok: true, roll_code: 100 });
+    await view.element.roles.get('form').emit('submit');
+    expect(db.allocateCodeAndEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ metr: 125.5, weight: 30.25, tar_percent: 65, pod_percent: 35 })
+    );
+  });
+
+  it('focuses the error box and marks invalid fields on validation failure', async () => {
+    const { view, fields } = await openForm();
+    await view.element.roles.get('form').emit('submit');
+    expect(db.allocateCodeAndEnqueue).not.toHaveBeenCalled();
+    const errorBox = view.element.roles.get('error');
+    expect(errorBox.textContent).toContain('متراژ');
+    expect(errorBox.textContent).toContain('وزن');
+    expect(errorBox.focused).toBe(true);
+    expect(fields.metr.attrs['aria-invalid']).toBe('true');
+    expect(fields.metr.attrs['aria-describedby']).toBe('entry-error');
+    expect(fields.weight.attrs['aria-invalid']).toBe('true');
+    expect(fields.machine.attrs['aria-invalid']).toBeUndefined();
+
+    fields.metr.value = '120';
+    fields.weight.value = '30';
+    db.allocateCodeAndEnqueue.mockResolvedValueOnce({ ok: true, roll_code: 100 });
+    await view.element.roles.get('form').emit('submit');
+    expect(fields.metr.attrs['aria-invalid']).toBeUndefined();
+    expect(fields.metr.attrs['aria-describedby']).toBeUndefined();
+  });
+
+  it('autosaves a partially typed roll and restores it after reopening the app', async () => {
+    const { view, fields } = await openForm();
+    fields.metr.value = '120';
+    fields.weight.value = '30';
+    fields.tar_percent.value = '65';
+    await fields.tar_percent.emit('input');
+    await view.element.roles.get('form').emit('input');
+
+    const saved = JSON.parse(storage.get('offline-salon-entry-draft-v1'));
+    expect(saved.fields).toMatchObject({
+      machine: '5', kala_id: '12', chelle_id: '20', metr: '120', weight: '30',
+      ham_pod: 'پود', tar_percent: '65', pod_percent: '35',
+    });
+
+    const second = createEntryForm({ services: { db }, toast });
+    await vi.waitFor(() => expect(second.element.elements.metr.value).toBe('120'));
+    const restored = second.element.elements;
+    expect(restored.machine.value).toBe('5');
+    expect(restored.kala_id.value).toBe('12');
+    expect(restored.chelle_id.value).toBe('20');
+    expect(restored.weight.value).toBe('30');
+    expect(restored.tar_percent.value).toBe('65');
+    expect(restored.pod_percent.value).toBe('35');
+    expect(restored.ham_chelle.value).toBe('تار قدیمی');
+    expect(restored.ham_pod.value).toBe('پود');
+  });
+
+  it('shows the rejection reason and guidance while correcting a rejected roll', async () => {
+    const { view } = await openForm();
+    db.resubmitRejected = vi.fn().mockResolvedValue({ ok: true, roll_code: 205 });
+    await view.startResubmit({
+      client_uuid: 'uuid-205', roll_code: 205, machine: '5', kala_id: 12, kala: 'پارچه',
+      metr: 100, weight: 40, ham_chelle: 'تار قدیمی', shom_chelle: '200', ham_pod: 'پود',
+      chelle_id: 20, tar_percent: 60, pod_percent: 40,
+      error_code: 'STOCK_INSUFFICIENT', error_message: 'موجودی نخ پود کافی نیست',
+    });
+    expect(view.element.roles.get('resubmit-banner').hidden).toBe(false);
+    const bannerText = view.element.roles.get('resubmit-text').textContent;
+    expect(bannerText).toContain('205');
+    expect(bannerText).toContain('موجودی نخ پود کافی نیست');
+    expect(bannerText).toContain('سرپرست');
+    expect(view.element.roles.get('submit').textContent).toBe('ثبت اصلاح و ارسال مجدد');
+
+    await view.element.roles.get('form').emit('submit');
+    expect(db.resubmitRejected).toHaveBeenCalledWith(
+      'uuid-205',
+      expect.objectContaining({ formula_source: 'manual', formula_confirmed: true, tar_percent: 60, pod_percent: 40 })
+    );
+    expect(view.element.roles.get('resubmit-banner').hidden).toBe(true);
   });
 });

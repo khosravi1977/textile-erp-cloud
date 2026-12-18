@@ -248,13 +248,12 @@ export function createStatusView(ctx) {
     }
   });
 
-  syncNowButton.addEventListener('click', () => {
+  syncNowButton.addEventListener('click', async () => {
     if (navigator.onLine === false) {
       toast('اتصال به اینترنت برقرار نیست؛ طاقه‌ها در صف می‌مانند.', 'error');
       return;
     }
-    if (ctx.requestSync) ctx.requestSync('manual');
-    toast('درخواست همگام‌سازی ثبت شد.', 'info');
+    if (ctx.requestSync) await ctx.requestSync('manual');
   });
 
   exportDiagnosticsButton.addEventListener('click', async () => {

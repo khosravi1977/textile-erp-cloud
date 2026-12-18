@@ -188,6 +188,59 @@ export function chelleLabel(chelle) {
   return parts.join(' - ');
 }
 
+/* Mirrors the pre-enqueue validation messages; `values` already holds parsed numbers. */
+export function validateEntryValues(values, { configured = false, confirmed = false } = {}) {
+  const required = [
+    [values.machine, 'machine', 'شماره ماشین'],
+    [values.kala_id, 'kala_id', 'نام کالا'],
+    [values.metr > 0, 'metr', 'متراژ'],
+    [values.weight > 0, 'weight', 'وزن'],
+    [values.chelle_id, 'chelle_id', 'شماره چله'],
+    [values.ham_chelle, 'ham_chelle', 'هم‌بافت تار'],
+    [values.ham_pod, 'ham_pod', 'هم‌بافت نخ پود'],
+  ];
+  const missing = required.filter(([value]) => !value);
+  if (missing.length) {
+    return { ok: false, fields: missing.map(([, name]) => name), message: `این موارد را کامل کنید: ${missing.map(([, , label]) => label).join('، ')}` };
+  }
+  const tar = Number(values.tar_percent);
+  const pod = Number(values.pod_percent);
+  if (!Number.isFinite(tar) || !Number.isFinite(pod) || tar < 0 || tar > 100 || pod < 0 || pod > 100 || Math.abs(tar + pod - 100) > 0.001) {
+    return { ok: false, fields: ['tar_percent', 'pod_percent'], message: 'هر درصد باید بین صفر تا صد باشد و جمع تار و پود دقیقاً ۱۰۰ شود' };
+  }
+  if (tar <= 0 || pod <= 0) {
+    return { ok: false, fields: ['tar_percent', 'pod_percent'], message: 'برای ثبت طاقه، درصد مصرف تار و پود هر دو باید بیشتر از صفر باشند' };
+  }
+  if (!configured && !confirmed) {
+    return { ok: false, fields: ['formula_confirmed'], message: 'هم‌بافت یا پارچه جدید است؛ درصد مصرف تار و پود را تأیید کنید' };
+  }
+  return { ok: true, fields: [] };
+}
+
+export function buildEntryPayload(
+  values,
+  { resubmit = false, manual = false, formulaSource = 'machine_default', configured = false, confirmed = false, tarikh = '' } = {}
+) {
+  return {
+    metr: values.metr,
+    weight: values.weight,
+    machine: values.machine,
+    kala_id: values.kala_id,
+    kala: values.kala,
+    ham_pod: values.ham_pod,
+    ham_chelle: values.ham_chelle,
+    shom_chelle: values.shom_chelle,
+    chelle_id: values.chelle_id,
+    tar_percent: values.tar_percent,
+    pod_percent: values.pod_percent,
+    formula_confirmed: resubmit ? true : configured ? true : Boolean(confirmed),
+    /* A resubmission is always sent as an explicit manual formula so a
+     * server-side formula change since the snapshot cannot trigger FORMULA_STALE. */
+    formula_source: resubmit || manual ? 'manual' : formulaSource,
+    tarikh,
+  };
+}
+
 export const ENTRY_TEMPLATE = `
   <div class="entry-overview">
   <div class="view-head">
@@ -200,7 +253,7 @@ export const ENTRY_TEMPLATE = `
     <small class="taghe-hint" data-role="taghe-hint"></small>
   </div>
   </div>
-  <div class="resubmit-banner" data-role="resubmit-banner" hidden>
+  <div class="resubmit-banner" data-role="resubmit-banner" role="status" hidden>
     <div>
       <strong>اصلاح طاقه ردشده</strong>
       <span data-role="resubmit-text"></span>
@@ -232,11 +285,11 @@ export const ENTRY_TEMPLATE = `
       <div class="form-grid">
         <label class="field">
           <span>متراژ</span>
-          <input name="metr" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="۰٫۰۰" required />
+          <input name="metr" type="text" inputmode="decimal" dir="ltr" autocomplete="off" spellcheck="false" placeholder="۰٫۰۰" required />
         </label>
         <label class="field">
           <span>وزن (کیلوگرم)</span>
-          <input name="weight" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="۰٫۰۰۰" required />
+          <input name="weight" type="text" inputmode="decimal" dir="ltr" autocomplete="off" spellcheck="false" placeholder="۰٫۰۰۰" required />
         </label>
         <label class="field">
           <span>هم‌بافت تار / چله</span>
@@ -244,12 +297,12 @@ export const ENTRY_TEMPLATE = `
         </label>
         <label class="field">
           <span>درصد مصرف تار همین چله</span>
-          <input name="tar_percent" type="number" inputmode="decimal" min="0" max="100" step="0.01" required />
+          <input name="tar_percent" type="text" inputmode="decimal" dir="ltr" autocomplete="off" spellcheck="false" required />
           <small class="field-hint">این درصد فقط برای همین چله و همین پارچه ذخیره می‌شود.</small>
         </label>
         <label class="field">
           <span>درصد مصرف پود همین چله</span>
-          <input name="pod_percent" type="number" inputmode="decimal" min="0" max="100" step="0.01" required />
+          <input name="pod_percent" type="text" inputmode="decimal" dir="ltr" autocomplete="off" spellcheck="false" required />
           <small class="field-hint">جمع درصد تار و پود باید ۱۰۰ باشد.</small>
         </label>
         <label class="field field-wide">
@@ -282,7 +335,7 @@ export const ENTRY_TEMPLATE = `
         <button type="submit" class="btn btn-primary" data-role="submit">ثبت طاقه</button>
         <button type="button" class="btn" data-role="print-draft">چاپ لیبل و بارکد</button>
       </div>
-      <div class="error-box" role="alert" data-role="error" hidden></div>
+      <div class="error-box" id="entry-error" role="alert" tabindex="-1" data-role="error" hidden></div>
     </form>
     <aside class="entry-side">
       <details class="preview-panel">

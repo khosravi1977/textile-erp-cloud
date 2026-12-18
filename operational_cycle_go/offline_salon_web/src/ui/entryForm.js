@@ -3,7 +3,10 @@ import { resolveFormula, formulaSourceText, sameText } from './formulaHelper.js'
 import { createLabelPreview, DEFAULT_LABEL_HEADER } from './labelPreview.js';
 import { printLabel } from './labelPrint.js';
 import { estimateStock } from './stockEstimate.js';
-import { faKg, jalaliDisplay, jalaliTodayString, normalizeMachineNumber } from './format.js';
+import { faKg, jalaliDisplay, jalaliTodayString, normalizeMachineNumber, parseDecimalNumber } from './format.js';
+import { resubmitBannerText } from '../domain/rejections.js';
+import { draftFieldsFromForm, readEntryDraft, writeEntryDraft, clearEntryDraft, restoreEntryDraft } from './entryDraft.js';
+import { bindEntryEvents } from './entryFormEvents.js';
 import {
   asArray,
   unwrapList,
@@ -20,10 +23,11 @@ import {
   pickLastRollProduct,
   podLabel,
   chelleLabel,
+  validateEntryValues,
+  buildEntryPayload,
   ENTRY_TEMPLATE,
 } from './entryFormParts.js';
 
-const SKIP_PRINT_KEY = 'offline-salon-skip-print';
 const LEASE_EXHAUSTED_MESSAGE = 'بازه کد طاقه تمام شده است؛ برای دریافت کد جدید به اینترنت وصل شوید.';
 
 export function createEntryForm(ctx) {
@@ -63,7 +67,6 @@ export function createEntryForm(ctx) {
   const stockWeft = $('stock-weft');
   const stockPods = $('stock-pods');
   const tarikhNote = $('tarikh');
-
   const preview = createLabelPreview();
   $('preview').appendChild(preview.element);
 
@@ -88,12 +91,49 @@ export function createEntryForm(ctx) {
     rolls: [],
     snapshotLoadedAt: '',
     resubmit: null,
+    draftRestored: false,
     busy: false,
   };
 
+  const draftStorage = (() => {
+    try {
+      return window.localStorage;
+    } catch (err) {
+      return null;
+    }
+  })();
+
+  function draftFieldRefs() {
+    return { machineInput, kalaSelect, chelleSelect, metrInput, weightInput, hamChelleInput, podSelect, tarInput, podInput };
+  }
+
+  function persistDraft() {
+    if (state.resubmit || state.busy) return;
+    writeEntryDraft(draftFieldsFromForm(draftFieldRefs()), draftStorage);
+  }
+
+  function restoreSavedDraft() {
+    if (state.resubmit) return;
+    const draft = readEntryDraft(draftStorage);
+    if (!draft) return;
+    const restored = restoreEntryDraft({
+      draft,
+      fields: draftFieldRefs(),
+      state,
+      applyMachine,
+      selectChelle,
+      buildPodOptions,
+      updateFormulaNote,
+      updatePreview,
+      updateStock,
+      updateTagheCard,
+    });
+    if (restored) toast('پیش‌نویس ثبت‌نشده فرم بازیابی شد؛ اطلاعات را بازبینی و ثبت کنید.', 'info', 6000);
+  }
+
   tarikhNote.textContent = jalaliDisplay(jalaliTodayString());
   try {
-    skipPrintInput.checked = window.localStorage.getItem(SKIP_PRINT_KEY) === '1';
+    skipPrintInput.checked = window.localStorage.getItem('offline-salon-skip-print') === '1';
   } catch (err) {
     skipPrintInput.checked = false;
   }
@@ -252,20 +292,39 @@ export function createEntryForm(ctx) {
     }
   }
 
-  function showError(message) {
+  function markInvalidFields(names) {
+    const invalid = Array.isArray(names) ? names : [];
+    const pairs = [['machine', machineInput], ['kala_id', kalaSelect], ['chelle_id', chelleSelect], ['metr', metrInput], ['weight', weightInput], ['ham_chelle', hamChelleInput], ['ham_pod', podSelect], ['tar_percent', tarInput], ['pod_percent', podInput]];
+    for (const [name, input] of pairs) {
+      if (typeof input.setAttribute !== 'function') continue;
+      if (invalid.includes(name)) {
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', 'entry-error');
+      } else {
+        input.removeAttribute('aria-invalid');
+        input.removeAttribute('aria-describedby');
+      }
+    }
+  }
+
+  function showError(message, { focus = false } = {}) {
     errorBox.textContent = String(message || '');
     errorBox.hidden = !message;
+    if (!message || !focus) return;
+    if (typeof errorBox.focus === 'function') errorBox.focus();
+    if (typeof errorBox.scrollIntoView === 'function') errorBox.scrollIntoView({ block: 'nearest' });
   }
 
   function clearError() {
     errorBox.textContent = '';
     errorBox.hidden = true;
+    markInvalidFields([]);
   }
 
   function updateResubmitBanner() {
     resubmitBanner.hidden = !state.resubmit;
     if (!state.resubmit) return;
-    resubmitText.textContent = `کد ${state.resubmit.rollCode} — فیلدها را اصلاح کنید و دوباره ارسال کنید.`;
+    resubmitText.textContent = resubmitBannerText(state.resubmit);
   }
 
   /* -------------------------------------------------------------- data io */
@@ -474,6 +533,10 @@ export function createEntryForm(ctx) {
       updatePreview();
       updateStock();
       updateFormulaNote();
+      if (!state.draftRestored) {
+        state.draftRestored = true;
+        restoreSavedDraft();
+      }
     } catch (err) {
       showError(err && err.message ? err.message : 'اطلاعات مرجع خوانده نشد؛ ابتدا آنلاین شوید.');
     }
@@ -487,62 +550,15 @@ export function createEntryForm(ctx) {
       machine: normalizeMachineNumber(machineInput.value),
       kala_id: Number(kalaSelect.value || 0),
       kala: product ? product.name : '',
-      metr: Number(metrInput.value),
-      weight: Number(weightInput.value),
-      tar_percent: Number(tarInput.value),
-      pod_percent: Number(podInput.value),
+      metr: parseDecimalNumber(metrInput.value),
+      weight: parseDecimalNumber(weightInput.value),
+      tar_percent: parseDecimalNumber(tarInput.value),
+      pod_percent: parseDecimalNumber(podInput.value),
       ham_pod: String(podSelect.value || '').trim(),
       ham_chelle: String(hamChelleInput.value || '').trim(),
       shom_chelle: state.shom,
       chelle_id: Number(state.chelleId || 0),
       skip_print: Boolean(skipPrintInput.checked),
-    };
-  }
-
-  function validate(values) {
-    const required = [
-      [values.machine, 'شماره ماشین'],
-      [values.kala_id, 'نام کالا'],
-      [values.metr > 0, 'متراژ'],
-      [values.weight > 0, 'وزن'],
-      [values.chelle_id, 'شماره چله'],
-      [values.ham_chelle, 'هم‌بافت تار'],
-      [values.ham_pod, 'هم‌بافت نخ پود'],
-    ];
-    const missing = required.filter(([value]) => !value).map(([, label]) => label);
-    if (missing.length) return { ok: false, message: `این موارد را کامل کنید: ${missing.join('، ')}` };
-    const tar = Number(values.tar_percent);
-    const pod = Number(values.pod_percent);
-    if (!Number.isFinite(tar) || !Number.isFinite(pod) || tar < 0 || tar > 100 || pod < 0 || pod > 100 || Math.abs(tar + pod - 100) > 0.001) {
-      return { ok: false, message: 'هر درصد باید بین صفر تا صد باشد و جمع تار و پود دقیقاً ۱۰۰ شود' };
-    }
-    if (tar <= 0 || pod <= 0) {
-      return { ok: false, message: 'برای ثبت طاقه، درصد مصرف تار و پود هر دو باید بیشتر از صفر باشند' };
-    }
-    if (!isConfigured() && !formulaConfirmInput.checked) {
-      return { ok: false, message: 'هم‌بافت یا پارچه جدید است؛ درصد مصرف تار و پود را تأیید کنید' };
-    }
-    return { ok: true };
-  }
-
-  function buildPayload(values) {
-    return {
-      metr: values.metr,
-      weight: values.weight,
-      machine: values.machine,
-      kala_id: values.kala_id,
-      kala: values.kala,
-      ham_pod: values.ham_pod,
-      ham_chelle: values.ham_chelle,
-      shom_chelle: values.shom_chelle,
-      chelle_id: values.chelle_id,
-      tar_percent: values.tar_percent,
-      pod_percent: values.pod_percent,
-      formula_confirmed: state.resubmit ? true : isConfigured() ? true : Boolean(formulaConfirmInput.checked),
-      /* A resubmission is always sent as an explicit manual formula so a
-       * server-side formula change since the snapshot cannot trigger FORMULA_STALE. */
-      formula_source: state.resubmit || state.manual ? 'manual' : state.formula.source,
-      tarikh: jalaliTodayString(),
     };
   }
 
@@ -558,6 +574,7 @@ export function createEntryForm(ctx) {
     chelleSelect.textContent = '';
     formulaConfirmInput.checked = false;
     clearError();
+    clearEntryDraft(draftStorage);
     state.machine = '';
     state.chelle = null;
     state.chelleId = 0;
@@ -580,13 +597,23 @@ export function createEntryForm(ctx) {
     if (state.busy) return;
     clearError();
     const values = readForm();
-    const validation = validate(values);
+    const confirmed = Boolean(formulaConfirmInput.checked);
+    const validation = validateEntryValues(values, { configured: isConfigured(), confirmed });
     if (!validation.ok) {
-      showError(validation.message);
+      markInvalidFields(validation.fields);
+      showError(validation.message, { focus: true });
       toast(validation.message, 'error');
       return;
     }
-    const payload = buildPayload(values);
+    markInvalidFields([]);
+    const payload = buildEntryPayload(values, {
+      resubmit: Boolean(state.resubmit),
+      manual: state.manual,
+      formulaSource: state.formula.source,
+      configured: isConfigured(),
+      confirmed,
+      tarikh: jalaliTodayString(),
+    });
     const wasResubmit = Boolean(state.resubmit);
     const printData = {
       id: previewCode(),
@@ -606,14 +633,14 @@ export function createEntryForm(ctx) {
         : await db.allocateCodeAndEnqueue(payload);
       if (!result || result.ok === false) {
         if (result && result.code === 'LEASE_EXHAUSTED') {
-          showError(LEASE_EXHAUSTED_MESSAGE);
+          showError(LEASE_EXHAUSTED_MESSAGE, { focus: true });
           toast(LEASE_EXHAUSTED_MESSAGE, 'error', 8000);
           await refresh();
-          if (navigator.onLine !== false) ctx.requestSync && ctx.requestSync('manual');
+          if (navigator.onLine !== false) ctx.requestSync && ctx.requestSync('lease');
           return;
         }
         const message = (result && (result.message || result.error)) || 'ثبت طاقه انجام نشد؛ دوباره تلاش کنید.';
-        showError(message);
+        showError(message, { focus: true });
         toast(message, 'error');
         return;
       }
@@ -629,14 +656,14 @@ export function createEntryForm(ctx) {
       if (navigator.onLine !== false) ctx.requestSync && ctx.requestSync('enqueue');
     } catch (err) {
       if (err && err.code === 'LEASE_EXHAUSTED') {
-        showError(LEASE_EXHAUSTED_MESSAGE);
+        showError(LEASE_EXHAUSTED_MESSAGE, { focus: true });
         toast(LEASE_EXHAUSTED_MESSAGE, 'error', 8000);
         await refresh();
-        if (navigator.onLine !== false) ctx.requestSync && ctx.requestSync('manual');
+        if (navigator.onLine !== false) ctx.requestSync && ctx.requestSync('lease');
         return;
       }
       const message = (err && err.message) || 'ثبت طاقه انجام نشد؛ دوباره تلاش کنید.';
-      showError(message);
+      showError(message, { focus: true });
       toast(message, 'error');
     } finally {
       state.busy = false;
@@ -667,7 +694,12 @@ export function createEntryForm(ctx) {
 
   async function startResubmit(item) {
     clearError();
-    state.resubmit = { clientUuid: item.client_uuid, rollCode: Number(item.roll_code || 0) };
+    state.resubmit = {
+      clientUuid: item.client_uuid,
+      rollCode: Number(item.roll_code || 0),
+      errorCode: String(item.error_code ?? item.errorCode ?? ''),
+      errorMessage: String(item.error_message ?? item.errorMessage ?? ''),
+    };
     state.manual = true;
     const machine = normalizeMachineNumber(item.machine || '');
     try {
@@ -698,9 +730,11 @@ export function createEntryForm(ctx) {
     weightInput.value = item.weight != null ? String(item.weight) : '';
     tarInput.value = item.tar_percent != null ? String(item.tar_percent) : '50';
     podInput.value = item.pod_percent != null ? String(item.pod_percent) : '50';
+    const tar = parseDecimalNumber(tarInput.value);
+    const pod = parseDecimalNumber(podInput.value);
     state.formula = {
-      tar_percent: Number(tarInput.value),
-      pod_percent: Number(podInput.value),
+      tar_percent: Number.isFinite(tar) ? tar : 50,
+      pod_percent: Number.isFinite(pod) ? pod : 50,
       source: 'manual',
       configured: true,
     };
@@ -725,66 +759,34 @@ export function createEntryForm(ctx) {
     applyMachine(canonical);
   }
 
-  machineInput.addEventListener('change', handleMachineInput);
-  machineInput.addEventListener('blur', handleMachineInput);
-
-  kalaSelect.addEventListener('change', () => {
-    state.manual = false;
-    applyFormula();
-    updateStock();
+  bindEntryEvents({
+    form,
+    machineInput,
+    kalaSelect,
+    chelleSelect,
+    podSelect,
+    hamChelleInput,
+    tarInput,
+    podInput,
+    metrInput,
+    weightInput,
+    skipPrintInput,
+    formulaConfirmInput,
+    printDraftButton,
+    cancelResubmitButton: $('cancel-resubmit'),
+    state,
+    handleMachineInput,
+    applyFormula,
+    updateStock,
+    updatePreview,
+    updateFormulaNote,
+    updateTagheCard,
+    selectChelle,
+    onSubmit,
+    printCurrent,
+    cancelResubmit,
+    persistDraft,
   });
-
-  chelleSelect.addEventListener('change', () => {
-    const chelle = state.machineChelles.find((item) => String(item.id) === String(chelleSelect.value)) || null;
-    selectChelle(chelle);
-    updateTagheCard();
-  });
-
-  podSelect.addEventListener('change', () => {
-    state.manual = false;
-    applyFormula();
-    updateStock();
-  });
-
-  hamChelleInput.addEventListener('input', updatePreview);
-  hamChelleInput.addEventListener('change', () => {
-    state.manual = false;
-    applyFormula();
-    updateStock();
-  });
-
-  tarInput.addEventListener('input', () => {
-    const raw = tarInput.value.trim();
-    const tar = Number(raw);
-    if (raw !== '' && Number.isFinite(tar)) podInput.value = String(Math.max(0, Math.min(100, 100 - tar)));
-    state.manual = true;
-    state.formula = { ...state.formula, tar_percent: tar, source: 'manual', configured: true };
-    updateFormulaNote();
-    updatePreview();
-  });
-
-  podInput.addEventListener('input', () => {
-    const raw = podInput.value.trim();
-    const pod = Number(raw);
-    if (raw !== '' && Number.isFinite(pod)) tarInput.value = String(Math.max(0, Math.min(100, 100 - pod)));
-    state.manual = true;
-    state.formula = { ...state.formula, pod_percent: pod, source: 'manual', configured: true };
-    updateFormulaNote();
-    updatePreview();
-  });
-
-  skipPrintInput.addEventListener('change', () => {
-    try {
-      window.localStorage.setItem(SKIP_PRINT_KEY, skipPrintInput.checked ? '1' : '0');
-    } catch (err) {
-      /* ignore */
-    }
-  });
-
-  formulaConfirmInput.addEventListener('change', updateFormulaNote);
-  form.addEventListener('submit', onSubmit);
-  printDraftButton.addEventListener('click', printCurrent);
-  $('cancel-resubmit').addEventListener('click', cancelResubmit);
 
   refresh();
 

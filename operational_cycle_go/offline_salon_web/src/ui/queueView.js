@@ -2,6 +2,7 @@
 import { printLabel } from './labelPrint.js';
 import { DEFAULT_LABEL_HEADER } from './labelPreview.js';
 import { faInt, faKg, formatDateTimeFa, jalaliDisplay } from './format.js';
+import { guidanceForRejection } from '../domain/rejections.js';
 
 const STATUS_LABELS = {
   pending: 'در انتظار ارسال',
@@ -160,11 +161,15 @@ export function createQueueView(ctx) {
     if (roll.capturedAt) facts.appendChild(fact('ثبت', formatDateTimeFa(roll.capturedAt)));
     card.appendChild(facts);
 
-    if (roll.status === 'rejected' && roll.errorMessage) {
+    if (roll.status === 'rejected') {
       const error = document.createElement('p');
       error.className = 'roll-error';
-      error.textContent = roll.errorMessage;
+      error.textContent = roll.errorMessage || 'سرور این طاقه را نپذیرفت.';
       card.appendChild(error);
+      const guidance = document.createElement('p');
+      guidance.className = 'roll-guidance';
+      guidance.textContent = guidanceForRejection(roll.errorCode);
+      card.appendChild(guidance);
       if (roll.errorCode) {
         const codeNote = document.createElement('small');
         codeNote.className = 'roll-error-code';
@@ -258,6 +263,8 @@ export function createQueueView(ctx) {
         chelle_id: roll.chelleId,
         tar_percent: roll.tarPercent,
         pod_percent: roll.podPercent,
+        error_code: roll.errorCode,
+        error_message: roll.errorMessage,
       });
     }
   }
@@ -270,13 +277,12 @@ export function createQueueView(ctx) {
     else if (button.dataset.action === 'resubmit') resubmitRoll(code);
   });
 
-  syncButton.addEventListener('click', () => {
+  syncButton.addEventListener('click', async () => {
     if (navigator.onLine === false) {
       toast('اتصال به اینترنت برقرار نیست؛ طاقه‌ها در صف می‌مانند.', 'error');
       return;
     }
-    if (ctx.requestSync) ctx.requestSync('manual');
-    toast('درخواست همگام‌سازی ثبت شد.', 'info');
+    if (ctx.requestSync) await ctx.requestSync('manual');
   });
 
   async function refresh() {

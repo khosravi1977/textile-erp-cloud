@@ -246,6 +246,35 @@ other tabs show a blocking Persian card. Sync is additionally single-flight via 
   estimate and formula lookup work for it even when it is no longer the active beam. Sync still
   validates active chelle, stock and formula rules on the server.
 
+## Operator-facing hardening (four-persona review)
+
+Reviewed as a strict production salon supervisor, an offline/PWA engineer, a data/security auditor
+and a UX/accessibility designer. The high-impact gaps they expected an auxiliary capture app to
+close are now implemented:
+
+- **Persistent operational notice.** The shell (not only the status tab) now surfaces the single
+  most important condition with an action: expired session (`ورود مجدد`), volatile `memory`
+  storage, unsupported service worker, last sync error, missing/stale reference snapshot
+  (`به‌روزرسانی اطلاعات مرجع`) and a ready PWA update (`بارگذاری نسخه جدید`).
+- **Honest manual sync feedback.** `syncEngine.requestSync` returns the run outcome
+  (`done|auth|offline|error`, `synced`, `rejected`, `pending`), and every manual sync button awaits
+  it and reports the real result instead of always toasting success.
+- **Rejection guidance everywhere.** The rejected-roll list, queue cards and the resubmit banner
+  in the entry form share one error-code-to-guidance map, so the server reason and the corrective
+  action stay visible while the operator fixes the roll.
+- **Draft safety.** A partially typed roll is autosaved in `localStorage` and restored after a
+  reload or service-worker update. Drafts are discarded on successful submit, reset and logout;
+  selections that disappeared from the snapshot are cleared instead of being silently reused.
+- **Persian input and preview accuracy.** Metr/weight/percent fields accept Persian/Arabic digits
+  and separators (`۱۲۵٫۵`, `٬`), and the label preview refreshes while metr/weight are typed.
+- **Accessible validation.** Submit errors focus the `role="alert"` box, mark the offending fields
+  with `aria-invalid`/`aria-describedby`, and clear those attributes after a successful submit.
+- **No markup from server text.** Blocking/error screens are built with DOM nodes and
+  `textContent`, removing the `innerHTML` injection path for server or network error messages.
+
+Evidence: `tests/shell-notice.test.js`, `tests/sync-outcome.test.js`, `tests/rejections.test.js`,
+`tests/entry-draft.test.js` and the extended `tests/entry-refresh.test.js` cover these paths.
+
 ## Known limitations / accepted decisions (phase 1)
 
 - Supported browsers: Chrome/Edge desktop and Android Chrome over HTTPS (OPFS + service worker).
