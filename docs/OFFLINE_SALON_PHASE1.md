@@ -72,6 +72,35 @@ Returns the full reference snapshot needed by the form:
 - `leases[]`: active `production_roll` leases of the given `device_id` with
   `next_code <= end_code`.
 
+#### Weft priority reservation (offline rolls first)
+
+When the request carries a valid `device_id`, bootstrap computes and locks the weft (`هم‌بافت پود`)
+that this device is about to see, so offline rolls cannot fail with a weft stock shortage after
+online production consumed the same stock:
+
+- Inside `lockSalonMaterials`, the device's previous reservation rows are replaced atomically
+  (refresh never doubles a hold). Other devices' active reservations are deducted first; the
+  remaining physical weft of each chelle/`hambaft` batch (capped by the aggregate weft balance) is
+  stored in `offline_weft_reservations` as `locked_kg` and returned to the client as that device's
+  reserved amount.
+- Snapshot numbers are the device's reserved view: `chelles[].weft_balance` is the reserved total
+  for that scope, and `pod_options[].balance` / `available` / `selectable` reflect the reserved
+  amount after other devices' holds. The offline app's local estimate therefore consumes the
+  device's own reservation.
+- Online production (`POST /api/salon` create/edit), hall yarn reductions (`nakh_salon`
+  edits/deletes/returns), `production_waste` entry, pod carryover, and applying a machine formula
+  to existing rolls all subtract active reservations. When they would eat into reserved weft they
+  return HTTP 409 with a Persian message directing the operator to allocate more weft via
+  «ورود نخ سالن» (`POST /api/nakh-salon`, `vor_khor:"vorud"`). Added weft immediately increases
+  online availability while the offline hold stays intact.
+- `GET /api/salon/pod-options/<machine>/<chelle_id>` remains backward compatible and adds
+  `items[].locked`, `weft_locked`, and `weft_unreserved`.
+- `POST /api/offline-salon/sync` validates a device's roll against its own reservation plus
+  genuinely unreserved stock (never another device's hold) and decrements that device's
+  `locked_kg` by the consumed weft inside the same transaction after the roll commits. Idempotent
+  replays and rejected records never decrement the hold. Unused reservation remains locked for the
+  device's remaining offline rolls.
+
 ### `POST /api/offline-salon/code-lease`
 
 Request: `{device_id, entity_type:"production_roll", need:"ensure"|"more", existing_lease_id?, client_next_code?, count?}`.
@@ -126,9 +155,11 @@ Reuses the same helpers and Persian messages as the main `POST /api/salon`:
    since client snapshot and `formula_source != "manual"` -> `FORMULA_STALE` (stricter offline-only
    rule); invalid sum/both-positive rules -> `VALIDATION_FAILED`.
 6. Transaction: `lockSalonMaterials`, receipt/code re-check, `readSalonMaterialStock`, warp/weft
-   stock checks (`STOCK_INSUFFICIENT`, exact existing messages), `saveChelleFormulaTx`,
+   stock checks (`STOCK_INSUFFICIENT`, exact existing messages) with the reservation-aware
+   `checkOfflineSalonWeftTx` (own reservation + unreserved stock only), `saveChelleFormulaTx`,
    `INSERT INTO salon` with `id_salon = roll_code` and `user_salon` from session,
-   `rollConflict`, `rebuildConsumptionTx`, monotonic lease `next_code` update + `exhausted` status,
+   `rollConflict`, `rebuildConsumptionTx`, `decrementOfflineWeftLock` for the consumed weft,
+   monotonic lease `next_code` update + `exhausted` status,
    `INSERT INTO offline_sync_receipts` (`synced`).
 7. `tarikh`: payload `YYYY/MM/DD` (Jalali) preserved when valid, otherwise server `jalaliToday()`.
 
@@ -174,6 +205,15 @@ CREATE TABLE IF NOT EXISTS offline_sync_receipts (
 );
 CREATE INDEX IF NOT EXISTS idx_offline_sync_receipts_device ON offline_sync_receipts(device_id, status);
 CREATE INDEX IF NOT EXISTS idx_offline_sync_receipts_entity ON offline_sync_receipts(entity_type, server_id);
+CREATE TABLE IF NOT EXISTS offline_weft_reservations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL, machine TEXT NOT NULL,
+  chelle_id INTEGER NOT NULL, shom_chelle TEXT NOT NULL, hambaft TEXT NOT NULL,
+  locked_kg REAL NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_offline_weft_reservations_key
+  ON offline_weft_reservations(device_id, machine, chelle_id, shom_chelle, hambaft);
+CREATE INDEX IF NOT EXISTS idx_offline_weft_reservations_scope
+  ON offline_weft_reservations(machine, chelle_id, hambaft);
 ```
 
 All DDL goes through `ddl(dialect, stmt)` (SQLite `AUTOINCREMENT` -> Postgres `BIGSERIAL`), all SQL
@@ -293,6 +333,14 @@ Evidence: `tests/shell-notice.test.js`, `tests/sync-outcome.test.js`, `tests/rej
   "next code" jumps past reserved blocks (default block 25, low-water 5).
 - `FORMULA_STALE` protects offline data from overwriting a formula changed online after the
   snapshot; the operator must re-check percentages or switch to manual formula.
+- Weft reservations have no TTL or admin force-release yet. A device's hold is replaced on its
+  next bootstrap refresh, decremented as its rolls sync, and removed when its chelle is deleted or
+  the cycle is reset. A device that never bootstraps/syncs again keeps its hold until its device
+  row is cleared manually (support can inspect `offline_weft_reservations`), so decommissioned
+  devices should be refreshed/cleared or their rows removed.
+- Reservations are first-come-first-served across devices: if several offline devices need the
+  same weft, earlier bootstraps hold it and later devices see only what remains (they receive the
+  «ورود نخ سالن» guidance or an offline `STOCK_INSUFFICIENT` once nothing is left).
 - Historical server-side data is untouched; no existing rows are modified by migration.
 - Label printing uses popup + iframe fallback + print-only DOM fallback; 50x80mm page size.
 

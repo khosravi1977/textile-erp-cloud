@@ -20,7 +20,12 @@ func (a *app) podCarryoverInfo(w http.ResponseWriter, machine, oldChelle string)
 		writeSave(w, err)
 		return
 	}
-	writeJSON(w, record{"success": true, "machine": machine, "old_chelle": oldChelle, "leftover_pod": math.Max(0, stock.weftBalance())})
+	locks, err := a.readSalonWeftLocks(nil, machine, oldID, oldChelle, "")
+	if err != nil {
+		writeSave(w, err)
+		return
+	}
+	writeJSON(w, record{"success": true, "machine": machine, "old_chelle": oldChelle, "leftover_pod": math.Max(0, stock.weftBalance()-locks.Total)})
 }
 
 func (a *app) podCarryover(w http.ResponseWriter, r *http.Request) {

@@ -138,8 +138,20 @@ func (a *app) hallReductionConflict(tx *sql.Tx, key hallStockKey, reduction floa
 	if err != nil {
 		return "", err
 	}
+	locks, err := a.readSalonWeftLocks(tx, key.machine, key.chelleID, key.shom, "")
+	if err != nil {
+		return "", err
+	}
 	available := math.Max(0, math.Min(batch, stock.weftBalance()))
+	if locks.Total > salonWeftEpsilon {
+		batchAvail := math.Max(0, batch-locks.forBatch(key.code))
+		totalAvail := math.Max(0, stock.weftBalance()-locks.Total)
+		available = math.Min(batchAvail, totalAvail)
+	}
 	if reduction > available+salonWeftEpsilon {
+		if locks.Total > salonWeftEpsilon {
+			return fmt.Sprintf("این تغییر با موجودی رزروشده برای طاقه‌های آفلاین تداخل دارد؛ مانده قابل استفاده آنلاین هم‌بافت %s %.3f کیلوگرم", key.code, available), nil
+		}
 		return fmt.Sprintf("این تغییر از مانده قابل استفاده هم‌بافت %s بیشتر است؛ مانده %.3f کیلوگرم", key.code, available), nil
 	}
 	return "", nil
@@ -179,6 +191,13 @@ func (a *app) carryoverBatches(tx *sql.Tx, machine string, chelleID int64, shom 
 	if err != nil || stock.weftBalance() <= salonWeftEpsilon {
 		return nil, err
 	}
+	locks, err := a.readSalonWeftLocks(tx, machine, chelleID, shom, "")
+	if err != nil {
+		return nil, err
+	}
+	if locks.Total >= stock.weftBalance()-salonWeftEpsilon {
+		return nil, nil
+	}
 	query, args := salonWeftBalances(machine, chelleID, shom)
 	rows, err := tx.Query(rebind(a.dialect, query+`SELECT hambaft,yarn,owner,balance FROM balances
 		WHERE hambaft<>'' AND balance>? AND last_entry>0`), append(args, salonWeftEpsilon)...)
@@ -192,7 +211,7 @@ func (a *app) carryoverBatches(tx *sql.Tx, machine string, chelleID int64, shom 
 		if err := rows.Scan(&batch.code, &batch.yarn, &batch.owner, &batch.weight); err != nil {
 			return nil, err
 		}
-		batch.weight = roundKilogram(batch.weight)
+		batch.weight = roundKilogram(math.Max(0, batch.weight-locks.forBatch(batch.code)))
 		if batch.weight <= 0 {
 			continue
 		}
