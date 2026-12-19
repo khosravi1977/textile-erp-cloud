@@ -64,6 +64,21 @@ func (a *app) migrateOfflineSalon() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_offline_sync_receipts_device ON offline_sync_receipts(device_id, status)`,
 		`CREATE INDEX IF NOT EXISTS idx_offline_sync_receipts_entity ON offline_sync_receipts(entity_type, server_id)`,
+		`CREATE TABLE IF NOT EXISTS offline_weft_reservations (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			device_id TEXT NOT NULL,
+			machine TEXT NOT NULL,
+			chelle_id INTEGER NOT NULL,
+			shom_chelle TEXT NOT NULL,
+			hambaft TEXT NOT NULL,
+			locked_kg REAL NOT NULL,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_offline_weft_reservations_key
+			ON offline_weft_reservations(device_id, machine, chelle_id, shom_chelle, hambaft)`,
+		`CREATE INDEX IF NOT EXISTS idx_offline_weft_reservations_scope
+			ON offline_weft_reservations(machine, chelle_id, hambaft)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := a.exec(ddl(a.dialect, stmt)); err != nil {

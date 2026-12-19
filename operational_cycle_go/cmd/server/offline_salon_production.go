@@ -160,7 +160,7 @@ func applyOfflineProductionRoll(a *app, ctx offlineEntityContext, rec offlineSyn
 	if before.weftBalance() <= salonWeftEpsilon {
 		return reject("STOCK_INSUFFICIENT", "مانده پود این ماشین و چله صفر است؛ ابتدا نخ پود را تخصیص دهید")
 	}
-	allowed, available, err := a.checkSalonWeftTx(tx, machine, chelleID, shom, p.HamPod, 0, p.Weight*p.PodPercent/100)
+	allowed, available, err := a.checkOfflineSalonWeftTx(tx, before, ctx.DeviceID, machine, chelleID, shom, p.HamPod, p.Weight*p.PodPercent/100)
 	if err != nil {
 		return offlineRecordOutcome{}, err
 	}
@@ -189,6 +189,10 @@ func applyOfflineProductionRoll(a *app, ctx offlineEntityContext, rec offlineSyn
 		return reject("STOCK_INSUFFICIENT", msg)
 	}
 	if err := a.rebuildConsumptionTx(tx, machine, shom); err != nil {
+		return offlineRecordOutcome{}, err
+	}
+	usedWeft := roundKilogram(p.Weight * p.PodPercent / 100)
+	if err := a.decrementOfflineWeftLock(tx, ctx.DeviceID, machine, chelleID, shom, p.HamPod, usedWeft); err != nil {
 		return offlineRecordOutcome{}, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)

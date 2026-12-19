@@ -1830,7 +1830,10 @@ func (a *app) chelleByID(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "این چله گردش مواد، تولید یا ضایعات ثبت‌شده دارد و قابل حذف نیست")
 		return
 	}
-	_, err = txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id)
+	_, err = txExec(a.dialect, tx, `DELETE FROM offline_weft_reservations WHERE chelle_id=?`, id)
+	if err == nil {
+		_, err = txExec(a.dialect, tx, `DELETE FROM chelle_formul WHERE chelle_id=?`, id)
+	}
 	if err == nil {
 		_, err = txExec(a.dialect, tx, `DELETE FROM chelle WHERE id_chelle=?`, id)
 	}
@@ -2683,12 +2686,16 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			}
 			return true
 		}
-		allowed, available, stockErr := a.checkSalonWeftTx(tx, p.Machine, p.ChelleID, p.ShomChelle, p.HamPod, p.ID, p.Weight*p.PodPercent/100)
+		allowed, available, locked, stockErr := a.checkOnlineSalonWeftTx(tx, before, p.Machine, p.ChelleID, p.ShomChelle, p.HamPod, p.ID, p.Weight*p.PodPercent/100)
 		if stockErr != nil {
 			fail(w, http.StatusInternalServerError, "بررسی مانده هم‌بافت پود انجام نشد")
 			return
 		}
 		if !allowed {
+			if locked > salonWeftEpsilon {
+				fail(w, http.StatusConflict, fmt.Sprintf("بخشی از مانده پود این ماشین و چله برای طاقه‌های آفلاین قفل شده است؛ مانده قابل استفاده آنلاین %.3f کیلوگرم. برای ثبت آنلاین در «ورود نخ سالن» نخ پود تخصیص دهید", available))
+				return
+			}
 			fail(w, http.StatusConflict, fmt.Sprintf("مانده هم‌بافت پود روی این ماشین و چله کافی نیست؛ مانده قابل استفاده %.3f کیلوگرم", available))
 			return
 		}
@@ -3692,6 +3699,14 @@ func (a *app) productionWaste(w http.ResponseWriter, r *http.Request) {
 			if err == nil && before.rollConflict(after) != "" {
 				fail(w, http.StatusConflict, "وزن ضایعات از مانده ثبت‌شده تار یا پود بیشتر است؛ ابتدا گردش مواد و وزن چله را بررسی کنید")
 				return
+			}
+			if err == nil {
+				var locked bool
+				locked, _, err = a.checkOnlineWeftLocks(tx, p.Machine, p.ChelleID, p.ShomChelle, after)
+				if err == nil && locked {
+					fail(w, http.StatusConflict, "ثبت این ضایعات از مانده پود رزروشده برای طاقه‌های آفلاین کم می‌کند؛ ابتدا در «ورود نخ سالن» نخ پود تخصیص دهید")
+					return
+				}
 			}
 		}
 		if err == nil && oldMachine != "" {
@@ -4884,7 +4899,7 @@ func (a *app) resetCycle(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "برای پاک کردن اطلاعات سیکل باید عبارت «پاک شود» ارسال شود")
 		return
 	}
-	for _, tbl := range []string{"salon", "nakh_salon", "gere", "chelle_formul", "chelle", "nakh_khor", "nakh_vor", "machine_consumption"} {
+	for _, tbl := range []string{"salon", "nakh_salon", "gere", "chelle_formul", "chelle", "nakh_khor", "nakh_vor", "machine_consumption", "offline_weft_reservations"} {
 		if _, err := a.exec("DELETE FROM " + tbl); err != nil {
 			fail(w, 500, err.Error())
 			return

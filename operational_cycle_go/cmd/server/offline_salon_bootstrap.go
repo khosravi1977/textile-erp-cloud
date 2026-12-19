@@ -169,6 +169,10 @@ func (a *app) offlineSalonBootstrap(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "آماده‌سازی اطلاعات آفلاین انجام نشد")
 		return
 	}
+	if err := a.offlineReserveWeftSnapshot(&snapshot, deviceID); err != nil {
+		fail(w, http.StatusInternalServerError, "قفل موجودی پود برای اپ آفلاین انجام نشد")
+		return
+	}
 	snapshot.Success = true
 	snapshot.ContractVersion = offlineContractVersion
 	snapshot.User = offlineUserView{ID: session.UserID, Username: session.Username, Role: session.Role}

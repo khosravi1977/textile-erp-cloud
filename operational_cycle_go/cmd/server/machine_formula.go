@@ -76,6 +76,10 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
+		if err := a.lockSalonMaterials(tx); err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
 		oldMachine := ""
 		previousTar, previousPod := 50.0, 50.0
 		previousTozih := ""
@@ -110,6 +114,14 @@ func (a *app) formulas(w http.ResponseWriter, r *http.Request) {
 		// roll-out after a first plain save stored the new values.
 		if err == nil && scope != formulaApplyNone && sameMachine {
 			beams, rolls, err = a.applyMachineFormulaTx(tx, p.Machine, previousTar, previousPod, p.TarPercent, p.PodPercent, scope, chelleShom)
+		}
+		if err == nil && scope != formulaApplyNone && sameMachine && (beams > 0 || rolls > 0) {
+			var lockedOffline bool
+			lockedOffline, err = a.checkMachineWeftLocksTx(tx, p.Machine)
+			if err == nil && lockedOffline {
+				fail(w, http.StatusConflict, "اعمال این فرمول روی طاقه‌های ثبت‌شده از مانده پود رزروشده برای طاقه‌های آفلاین کم می‌کند؛ ابتدا در «ورود نخ سالن» نخ پود تخصیص دهید")
+				return
+			}
 		}
 		if err == nil {
 			err = a.rebuildMachineConsumptionTx(tx, p.Machine)

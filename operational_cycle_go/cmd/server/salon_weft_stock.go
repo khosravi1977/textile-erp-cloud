@@ -53,6 +53,11 @@ func (a *app) writeSalonPodOptions(w http.ResponseWriter, machine string, chelle
 		fail(w, http.StatusInternalServerError, "بررسی مانده پود انجام نشد")
 		return
 	}
+	locks, err := a.readSalonWeftLocks(nil, machine, chelleID, shom, "")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "بررسی رزرو پود آفلاین انجام نشد")
+		return
+	}
 	query, args := salonWeftBalances(machine, chelleID, shom)
 	rows, err := a.query(query+`SELECT hambaft,yarn,owner,balance FROM balances
 		WHERE hambaft<>'' AND (balance>? OR balance<?)
@@ -62,6 +67,7 @@ func (a *app) writeSalonPodOptions(w http.ResponseWriter, machine string, chelle
 		return
 	}
 	defer rows.Close()
+	totalUnreserved := math.Max(0, stock.weftBalance()-locks.Total)
 	items := []record{}
 	for rows.Next() {
 		var hambaft, yarn, owner string
@@ -70,10 +76,12 @@ func (a *app) writeSalonPodOptions(w http.ResponseWriter, machine string, chelle
 			fail(w, http.StatusInternalServerError, "خواندن مانده هم‌بافت‌های پود انجام نشد")
 			return
 		}
-		available := math.Max(0, math.Min(balance, stock.weftBalance()))
+		lock := locks.forBatch(hambaft)
+		available := math.Max(0, math.Min(balance-lock, totalUnreserved))
 		items = append(items, record{
 			"hambaft": hambaft, "yarn": yarn, "owner": owner,
 			"balance":    roundKilogram(balance),
+			"locked":     roundKilogram(math.Min(math.Max(lock, 0), math.Max(balance, 0))),
 			"available":  roundKilogram(available),
 			"selectable": available > salonWeftEpsilon,
 		})
@@ -83,10 +91,12 @@ func (a *app) writeSalonPodOptions(w http.ResponseWriter, machine string, chelle
 		return
 	}
 	writeJSON(w, record{
-		"success":       true,
-		"items":         items,
-		"weft_balance":  roundKilogram(stock.weftBalance()),
-		"weft_shortage": roundKilogram(stock.weftShortage),
+		"success":         true,
+		"items":           items,
+		"weft_balance":    roundKilogram(stock.weftBalance()),
+		"weft_locked":     roundKilogram(locks.Total),
+		"weft_unreserved": roundKilogram(totalUnreserved),
+		"weft_shortage":   roundKilogram(stock.weftShortage),
 	})
 }
 
@@ -112,4 +122,57 @@ func (a *app) checkSalonWeftTx(tx *sql.Tx, machine string, chelleID int64, shom,
 		}
 	}
 	return available > salonWeftEpsilon && required <= available+salonWeightToleranceKg, available, nil
+}
+
+// checkOnlineSalonWeftTx checks a new or edited online roll against the
+// unreserved weft only. Quantities reserved for offline devices are treated
+// as unavailable until the operator assigns more weft yarn to the machine.
+func (a *app) checkOnlineSalonWeftTx(tx *sql.Tx, stock salonMaterialStock, machine string, chelleID int64, shom, hambaft string, rollID int64, required float64) (bool, float64, float64, error) {
+	locks, err := a.readSalonWeftLocks(tx, machine, chelleID, shom, "")
+	if err != nil {
+		return false, 0, 0, err
+	}
+	query, args := salonWeftBalances(machine, chelleID, shom)
+	var balance, previous float64
+	err = txQueryRow(a.dialect, tx, query+`SELECT balance FROM balances WHERE hambaft=?`, append(args, hambaft)...).Scan(&balance)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, 0, 0, err
+	}
+	hasPrevious := false
+	if rollID > 0 {
+		where, rollArgs := salonWeftRollScope(machine, chelleID, shom)
+		err = txQueryRow(a.dialect, tx, `SELECT `+salonWeftRollUsage+` FROM salon WHERE `+where+
+			` AND id_salon=? AND TRIM(ham_pod_salon)=?`, append(rollArgs, rollID, hambaft)...).Scan(&previous)
+		if err == nil {
+			hasPrevious = true
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return false, 0, 0, err
+		}
+	}
+	if locks.Total <= salonWeftEpsilon {
+		available := math.Max(balance, 0)
+		if hasPrevious {
+			available = math.Max(balance+previous, previous)
+			return required <= available+salonWeightToleranceKg, available, 0, nil
+		}
+		return available > salonWeftEpsilon && required <= available+salonWeightToleranceKg, available, 0, nil
+	}
+	lockBatch := locks.forBatch(hambaft)
+	batchBalance, totalBalance := balance, stock.weftBalance()
+	batchAvail := math.Max(0, batchBalance-lockBatch)
+	if hasPrevious {
+		batchBalance += previous
+		totalBalance += previous
+		if lockBatch <= salonWeftEpsilon {
+			batchAvail = math.Max(math.Max(balance+previous, previous), 0)
+		} else {
+			batchAvail = math.Max(0, batchBalance-lockBatch)
+		}
+	}
+	totalAvail := math.Max(0, totalBalance-locks.Total)
+	available := math.Min(batchAvail, totalAvail)
+	if hasPrevious {
+		return required <= available+salonWeightToleranceKg, available, locks.Total, nil
+	}
+	return available > salonWeftEpsilon && required <= available+salonWeightToleranceKg, available, locks.Total, nil
 }
