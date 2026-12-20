@@ -4,6 +4,7 @@ import { createEntryForm } from './entryForm.js';
 import { createQueueView } from './queueView.js';
 import { createReviewView } from './reviewView.js';
 import { createStatusView } from './statusView.js';
+import { createExcelImportView } from './excelImportView.js';
 import { faInt, formatRelativeFa } from './format.js';
 import { syncFlags, buildShellNotice } from './shellNotice.js';
 import { syncFeedback } from './syncFeedback.js';
@@ -14,6 +15,7 @@ const TABS = [
   { id: 'queue', label: 'صف ارسال', icon: 'M4 6h16M4 12h10M4 18h7m5-4 4 4-4 4m4-4h-7' },
   { id: 'review', label: 'بازبینی ردشده‌ها', icon: 'm12 3 10 18H2L12 3Zm0 6v4m0 3v1' },
   { id: 'status', label: 'وضعیت و اطلاعات مبدا', icon: 'M4 19V9m8 10V4m8 15v-7' },
+  { id: 'excel', label: 'ورود از اکسل', icon: 'M12 16V4m-4 4 4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2' },
 ];
 
 const SHELL = `
@@ -329,6 +331,23 @@ export async function mountApp(root, services) {
       setTab('entry');
       if (viewInstances.entry.startResubmit) viewInstances.entry.startResubmit(item);
     },
+    isEntryResubmitting: () => Boolean(viewInstances.entry.isResubmitting && viewInstances.entry.isResubmitting()),
+    applyExcelRow: (row) => {
+      const entry = viewInstances.entry;
+      const result = entry && typeof entry.applyExcelRow === 'function'
+        ? entry.applyExcelRow(row)
+        : { ok: false, reason: 'unavailable' };
+      if (result && result.ok) {
+        setTab('entry');
+        if (typeof entry.focusMachine === 'function') entry.focusMachine();
+        try {
+          if (typeof window.scrollTo === 'function') window.scrollTo({ top: 0 });
+        } catch (err) {
+          /* scrolling to the form is best-effort */
+        }
+      }
+      return result;
+    },
     logout: () => logout(),
   };
 
@@ -337,6 +356,7 @@ export async function mountApp(root, services) {
     queue: createQueueView(ctx),
     review: createReviewView(ctx),
     status: createStatusView(ctx),
+    excel: createExcelImportView(ctx),
   };
 
   function setTab(id) {
