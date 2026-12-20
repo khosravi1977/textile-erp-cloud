@@ -92,6 +92,14 @@ async function createHarness() {
 }
 
 describe('isolated user B: interrupted offline synchronization', () => {
+  it('uses the last remaining code instead of replacing the block early', async () => {
+    const { engine, api, db, navigatorState } = await createHarness();
+    db.getActiveLease.mockResolvedValue({ lease_id: 'last-code-block', next_code: 42, end_code: 42 });
+    navigatorState.onLine = true;
+    await engine.requestSync('manual');
+    expect(api.requestCodeLease).not.toHaveBeenCalled();
+  });
+
   it('refreshes stale source data on an idle interval without submitting a roll', async () => {
     const { engine, api, db, rows, navigatorState } = await createHarness();
     rows.splice(0);

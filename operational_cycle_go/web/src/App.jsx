@@ -7,13 +7,13 @@ import { DEFAULT_LABEL_HEADER, LabelHeaderPicker, LabelPreview, printLabel } fro
 import QRCode from 'qrcode';
 import BasicDataManager from './BasicDataManager.jsx';
 import SalonRollSearch from './SalonRollSearch.jsx';
+import SalonCoordinator from './SalonCoordinator.jsx';
 import ChelleBeamSelect from './ChelleBeamSelect.jsx';
 import { monetaryColumnTotals } from './reportTotals.js';
 import { normalizeNumericInput } from './numericInput.js';
 import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPodOptions.js';
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
-
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -1734,7 +1734,7 @@ function Salon({ lookups, notify, refreshLookups }) {
 
 
   return <Page title="سالن تولید">
-
+    <SalonCoordinator api={api} />
     <section className="panel salon-panel" ref={salonFormRef}>
 
       <div className="taghe-card"><span>{editing ? 'ویرایش کد طاقه' : 'کد طاقه بعدی'}</span><strong>{labelData().id || '-'}</strong></div>

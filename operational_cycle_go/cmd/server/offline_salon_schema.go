@@ -20,10 +20,14 @@ const offlineNextSalonCodeSQL = `SELECT MAX(code_value)+1 FROM (
 	SELECT COALESCE(MAX(id_salon),0) AS code_value FROM salon
 	UNION ALL
 	SELECT COALESCE(MAX(end_code),0) AS code_value FROM offline_code_leases
+	UNION ALL
+	SELECT COALESCE(MAX(code),0) AS code_value FROM salon_code_history
 ) offline_code_watermark`
 
 func (a *app) migrateOfflineSalon() error {
 	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS salon_code_history (code INTEGER PRIMARY KEY, first_seen_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS salon_code_gap_approvals (start_code INTEGER NOT NULL, end_code INTEGER NOT NULL, approved_by TEXT NOT NULL, approved_at TEXT NOT NULL, PRIMARY KEY(start_code,end_code))`,
 		`CREATE TABLE IF NOT EXISTS offline_devices (
 			device_id TEXT PRIMARY KEY,
 			username TEXT NOT NULL,
@@ -85,7 +89,7 @@ func (a *app) migrateOfflineSalon() error {
 			return err
 		}
 	}
-	return nil
+	return a.seedSalonCodeHistory()
 }
 
 // lockOfflineCodesTx serialises roll code allocation with salon production
@@ -95,25 +99,16 @@ func (a *app) lockOfflineCodesTx(tx *sql.Tx) error {
 }
 
 func (a *app) nextSalonCode() (int64, error) {
-	var next int64
-	if err := a.queryRow(offlineNextSalonCodeSQL).Scan(&next); err != nil {
-		return 1, err
-	}
-	if next < 1 {
-		next = 1
-	}
-	return next, nil
+	start, _, err := a.offlineFreeCodeRange(nil, 1)
+	return start, err
 }
 
 func nextSalonCodeTx(a *app, tx *sql.Tx) (int64, error) {
-	var next int64
-	if err := txQueryRow(a.dialect, tx, offlineNextSalonCodeSQL).Scan(&next); err != nil {
-		return 1, err
+	start, _, err := a.offlineFreeCodeRange(tx, 1)
+	if err == nil {
+		_, err = txExec(a.dialect, tx, `INSERT INTO salon_code_history(code,first_seen_at) VALUES (?,?) ON CONFLICT(code) DO NOTHING`, start, offlineNow())
 	}
-	if next < 1 {
-		next = 1
-	}
-	return next, nil
+	return start, err
 }
 
 func offlineNow() string {

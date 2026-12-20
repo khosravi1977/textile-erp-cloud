@@ -24,6 +24,7 @@ func (a *app) registerOfflineSalonRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/offline-salon/bootstrap", a.requireMenu("salon", a.offlineSalonBootstrap))
 	mux.HandleFunc("/api/offline-salon/code-lease", a.requireMenu("salon", a.offlineSalonCodeLease))
 	mux.HandleFunc("/api/offline-salon/sync", a.requireMenu("salon", a.offlineSalonSync))
+	mux.HandleFunc("/api/offline-salon/coordination", a.requireMenu("salon", a.offlineSalonCoordination))
 	mux.Handle("/offline-salon/", offlineSalonStaticHandler())
 }
 

@@ -4779,7 +4779,7 @@ func (a *app) salonByPath(w http.ResponseWriter, r *http.Request) {
 			writeSave(w, err)
 			return
 		}
-		_, err = txExec(a.dialect, tx, `DELETE FROM salon WHERE id_salon=?`, id)
+		err = a.deleteSalonRollTx(tx, id)
 		if err == nil {
 			err = a.rebuildConsumptionTx(tx, machine, shom)
 		}

@@ -1,6 +1,7 @@
 /* Local code-lease bookkeeping (offline reserved roll codes). */
 
 import { ERROR_MESSAGES } from '../domain/errors.js';
+import { getLastUser } from './meta.js';
 
 export const DEFAULT_ENTITY_TYPE = 'production_roll';
 
@@ -25,12 +26,14 @@ export function getLease(db, leaseId) {
 }
 
 export function getActiveLease(db, entityType = DEFAULT_ENTITY_TYPE) {
+  const username = String(getLastUser(db)?.username || '');
   return (
     db.selectObject(
       `SELECT * FROM code_leases
        WHERE entity_type = ? AND status = 'active' AND next_code <= end_code
-       ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
-      [String(entityType)]
+       AND (? = '' OR username = ?)
+       ORDER BY next_code ASC, rowid ASC LIMIT 1`,
+      [String(entityType), username, username]
     ) || null
   );
 }
@@ -63,16 +66,17 @@ export function ensureLocalLease(db, lease = {}, now = new Date()) {
     let mergedStatus = incomingStatus;
     if (String(existing.status) === 'revoked') mergedStatus = 'revoked';
     else if (mergedNext > endCode) mergedStatus = 'exhausted';
-    else if (incomingStatus === 'exhausted' || String(existing.status) === 'exhausted') mergedStatus = 'exhausted';
+    else if (incomingStatus === 'exhausted') mergedStatus = 'exhausted';
     else mergedStatus = 'active';
     db.exec({
       sql: `UPDATE code_leases
-            SET entity_type = ?, device_id = ?, start_code = ?, end_code = ?, next_code = ?,
+            SET entity_type = ?, device_id = ?, username = ?, start_code = ?, end_code = ?, next_code = ?,
                 status = ?, issued_at = COALESCE(issued_at, ?), updated_at = ?
             WHERE lease_id = ?`,
       bind: [
         entityType,
         deviceId || String(existing.device_id || ''),
+        String(lease.username || existing.username || ''),
         startCode,
         endCode,
         mergedNext,
@@ -86,12 +90,13 @@ export function ensureLocalLease(db, lease = {}, now = new Date()) {
   }
 
   db.exec({
-    sql: `INSERT INTO code_leases(lease_id, entity_type, device_id, start_code, end_code, next_code, status, issued_at, updated_at)
-          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO code_leases(lease_id, entity_type, device_id, username, start_code, end_code, next_code, status, issued_at, updated_at)
+          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     bind: [
       leaseId,
       entityType,
       deviceId,
+      String(lease.username || ''),
       startCode,
       endCode,
       incomingNext,
@@ -99,12 +104,6 @@ export function ensureLocalLease(db, lease = {}, now = new Date()) {
       String(lease.issued_at || lease.created_at || stamp),
       String(lease.updated_at || stamp),
     ],
-  });
-  /* A newly issued block replaces any older active block for this entity. */
-  db.exec({
-    sql: `UPDATE code_leases SET status = 'exhausted', updated_at = ?
-          WHERE entity_type = ? AND lease_id <> ? AND status = 'active' AND end_code < ?`,
-    bind: [stamp, entityType, leaseId, startCode],
   });
   return getLease(db, leaseId);
 }
