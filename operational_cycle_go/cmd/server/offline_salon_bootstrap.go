@@ -106,6 +106,8 @@ type offlineFormulasView struct {
 
 type offlineLeaseBrief struct {
 	LeaseID    string `json:"lease_id"`
+	Username   string `json:"username"`
+	Status     string `json:"status"`
 	EntityType string `json:"entity_type"`
 	StartCode  int64  `json:"start_code"`
 	EndCode    int64  `json:"end_code"`
@@ -176,6 +178,13 @@ func (a *app) offlineSalonBootstrap(w http.ResponseWriter, r *http.Request) {
 	snapshot.Success = true
 	snapshot.ContractVersion = offlineContractVersion
 	snapshot.User = offlineUserView{ID: session.UserID, Username: session.Username, Role: session.Role}
+	ownedLeases := []offlineLeaseBrief{}
+	for _, lease := range snapshot.Leases {
+		if lease.Username == session.Username {
+			ownedLeases = append(ownedLeases, lease)
+		}
+	}
+	snapshot.Leases = ownedLeases
 	digest := offlineSnapshotDigest{
 		Machines: snapshot.Machines, Products: snapshot.Products, LabelHeaders: snapshot.LabelHeaders,
 		Chelles: snapshot.Chelles, Formulas: snapshot.Formulas, Label: snapshot.Label,
@@ -303,8 +312,8 @@ func (a *app) buildOfflineSalonSnapshot(deviceID string) (offlineSnapshot, error
 	}
 	snapshot.Formulas = formulas
 	if deviceID != "" {
-		rows, err := a.query(`SELECT lease_id, entity_type, start_code, end_code, next_code
-			FROM offline_code_leases WHERE device_id=? AND entity_type=? AND status='active' AND next_code<=end_code
+		rows, err := a.query(`SELECT lease_id, username, status, entity_type, start_code, end_code, next_code
+			FROM offline_code_leases WHERE device_id=? AND entity_type=?
 			ORDER BY id DESC`, deviceID, offlineEntityProductionRoll)
 		if err != nil {
 			return snapshot, err
@@ -312,7 +321,7 @@ func (a *app) buildOfflineSalonSnapshot(deviceID string) (offlineSnapshot, error
 		defer rows.Close()
 		for rows.Next() {
 			var item offlineLeaseBrief
-			if err := rows.Scan(&item.LeaseID, &item.EntityType, &item.StartCode, &item.EndCode, &item.NextCode); err != nil {
+			if err := rows.Scan(&item.LeaseID, &item.Username, &item.Status, &item.EntityType, &item.StartCode, &item.EndCode, &item.NextCode); err != nil {
 				return snapshot, err
 			}
 			snapshot.Leases = append(snapshot.Leases, item)

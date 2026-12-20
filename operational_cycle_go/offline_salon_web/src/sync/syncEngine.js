@@ -219,9 +219,8 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
       return;
     }
     const remaining = lease ? Math.max(0, Number(lease.end_code) - Number(lease.next_code) + 1) : 0;
-    const lowWater = Number(config.LEASE_LOW_WATER) || 5;
     const batchLimit = Number(config.BATCH_LIMIT) || 25;
-    const needsMore = !lease || (remaining <= lowWater && remaining < batchLimit);
+    const needsMore = !lease || remaining === 0;
     if (!needsMore) return;
     try {
       if (!state.deviceId) state.deviceId = (await db.getMeta('device_id')) || '';

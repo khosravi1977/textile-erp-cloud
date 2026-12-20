@@ -1,7 +1,7 @@
 /* Local SQLite schema (plan §4). All DDL lives here and is executed by the DB
  * worker only. `schema_version` is stored in `sync_meta` for future migrations. */
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA_STATEMENTS = Object.freeze([
   `CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -32,7 +32,7 @@ export const SCHEMA_STATEMENTS = Object.freeze([
   `CREATE TABLE IF NOT EXISTS ref_label (id INTEGER PRIMARY KEY CHECK (id = 1), header TEXT NOT NULL, default_header TEXT NOT NULL)`,
 
   `CREATE TABLE IF NOT EXISTS code_leases (
-    lease_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL DEFAULT 'production_roll', device_id TEXT NOT NULL,
+    lease_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL DEFAULT 'production_roll', device_id TEXT NOT NULL, username TEXT NOT NULL DEFAULT '',
     start_code INTEGER NOT NULL, end_code INTEGER NOT NULL, next_code INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'active', issued_at TEXT, updated_at TEXT
   )`,
@@ -69,6 +69,9 @@ export const SCHEMA_STATEMENTS = Object.freeze([
 /* Runs the idempotent DDL and records the schema version. */
 export function applySchema(db) {
   for (const statement of SCHEMA_STATEMENTS) db.exec(statement);
+  if (!db.selectObjects('PRAGMA table_info(code_leases)').some(column => column.name === 'username')) {
+    db.exec("ALTER TABLE code_leases ADD COLUMN username TEXT NOT NULL DEFAULT ''");
+  }
   db.exec({
     sql: `INSERT INTO sync_meta(key, value) VALUES('schema_version', ?)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

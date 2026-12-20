@@ -1,5 +1,3 @@
-/* Offline stock estimate: reference snapshot balance minus local rolls captured
- * after the snapshot was loaded. The server remains authoritative. */
 import { sameText } from './formulaHelper.js';
 
 const CONSUMING_STATUSES = new Set(['pending', 'sending', 'synced']);
@@ -25,9 +23,10 @@ function consumedBy(rolls, chelle, sinceMs, statuses) {
   return (rolls || []).filter((roll) => {
     if (!roll || !statuses.has(String(roll.status))) return false;
     if (!sameChelleRoll(roll, chelle)) return false;
-    const capturedMs = Date.parse(roll.captured_at || '');
+    if (UNSYNCED_STATUSES.has(String(roll.status))) return true;
+    const capturedMs = Date.parse(roll.synced_at || roll.updated_at || roll.captured_at || '');
     if (Number.isFinite(sinceMs)) {
-      return Number.isFinite(capturedMs) ? capturedMs >= sinceMs : false;
+      return !Number.isFinite(capturedMs) || capturedMs >= sinceMs;
     }
     return true;
   });
@@ -67,10 +66,11 @@ export function estimateStock({ chelle, podOptions = [], rolls = [], snapshotLoa
         if (!Number.isFinite(weight) || !Number.isFinite(percent)) return acc;
         return acc + (weight * percent) / 100;
       }, 0);
+    const available = round3(Math.max(0, (Number.isFinite(base) ? base : 0) - used));
     return {
       hambaft,
-      available: round3(Math.max(0, (Number.isFinite(base) ? base : 0) - used)),
-      selectable: option.selectable !== false && base > 0,
+      available,
+      selectable: option.selectable !== false && available > 0,
     };
   });
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -36,6 +35,7 @@ func (lease offlineLeaseRow) view() record {
 		"lease_id":    lease.LeaseID,
 		"entity_type": lease.EntityType,
 		"device_id":   lease.DeviceID,
+		"username":    lease.Username,
 		"start_code":  lease.StartCode,
 		"end_code":    lease.EndCode,
 		"next_code":   lease.NextCode,
@@ -154,61 +154,23 @@ func (a *app) offlineSalonCodeLease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := offlineNow()
-	if p.ExistingLeaseID != "" {
-		lease, loadErr := a.offlineSalonLeaseByID(tx, p.ExistingLeaseID)
-		if loadErr != nil && !errors.Is(loadErr, sql.ErrNoRows) {
-			fail(w, http.StatusInternalServerError, loadErr.Error())
+	remainingLease, found, err := a.offlineRemainingLeaseTx(tx, p.DeviceID, session.Username, p.EntityType, p.ExistingLeaseID, p.ClientNextCode)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if found {
+		if err := tx.Commit(); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if loadErr == nil && lease.DeviceID == p.DeviceID && lease.EntityType == p.EntityType && lease.Status == "active" {
-			newNext := lease.NextCode
-			if p.ClientNextCode >= lease.StartCode && p.ClientNextCode <= lease.EndCode+1 && p.ClientNextCode > newNext {
-				newNext = p.ClientNextCode
-			}
-			// "ensure" keeps the current block while it still has a usable
-			// next code; "more" keeps it only when at least count codes remain.
-			keep := false
-			if p.Need == "ensure" && newNext <= lease.EndCode {
-				keep = true
-			}
-			if p.Need == "more" && lease.EndCode-newNext+1 >= int64(count) {
-				keep = true
-			}
-			if keep {
-				if newNext != lease.NextCode {
-					if _, err := txExec(a.dialect, tx, `UPDATE offline_code_leases SET next_code=?, updated_at=? WHERE lease_id=?`, newNext, now, lease.LeaseID); err != nil {
-						fail(w, http.StatusInternalServerError, err.Error())
-						return
-					}
-					lease.NextCode = newNext
-					lease.UpdatedAt = now
-				}
-				if err := tx.Commit(); err != nil {
-					fail(w, http.StatusInternalServerError, err.Error())
-					return
-				}
-				writeJSON(w, record{
-					"success":          true,
-					"contract_version": offlineContractVersion,
-					"reused":           true,
-					"lease":            lease.view(),
-					"remaining":        lease.remaining(),
-				})
-				return
-			}
-			if newNext > lease.EndCode || newNext != lease.NextCode {
-				status := lease.Status
-				if newNext > lease.EndCode {
-					status = "exhausted"
-				}
-				if _, err := txExec(a.dialect, tx, `UPDATE offline_code_leases SET next_code=?, status=?, updated_at=? WHERE lease_id=?`, newNext, status, now, lease.LeaseID); err != nil {
-					fail(w, http.StatusInternalServerError, err.Error())
-					return
-				}
-			}
-		}
+		writeJSON(w, record{
+			"success": true, "contract_version": offlineContractVersion, "reused": true,
+			"lease": remainingLease.view(), "remaining": remainingLease.remaining(),
+		})
+		return
 	}
-	start, err := nextSalonCodeTx(a, tx)
+	start, end, err := a.offlineFreeCodeRange(tx, count)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -220,7 +182,7 @@ func (a *app) offlineSalonCodeLease(w http.ResponseWriter, r *http.Request) {
 	}
 	lease := offlineLeaseRow{
 		LeaseID: leaseID, DeviceID: p.DeviceID, Username: session.Username, EntityType: p.EntityType,
-		StartCode: start, EndCode: start + int64(count) - 1, NextCode: start,
+		StartCode: start, EndCode: end, NextCode: start,
 		Status: "active", CreatedAt: now, UpdatedAt: now,
 	}
 	if _, err := txExec(a.dialect, tx, `INSERT INTO offline_code_leases

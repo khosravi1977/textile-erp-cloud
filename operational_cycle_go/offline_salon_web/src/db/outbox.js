@@ -3,7 +3,7 @@
 
 import { errorMessage } from '../domain/errors.js';
 import { OUTBOX_STATUS } from '../domain/outboxState.js';
-import { appendSyncLog, setMeta } from './meta.js';
+import { appendSyncLog, getLastUser, setMeta } from './meta.js';
 import { bumpLeaseForCode } from './leases.js';
 
 function toIso(now) {
@@ -46,12 +46,14 @@ export function enqueue(db, row = {}) {
 /* pending -> sending for up to `limit` production_roll rows (FIFO by id). */
 export function claimBatch(db, limit = 25, now = new Date()) {
   const max = Math.max(1, Math.min(50, Math.trunc(Number(limit) || 25)));
+  const username = String(getLastUser(db)?.username || '');
   const rows = db.selectObjects(
     `SELECT id, client_uuid, entity_type, roll_code, lease_id, payload_json, payload_hash, created_at
      FROM outbox
      WHERE status = 'pending' AND entity_type = 'production_roll'
+     AND (? = '' OR EXISTS (SELECT 1 FROM code_leases l WHERE l.lease_id=outbox.lease_id AND l.username=?))
      ORDER BY id ASC LIMIT ?`,
-    [max]
+    [username, username, max]
   );
   if (!rows.length) return [];
   const stamp = toIso(now);
