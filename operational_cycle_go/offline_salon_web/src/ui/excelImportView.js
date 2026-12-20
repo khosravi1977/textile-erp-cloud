@@ -3,6 +3,9 @@
  * weight into the «ثبت طاقه» form. Never submits the form automatically. */
 import { parseWorkbook, faNum, toFa } from '../domain/xlsx.js';
 import { faKg, formatDateTimeFa } from './format.js';
+import { planBulkRows, nextCodeFromLease, findTargetIndex, rowIsInvalid } from '../domain/excelPlan.js';
+
+export { nextCodeFromLease, findTargetIndex, rowIsInvalid, planBulkRows } from '../domain/excelPlan.js';
 
 export const EXCEL_STORAGE_KEY = 'offline-salon-excel-import-v1';
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -18,9 +21,10 @@ const ICON_FILE =
 const EXCEL_TEMPLATE = `
   <div class="view-head">
     <h2>ورود از اکسل</h2>
-    <p class="view-sub">فایل اکسل (xlsx) با ستون‌های A: کد طاقه، B: متراژ، C: شماره ماشین و D: وزن را انتخاب کنید. ردیفی که کد آن با «کد طاقه بعدی» برابر است پیدا می‌شود تا مقادیرش را در فرم ثبت طاقه قرار دهید.</p>
+    <p class="view-sub">فایل اکسل (xlsx) با ستون‌های A: کد طاقه، B: متراژ، C: شماره ماشین و D: وزن را انتخاب کنید. ردیفی که کد آن با «کد طاقه بعدی» برابر است پیدا می‌شود تا مقادیرش را در فرم ثبت طاقه قرار دهید؛ یا با «ثبت گروهی» همه ردیف‌های پیوسته از کد طاقه بعدی یک‌جا در صف ارسال ثبت شوند.</p>
   </div>
   <div class="excel-target" data-role="target" aria-live="polite"></div>
+  <div class="panel excel-bulk" data-role="bulk" hidden></div>
   <div class="panel excel-file-panel"><div data-role="file-area"></div></div>
   <div class="panel excel-table-panel" data-role="table-panel" hidden>
     <div class="excel-table-head"><strong>ردیف‌های فایل اکسل</strong><span data-role="table-meta"></span></div>
@@ -41,26 +45,6 @@ function esc(value) {
   ));
 }
 
-/** Active lease -> the next roll code, or null when unknown / exhausted. */
-export function nextCodeFromLease(lease) {
-  if (!lease) return null;
-  const next = Number(lease.next_code);
-  const end = Number(lease.end_code);
-  if (!Number.isFinite(next) || !Number.isFinite(end) || next <= 0 || next > end) return null;
-  return next;
-}
-
-/** Index of the first non-duplicate row matching `nextCode`, or -1. */
-export function findTargetIndex(rows, nextCode) {
-  if (!Array.isArray(rows) || nextCode == null) return -1;
-  return rows.findIndex((row) => row && !row.duplicate && Number(row.code) === Number(nextCode));
-}
-
-export function rowIsInvalid(row) {
-  const issues = (row && row.issues) || {};
-  return Boolean(issues.metr || issues.machine || issues.weight);
-}
-
 export function createExcelImportView(ctx) {
   const db = ctx && ctx.services ? ctx.services.db : null;
   const toast = ctx && typeof ctx.toast === 'function' ? ctx.toast : () => {};
@@ -72,6 +56,7 @@ export function createExcelImportView(ctx) {
   const $ = (role) => element.querySelector(`[data-role="${role}"]`);
   const els = {
     target: $('target'),
+    bulk: $('bulk'),
     fileArea: $('file-area'),
     tablePanel: $('table-panel'),
     tableMeta: $('table-meta'),
@@ -80,7 +65,10 @@ export function createExcelImportView(ctx) {
     fileInput: $('file-input'),
   };
 
-  const state = { fileName: '', sheetName: '', rows: [], savedAt: 0, lease: null };
+  const state = {
+    fileName: '', sheetName: '', rows: [], savedAt: 0, lease: null,
+    bulkArmed: false, bulkRunning: false, bulkResult: null,
+  };
 
   function storage() {
     try {
@@ -230,6 +218,8 @@ export function createExcelImportView(ctx) {
       actionHtml = `<div class="excel-target-msg"><b>ردیف کد ${toFa(row.code)} (سطر ${toFa(row.excelRow)} فایل) مقدار نامعتبر دارد (${invalid.join('، ')}) و قابل بارگذاری نیست.</b></div>`;
     } else if (resubmitting) {
       actionHtml = '<div class="excel-target-msg"><b>در حال اصلاح یک طاقه ردشده هستید؛ برای استفاده از ردیف‌های اکسل ابتدا در تب «ثبت طاقه» گزینه «انصراف از اصلاح» را بزنید.</b></div>';
+    } else if (state.bulkRunning) {
+      actionHtml = '<div class="excel-target-msg"><b>ثبت گروهی در حال انجام است؛ پس از پایان دوباره تلاش کنید.</b></div>';
     } else {
       actionHtml =
         '<div class="excel-target-action">' +
@@ -250,6 +240,169 @@ export function createExcelImportView(ctx) {
         chip('وزن (کیلوگرم)', row.weight, 'weight') +
       '</div>' +
       actionHtml + warnHtml;
+  }
+
+  /* --------------------------------------------- bulk registration */
+
+  function bulkStopText(stopped) {
+    if (!stopped) return '';
+    const code = stopped.code != null ? `کد ${toFa(stopped.code)}` : '';
+    const excelRow = stopped.excelRow != null ? ` (سطر ${toFa(stopped.excelRow)} فایل)` : '';
+    switch (stopped.reason) {
+      case 'formula':
+        return `درصد مصرف ${code}${excelRow} به تأیید دستی نیاز دارد؛ همان ردیف را از تب «ثبت طاقه» با تیک تأیید درصد ثبت کنید و سپس ادامه دهید.`;
+      case 'missing':
+        return `ردیفی با ${code} در فایل اکسل نیست؛ ثبت گروهی همان‌جا متوقف شد.`;
+      case 'invalid':
+        return `ردیف ${code}${excelRow} مقدار نامعتبر دارد؛ ثبت گروهی همان‌جا متوقف شد.`;
+      case 'incomplete':
+        return `اطلاعات کالا/چله برای ${code}${excelRow} کامل نیست؛ همان ردیف را دستی ثبت کنید.`;
+      case 'lease-exhausted':
+        return 'بازه کد طاقه تمام شد؛ برای ثبت ردیف‌های بعدی به اینترنت وصل شوید تا بازه کد جدید دریافت شود.';
+      case 'no-lease':
+        return 'بازه کد طاقه‌ای در دسترس نیست؛ برای دریافت کد به اینترنت وصل شوید.';
+      case 'lease-changed':
+        return `کد طاقه بعدی تغییر کرد (${code})؛ فهرست را به‌روزرسانی و دوباره تلاش کنید.`;
+      case 'resubmit':
+        return 'در حال اصلاح طاقه ردشده هستید؛ ابتدا «انصراف از اصلاح» را بزنید.';
+      case 'busy':
+        return 'ثبت طاقه در حال انجام است؛ چند لحظه بعد دوباره تلاش کنید.';
+      case 'no-rows':
+        return 'ردیفی برای ثبت وجود ندارد.';
+      case 'unavailable':
+        return 'فرم ثبت طاقه در دسترس نیست.';
+      default:
+        return stopped.message || 'ثبت گروهی انجام نشد؛ دوباره تلاش کنید.';
+    }
+  }
+
+  function renderBulkResult(result) {
+    const count = Number(result && result.submittedCount) || 0;
+    const submitted = result && Array.isArray(result.submitted) ? result.submitted : [];
+    const stopped = result && result.stopped ? result.stopped : null;
+    const range = submitted.length
+      ? (submitted.length === 1
+          ? `کد ${toFa(submitted[0].code)}`
+          : `کدهای ${toFa(submitted[0].code)} تا ${toFa(submitted[submitted.length - 1].code)}`)
+      : '';
+    const stopNote = stopped ? bulkStopText(stopped) : '';
+    const resumeNote = stopped && count > 0 && stopped.reason !== 'lease-exhausted' ? ' ادامه انجام نشد:' : '';
+    const head = count > 0
+      ? `${toFa(count)} طاقه ثبت گروهی شد (${range}) و در صف ارسال قرار گرفت.${resumeNote}`
+      : 'هیچ طاقه‌ای ثبت نشد:';
+    const tone = !stopped
+      ? 'is-ok'
+      : stopped.reason === 'lease-exhausted' && count > 0
+        ? 'is-info'
+        : count > 0 ? 'is-warn' : 'is-bad';
+    return `<div class="excel-bulk-result ${tone}" role="status">${esc([head, stopNote].filter(Boolean).join(' '))}</div>`;
+  }
+
+  function renderBulk() {
+    const box = els.bulk;
+    if (!box) return;
+    const rows = state.rows || [];
+    if (!rows.length) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    const plan = planBulkRows(rows, state.lease);
+    const hasPlan = Boolean(plan && plan.ok && plan.rows.length);
+    if (!hasPlan && !state.bulkResult && !state.bulkRunning) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.hidden = false;
+    const resubmitting = entryResubmitting();
+    const running = Boolean(state.bulkRunning);
+    const count = hasPlan ? plan.rows.length : 0;
+    const range = hasPlan
+      ? (count === 1 ? `کد ${toFa(plan.firstCode)}` : `کدهای ${toFa(plan.firstCode)} تا ${toFa(plan.lastCode)}`)
+      : '';
+    const warnCount = hasPlan ? plan.rows.filter((row) => row.issues && row.issues.weightLarge).length : 0;
+    let notes = '';
+    if (hasPlan && plan.blocked) {
+      notes += plan.blocked.reason === 'invalid'
+        ? ` ردیف کد ${toFa(plan.blocked.code)} (سطر ${toFa(plan.blocked.excelRow)} فایل) نامعتبر است و ثبت گروهی پیش از آن متوقف می‌شود.`
+        : ` کد ${toFa(plan.blocked.code)} در فایل نیست و ثبت گروهی پیش از آن متوقف می‌شود.`;
+    }
+    if (warnCount) notes += ` ⚠ ${toFa(warnCount)} ردیف وزن غیرعادی بزرگ دارد؛ پس از ثبت در «صف ارسال» بررسی کنید.`;
+    if (hasPlan && state.lease) {
+      const leaseEnd = Number(state.lease.end_code);
+      const beyond = rows.filter((row) => row && !row.duplicate && Number(row.code) > leaseEnd).length;
+      if (beyond > 0) notes += ` ${toFa(beyond)} ردیف با کد بزرگ‌تر از ${toFa(leaseEnd)} در فایل هست که پس از دریافت بازه کد جدید (با اتصال به اینترنت) قابل ثبت است.`;
+    }
+    const armed = Boolean(state.bulkArmed) && hasPlan && !running && !resubmitting;
+
+    let html =
+      '<div class="excel-bulk-head">' +
+        '<strong>ثبت گروهی از روی فایل اکسل</strong>' +
+        (hasPlan
+          ? `<div class="excel-bulk-summary">${toFa(count)} طاقه (${range}) به ترتیب از کد طاقه بعدی، با همان قواعد ثبت دستی (کالا، چله و درصدهای خودکار) ساخته و در صف ارسال ثبت می‌شود.${esc(notes)}</div>`
+          : '') +
+      '</div>';
+
+    if (running) {
+      html += '<div class="excel-bulk-state" role="status">در حال ثبت گروهی؛ صفحه را نبندید…</div>';
+    } else if (!hasPlan) {
+      /* Only the finished result is shown; no further rows can be placed now. */
+    } else if (resubmitting) {
+      html += '<div class="excel-bulk-state">در حال اصلاح یک طاقه ردشده هستید؛ برای ثبت گروهی ابتدا «انصراف از اصلاح» را بزنید.</div>';
+    } else if (armed) {
+      html +=
+        '<div class="excel-bulk-confirm" role="alertdialog" aria-label="تأیید ثبت گروهی">' +
+          `<p><b>${toFa(count)} طاقه (${range})</b> در صف ارسال ثبت می‌شوند. پیش‌نویس فعلی فرم ثبت طاقه پاک می‌شود، ارسال به سرور خودکار پس از برقراری اتصال انجام می‌شود و لیبل‌ها از «صف ارسال» چاپ می‌شوند. مطمئن هستید؟</p>` +
+          '<div class="excel-bulk-actions">' +
+            `<button type="button" class="btn btn-primary" data-action="bulk-confirm">تأیید و ثبت ${toFa(count)} طاقه</button>` +
+            '<button type="button" class="btn" data-action="bulk-cancel">انصراف</button>' +
+          '</div>' +
+        '</div>';
+    } else {
+      html +=
+        '<div class="excel-bulk-actions">' +
+          `<button type="button" class="btn" data-action="bulk-arm">ثبت گروهی ${toFa(count)} طاقه</button>` +
+        '</div>';
+    }
+    if (state.bulkResult) html += renderBulkResult(state.bulkResult);
+    box.innerHTML = html;
+  }
+
+  async function runBulk() {
+    if (state.bulkRunning) return;
+    const rows = state.rows.slice();
+    state.bulkRunning = true;
+    state.bulkArmed = false;
+    state.bulkResult = null;
+    render();
+    let result;
+    try {
+      result = ctx && typeof ctx.bulkSubmitExcelRows === 'function'
+        ? await ctx.bulkSubmitExcelRows(rows)
+        : { ok: false, submitted: [], submittedCount: 0, requested: rows.length, stopped: { reason: 'unavailable' } };
+    } catch (err) {
+      result = {
+        ok: false, submitted: [], submittedCount: 0, requested: rows.length,
+        stopped: { reason: 'error', message: (err && err.message) || '' },
+      };
+    }
+    state.bulkRunning = false;
+    state.bulkArmed = false;
+    state.bulkResult = result || null;
+    await refresh();
+    const count = Number(result && result.submittedCount) || 0;
+    if (count > 0) {
+      toast(
+        result.stopped
+          ? `${toFa(count)} طاقه ثبت گروهی شد؛ ثبت در ادامه متوقف شد.`
+          : `${toFa(count)} طاقه ثبت گروهی شد و در صف ارسال قرار گرفت.`,
+        result.stopped ? 'info' : 'success',
+        7000
+      );
+    } else if (result && result.stopped) {
+      toast(bulkStopText(result.stopped), 'error', 7000);
+    }
   }
 
   /* --------------------------------------------- file picker */
@@ -278,8 +431,8 @@ export function createExcelImportView(ctx) {
             (when ? ` · ${esc(when)}` : '') +
           '</small>' +
         '</div>' +
-        '<button type="button" class="btn" data-action="pick-file">تغییر فایل</button>' +
-        '<button type="button" class="btn" data-action="clear-file">حذف فایل</button>' +
+        '<button type="button" class="btn" data-action="pick-file"' + (state.bulkRunning ? ' disabled' : '') + '>تغییر فایل</button>' +
+        '<button type="button" class="btn" data-action="clear-file"' + (state.bulkRunning ? ' disabled' : '') + '>حذف فایل</button>' +
       '</div>';
   }
 
@@ -326,7 +479,7 @@ export function createExcelImportView(ctx) {
         ? '<i class="excel-warn-mark" title="مقدار وزن غیرعادی بزرگ است؛ بررسی کنید">⚠</i>'
         : '';
       const cell = (value, key) => (issues[key] ? `<span class="excel-bad-val">${esc(issues[key])}</span>` : faNum(value));
-      const disabled = bad || row.duplicate || resubmitting;
+      const disabled = bad || row.duplicate || resubmitting || state.bulkRunning;
       const title = row.duplicate
         ? 'کد تکراری است'
         : bad
@@ -353,6 +506,7 @@ export function createExcelImportView(ctx) {
 
   function render() {
     renderTarget();
+    renderBulk();
     renderFile();
     renderTable();
   }
@@ -361,6 +515,10 @@ export function createExcelImportView(ctx) {
 
   function loadRowInForm(row) {
     if (!row) return;
+    if (state.bulkRunning) {
+      toast('ثبت گروهی در حال انجام است؛ چند لحظه بعد دوباره تلاش کنید.', 'error');
+      return;
+    }
     if (rowIsInvalid(row)) {
       toast('این ردیف مقدار نامعتبر دارد و در فرم قرار نگرفت.', 'error');
       return;
@@ -407,6 +565,8 @@ export function createExcelImportView(ctx) {
     state.sheetName = '';
     state.rows = [];
     state.savedAt = 0;
+    state.bulkArmed = false;
+    state.bulkResult = null;
     saveState();
     clearError();
     render();
@@ -422,7 +582,7 @@ export function createExcelImportView(ctx) {
   }
 
   function handleFile(file) {
-    if (!file) return;
+    if (!file || state.bulkRunning) return;
     clearError();
     const name = String(file.name || 'file.xlsx');
     if (!/\.(xlsx|xlsm)$/i.test(name)) {
@@ -456,6 +616,8 @@ export function createExcelImportView(ctx) {
       state.sheetName = workbook.sheetName || '';
       state.rows = workbook.rows;
       state.savedAt = Date.now();
+      state.bulkArmed = false;
+      state.bulkResult = null;
       saveState();
       render();
       toast(`فایل «${name}» خوانده شد — ${toFa(workbook.rows.length)} ردیف`, 'success');
@@ -483,9 +645,23 @@ export function createExcelImportView(ctx) {
     const actionEl = event.target && typeof event.target.closest === 'function' ? event.target.closest('[data-action]') : null;
     if (!actionEl || !element.contains(actionEl)) return;
     const action = actionEl.getAttribute('data-action');
-    if (action === 'pick-file') {
+    if (action === 'bulk-arm') {
+      if (state.bulkRunning || entryResubmitting()) return;
+      state.bulkArmed = true;
+      renderBulk();
+      const confirmButton = els.bulk && els.bulk.querySelector('[data-action="bulk-confirm"]');
+      if (confirmButton && typeof confirmButton.focus === 'function') confirmButton.focus();
+    } else if (action === 'bulk-cancel') {
+      state.bulkArmed = false;
+      renderBulk();
+    } else if (action === 'bulk-confirm') {
+      if (!state.bulkArmed || state.bulkRunning || entryResubmitting()) return;
+      runBulk();
+    } else if (action === 'pick-file') {
+      if (state.bulkRunning) return;
       pickFile();
     } else if (action === 'clear-file') {
+      if (state.bulkRunning) return;
       clearFile();
     } else if (action === 'load-target') {
       const next = nextCodeFromLease(state.lease);
@@ -543,6 +719,7 @@ export function createExcelImportView(ctx) {
       lease = state.lease || null;
     }
     state.lease = lease || null;
+    state.bulkArmed = false;
     render();
   }
 

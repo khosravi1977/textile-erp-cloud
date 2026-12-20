@@ -5,11 +5,11 @@
 import { fmtNumber } from '../domain/xlsx.js';
 import { normalizeMachineNumber } from './format.js';
 
-export function applyExcelRowToEntry(deps, row) {
+export function applyExcelRowToEntry(deps, row, opts = {}) {
   const { state, clearError, applyMachine, refreshRefs, metrInput, weightInput, updatePreview, persistDraft } = deps;
   if (!row || typeof row !== 'object') return { ok: false, reason: 'invalid' };
   if (state.resubmit) return { ok: false, reason: 'resubmit' };
-  if (state.busy) return { ok: false, reason: 'busy' };
+  if (state.busy && !opts.allowBusy) return { ok: false, reason: 'busy' };
 
   const machineNum = Number(row.machine);
   const metr = Number(row.metr);
@@ -21,7 +21,7 @@ export function applyExcelRowToEntry(deps, row) {
 
   clearError();
   applyMachine(normalizeMachineNumber(fmtNumber(machineNum)));
-  if (typeof refreshRefs === 'function') refreshRefs();
+  if (opts.refreshRefs !== false && typeof refreshRefs === 'function') refreshRefs();
   metrInput.value = fmtNumber(metr);
   weightInput.value = fmtNumber(weight);
   updatePreview();

@@ -76,4 +76,19 @@ describe('SQLite worker concurrent requests', () => {
     const repeated = await rpc('resubmitRejected', [old.client_uuid, draft]);
     expect(repeated).toMatchObject({ ok: false, code: 'NOT_REJECTED' });
   }, 60000);
+
+  it('allocates only when the caller expects the current next code', async () => {
+    const before = await rpc('getActiveLease');
+    const stale = await rpc('allocateCodeAndEnqueue', [draft, before.next_code - 1]);
+    expect(stale).toMatchObject({ ok: false, code: 'LEASE_CHANGED' });
+    const invalid = await rpc('allocateCodeAndEnqueue', [draft, 'abc']);
+    expect(invalid).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    const unchanged = await rpc('getActiveLease');
+    expect(unchanged.next_code).toBe(before.next_code);
+
+    const ok = await rpc('allocateCodeAndEnqueue', [draft, before.next_code]);
+    expect(ok).toMatchObject({ ok: true, roll_code: before.next_code });
+    const after = await rpc('getActiveLease');
+    expect(after.next_code).toBe(before.next_code + 1);
+  }, 60000);
 });

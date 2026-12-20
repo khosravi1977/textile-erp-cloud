@@ -237,8 +237,12 @@ function ensureLocalLease(lease) {
   });
 }
 
-function allocateCodeAndEnqueue(draft) {
+function allocateCodeAndEnqueue(draft, expectedCode) {
   const input = draft || {};
+  const expected = expectedCode == null || expectedCode === '' ? null : Number(expectedCode);
+  if (expected != null && !Number.isFinite(expected)) {
+    return { ok: false, code: 'VALIDATION_FAILED', message: 'کد طاقه مورد انتظار نامعتبر است.' };
+  }
   const check = validateRollDraft(input);
   if (!check.ok) return { ok: false, code: check.code, message: check.message, validation: true };
   const entityType = String(input.entity_type || input.entityType || leaseStore.DEFAULT_ENTITY_TYPE);
@@ -248,6 +252,13 @@ function allocateCodeAndEnqueue(draft) {
     const clientUuid = randomUuid();
     const stamp = new Date().toISOString();
     return transaction(() => {
+      if (expected != null) {
+        const lease = leaseStore.getActiveLease(db, entityType);
+        if (!lease) return { ok: false, code: 'LEASE_EXHAUSTED', message: ERROR_MESSAGES.LEASE_EXHAUSTED };
+        if (Number(lease.next_code) !== expected) {
+          return { ok: false, code: 'LEASE_CHANGED', message: 'کد طاقه بعدی تغییر کرد؛ فهرست را به‌روزرسانی و دوباره تلاش کنید.' };
+        }
+      }
       const allocated = leaseStore.allocateNextCode(db, entityType, stamp);
       if (!allocated.ok) return allocated;
       rollStore.insertRoll(db, {
@@ -411,7 +422,7 @@ const handlers = {
   getRefSnapshotMeta: () => snapshotMeta(),
   replaceRefSnapshot: ([snapshot]) => replaceRefSnapshot(snapshot),
   ensureLocalLease: ([lease]) => ensureLocalLease(lease),
-  allocateCodeAndEnqueue: ([draft]) => allocateCodeAndEnqueue(draft),
+  allocateCodeAndEnqueue: ([draft, expectedCode]) => allocateCodeAndEnqueue(draft, expectedCode),
   listRefsForMachine: ([machine]) => refsStore.listRefsForMachine(db, machine),
   listRolls: ([filter]) => rollStore.listRolls(db, filter),
   getLocalRollByCode: ([rollCode]) => rollStore.getRollByCode(db, rollCode),
