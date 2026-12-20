@@ -7,6 +7,7 @@ import { faKg, jalaliDisplay, jalaliTodayString, normalizeMachineNumber, parseDe
 import { resubmitBannerText } from '../domain/rejections.js';
 import { draftFieldsFromForm, readEntryDraft, writeEntryDraft, clearEntryDraft, restoreEntryDraft } from './entryDraft.js';
 import { bindEntryEvents } from './entryFormEvents.js';
+import { applyExcelRowToEntry } from './entryExcel.js';
 import { renderMachineList, renderProducts, renderChelleOptions, renderPodOptions } from './entryOptions.js';
 import { createMachineRefsRefresher } from './machineRefsRefresh.js';
 import {
@@ -712,6 +713,28 @@ export function createEntryForm(ctx) {
     resetForm();
   }
 
+  /* «ورود از اکسل»: place one row via the normal machine logic; never submits. */
+  function applyExcelRow(row) {
+    return applyExcelRowToEntry({
+      state,
+      clearError,
+      applyMachine,
+      refreshRefs: () => refsRefresher.refresh(),
+      metrInput,
+      weightInput,
+      updatePreview,
+      persistDraft,
+    }, row);
+  }
+
+  function focusMachine() {
+    try {
+      machineInput.focus({ preventScroll: true });
+    } catch (err) {
+      /* focus is best-effort */
+    }
+  }
+
   /* ---------------------------------------------------------------- events */
 
   function handleMachineInput() {
@@ -758,5 +781,8 @@ export function createEntryForm(ctx) {
     startResubmit,
     cancelResubmit,
     reset: resetForm,
+    applyExcelRow,
+    focusMachine,
+    isResubmitting: () => Boolean(state.resubmit),
   };
 }
