@@ -382,7 +382,108 @@
   cursor: not-allowed;
 }
 
+/* «ثبت گروهی» bulk registration panel */
+#view-excel .excel-bulk {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px;
+  border-color: #cde3d7;
+  background: linear-gradient(180deg, #fbfdfc, #f4faf8);
+}
+
+#view-excel .excel-bulk-head {
+  display: grid;
+  gap: 5px;
+}
+
+#view-excel .excel-bulk-head strong {
+  font-size: 15.5px;
+  color: var(--teal-dark, #0e4d41);
+}
+
+#view-excel .excel-bulk-summary {
+  font-size: 12.5px;
+  line-height: 1.9;
+  color: var(--muted, #5c6f6a);
+}
+
+#view-excel .excel-bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#view-excel .excel-bulk-actions .btn {
+  min-height: 44px;
+  padding: 8px 20px;
+  white-space: normal;
+}
+
+#view-excel .excel-bulk-state {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.8;
+  color: var(--teal-dark, #0e4d41);
+}
+
+#view-excel .excel-bulk-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #f7c99a;
+  border-radius: 12px;
+  background: var(--warn-soft, #fff4e5);
+}
+
+#view-excel .excel-bulk-confirm p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.95;
+  color: #5c3307;
+}
+
+#view-excel .excel-bulk-result {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 9px 13px;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+#view-excel .excel-bulk-result.is-ok {
+  background: var(--ok-soft, #e7f6ec);
+  border-color: #a9dcbf;
+  color: #0b5137;
+}
+
+#view-excel .excel-bulk-result.is-info {
+  background: var(--teal-soft, #e7f2ef);
+  border-color: #b9d3ca;
+  color: #0e4d41;
+}
+
+#view-excel .excel-bulk-result.is-warn {
+  background: var(--warn-soft, #fff4e5);
+  border-color: #f7c99a;
+  color: #7a3e07;
+}
+
+#view-excel .excel-bulk-result.is-bad {
+  background: var(--danger-soft, #fdecea);
+  border-color: #f5b5ae;
+  color: #7d1a10;
+}
+
 @media (max-width: 640px) {
+  #view-excel .excel-bulk {
+    padding: 14px;
+  }
+
+  #view-excel .excel-bulk-actions .btn {
+    width: 100%;
+  }
+
   #view-excel .excel-target {
     padding: 14px;
   }

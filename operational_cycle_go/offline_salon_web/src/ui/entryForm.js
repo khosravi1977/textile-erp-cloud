@@ -8,6 +8,7 @@ import { resubmitBannerText } from '../domain/rejections.js';
 import { draftFieldsFromForm, readEntryDraft, writeEntryDraft, clearEntryDraft, restoreEntryDraft } from './entryDraft.js';
 import { bindEntryEvents } from './entryFormEvents.js';
 import { applyExcelRowToEntry } from './entryExcel.js';
+import { bulkSubmitExcelRowsToEntry } from './entryBulkExcel.js';
 import { renderMachineList, renderProducts, renderChelleOptions, renderPodOptions } from './entryOptions.js';
 import { createMachineRefsRefresher } from './machineRefsRefresh.js';
 import {
@@ -714,7 +715,7 @@ export function createEntryForm(ctx) {
   }
 
   /* «ورود از اکسل»: place one row via the normal machine logic; never submits. */
-  function applyExcelRow(row) {
+  function applyExcelRow(row, opts) {
     return applyExcelRowToEntry({
       state,
       clearError,
@@ -724,7 +725,13 @@ export function createEntryForm(ctx) {
       weightInput,
       updatePreview,
       persistDraft,
-    }, row);
+    }, row, opts);
+  }
+
+  function bulkSubmitExcelRows(rows) {
+    return bulkSubmitExcelRowsToEntry({
+      state, db, ctx, applyRow: applyExcelRow, readForm, isConfigured, reset: resetForm, refresh,
+    }, rows);
   }
 
   function focusMachine() {
@@ -782,6 +789,7 @@ export function createEntryForm(ctx) {
     cancelResubmit,
     reset: resetForm,
     applyExcelRow,
+    bulkSubmitExcelRows,
     focusMachine,
     isResubmitting: () => Boolean(state.resubmit),
   };

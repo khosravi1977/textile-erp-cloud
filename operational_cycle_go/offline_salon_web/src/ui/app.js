@@ -348,6 +348,13 @@ export async function mountApp(root, services) {
       }
       return result;
     },
+    bulkSubmitExcelRows: (rows) => {
+      const entry = viewInstances.entry;
+      if (!entry || typeof entry.bulkSubmitExcelRows !== 'function') {
+        return Promise.resolve({ ok: false, submitted: [], submittedCount: 0, requested: 0, stopped: { reason: 'unavailable' } });
+      }
+      return entry.bulkSubmitExcelRows(rows);
+    },
     logout: () => logout(),
   };
 

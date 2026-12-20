@@ -230,8 +230,11 @@ export function getActiveLease(entityType = 'production_roll') {
 
 /* ------------------------------------------------------------- roll / outbox */
 
-export function allocateCodeAndEnqueue(payloadDraft) {
-  return mutate('allocateCodeAndEnqueue', [payloadDraft || {}]);
+/* Optional `expectedCode` makes allocation conditional on the lease still
+ * being at that code, so bulk import can never record an Excel row under a
+ * different roll code than its column A. */
+export function allocateCodeAndEnqueue(payloadDraft, expectedCode) {
+  return mutate('allocateCodeAndEnqueue', [payloadDraft || {}, expectedCode == null ? null : Number(expectedCode)]);
 }
 
 export function listRolls(filter = 'all') {
