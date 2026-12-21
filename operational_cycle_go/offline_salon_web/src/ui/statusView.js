@@ -1,5 +1,6 @@
 /* «وضعیت» - device, snapshot, lease, queue counts, sync state, SW update, logout. */
 import { faInt, faKg, formatDateTimeFa, formatRelativeFa } from './format.js';
+import { normalizeLeaseDemandCount, requestCodeLeaseForDemand } from './codeLeaseDemand.js';
 
 function asCount(value) {
   const n = Number(value);
@@ -59,6 +60,13 @@ export function createStatusView(ctx) {
       <section class="panel status-card">
         <h3>بازه کد طاقه</h3>
         <dl data-role="lease"></dl>
+        <div class="lease-demand" data-role="lease-demand">
+          <label>تعداد کد موردنیاز
+            <input data-role="lease-count" type="text" maxlength="3" pattern="[0-9۰-۹٠-٩]*" value="1" inputmode="numeric">
+          </label>
+          <button type="button" class="btn" data-role="lease-request">درخواست کد آفلاین</button>
+          <small>درخواست تازه فقط با اقدام شما انجام می‌شود؛ حداکثر ۱۰۰ کد در هر درخواست.</small>
+        </div>
       </section>
       <section class="panel status-card">
         <h3>صف ارسال</h3>
@@ -78,6 +86,9 @@ export function createStatusView(ctx) {
   const deviceBox = element.querySelector('[data-role="device"]');
   const snapshotBox = element.querySelector('[data-role="snapshot"]');
   const leaseBox = element.querySelector('[data-role="lease"]');
+  const leaseCountInput = element.querySelector('[data-role="lease-count"]');
+  const leaseRequestButton = element.querySelector('[data-role="lease-request"]');
+  leaseCountInput.style.width = '6rem';
   const countsBox = element.querySelector('[data-role="counts"]');
   const syncBox = element.querySelector('[data-role="sync"]');
   const refreshRefsButton = element.querySelector('[data-role="refresh-refs"]');
@@ -245,6 +256,36 @@ export function createStatusView(ctx) {
     } finally {
       refreshRefsButton.disabled = false;
       refreshRefsButton.textContent = original;
+    }
+  });
+
+  leaseRequestButton.addEventListener('click', async () => {
+    let count;
+    try {
+      count = normalizeLeaseDemandCount(leaseCountInput.value);
+    } catch (err) {
+      toast(err.message, 'error');
+      leaseCountInput.focus();
+      return;
+    }
+    if (navigator.onLine === false) {
+      toast('برای دریافت کد به اینترنت وصل شوید؛ درخواست رزرو ثبت نشد.', 'error');
+      return;
+    }
+    if (typeof services.requestCodeLease !== 'function') {
+      toast('درخواست کد در دسترس نیست.', 'error');
+      return;
+    }
+    leaseRequestButton.disabled = true;
+    try {
+      const lease = await requestCodeLeaseForDemand({ db, requestCodeLease: services.requestCodeLease, count });
+      toast(`بازه ${lease.start_code} تا ${lease.end_code} در دسترس این دستگاه است.`, 'success');
+      await refresh();
+      if (ctx.refreshShell) ctx.refreshShell();
+    } catch (err) {
+      toast((err && err.message) || 'دریافت بازه کد انجام نشد؛ می‌توانید همین درخواست را دوباره بفرستید.', 'error');
+    } finally {
+      leaseRequestButton.disabled = false;
     }
   });
 

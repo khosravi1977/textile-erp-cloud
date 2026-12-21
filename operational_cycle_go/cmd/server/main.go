@@ -2583,7 +2583,7 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 		p.HamPod = machineDigits(p.HamPod)
 		p.HamChelle = machineDigits(p.HamChelle)
 		p.ShomChelle = machineDigits(p.ShomChelle)
-		if err != nil || p.Metr <= 0 || p.Weight <= 0 || p.Machine == "" || p.HamPod == "" || p.HamChelle == "" || p.ShomChelle == "" {
+		if err != nil || !finiteSalonNumber(p.Metr) || !finiteSalonNumber(p.Weight) || p.Metr <= 0 || p.Weight <= 0 || p.Machine == "" || p.HamPod == "" || p.HamChelle == "" || p.ShomChelle == "" {
 			fail(w, 400, "اطلاعات تولید کامل نیست")
 			return
 		}
@@ -2662,12 +2662,14 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusInternalServerError, "بررسی مانده تار و پود انجام نشد")
 			return
 		}
-		if p.ID == 0 && before.warpBalance <= salonWeftEpsilon {
-			fail(w, http.StatusConflict, "مانده تار این چله صفر است؛ پیش از ثبت، چله را بررسی کنید")
+		warpRequired, weftRequired, requirementsValid := salonMaterialRequirements(p.Weight, p.TarPercent, p.PodPercent)
+		if !requirementsValid {
+			fail(w, http.StatusBadRequest, "مقدار وزن یا فرمول مصرف معتبر نیست")
 			return
 		}
-		if p.ID == 0 && p.Weight*p.TarPercent/100 > before.warpBalance+salonWeftEpsilon {
-			fail(w, http.StatusConflict, fmt.Sprintf("مانده تار این چله برای وزن طاقه کافی نیست؛ مانده %.3f کیلوگرم", before.warpBalance))
+		warpDecision := decideSalonStock(warpRequired, math.Max(before.warpBalance, 0), 0, salonWeftEpsilon)
+		if p.ID == 0 && !warpDecision.Allowed {
+			fail(w, http.StatusConflict, salonStockDeficitMessage("تار این چله", warpDecision))
 			return
 		}
 		if p.ID == 0 && before.weftBalance() <= salonWeftEpsilon {
@@ -2686,12 +2688,12 @@ func (a *app) salon(w http.ResponseWriter, r *http.Request) {
 			}
 			return true
 		}
-		allowed, available, locked, stockErr := a.checkOnlineSalonWeftTx(tx, before, p.Machine, p.ChelleID, p.ShomChelle, p.HamPod, p.ID, p.Weight*p.PodPercent/100)
+		allowed, available, locked, stockErr := a.checkOnlineSalonWeftTx(tx, before, p.Machine, p.ChelleID, p.ShomChelle, p.HamPod, p.ID, weftRequired)
 		if stockErr != nil {
 			fail(w, http.StatusInternalServerError, "بررسی مانده هم‌بافت پود انجام نشد")
 			return
 		}
-		if !allowed {
+		if !allowed || (p.ID == 0 && !decideSalonStock(weftRequired, available, 0, salonWeightToleranceKg).Allowed) {
 			if locked > salonWeftEpsilon {
 				fail(w, http.StatusConflict, fmt.Sprintf("بخشی از مانده پود این ماشین و چله برای طاقه‌های آفلاین قفل شده است؛ مانده قابل استفاده آنلاین %.3f کیلوگرم. برای ثبت آنلاین در «ورود نخ سالن» نخ پود تخصیص دهید", available))
 				return

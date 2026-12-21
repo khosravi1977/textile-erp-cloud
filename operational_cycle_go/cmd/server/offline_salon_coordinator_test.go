@@ -88,6 +88,34 @@ func TestOfflineCoordinatorReusesRemainderAndLostResponse(test *testing.T) {
 	}
 }
 
+func TestOfflineCoordinatorDefaultsToOneAndRejectsUnboundedDemand(test *testing.T) {
+	application, cookie := newOfflineWeftTestApp(test)
+	response := reservationCall(test, application.offlineSalonCodeLease, cookie, http.MethodPost, "/api/offline-salon/code-lease", map[string]any{
+		"device_id": "coordinator-default-device", "entity_type": offlineEntityProductionRoll,
+	})
+	requireStatus(test, response, http.StatusOK)
+	var result struct {
+		Lease struct {
+			Start int64 `json:"start_code"`
+			End   int64 `json:"end_code"`
+		} `json:"lease"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		test.Fatal(err)
+	}
+	if result.Lease.End-result.Lease.Start+1 != 1 {
+		test.Fatalf("default demand reserved %d codes, want 1", result.Lease.End-result.Lease.Start+1)
+	}
+	tooMany := reservationCall(test, application.offlineSalonCodeLease, cookie, http.MethodPost, "/api/offline-salon/code-lease", map[string]any{
+		"device_id": "coordinator-bounded-device", "entity_type": offlineEntityProductionRoll, "count": offlineLeaseMaxCount + 1,
+	})
+	requireStatus(test, tooMany, http.StatusBadRequest)
+	zero := reservationCall(test, application.offlineSalonCodeLease, cookie, http.MethodPost, "/api/offline-salon/code-lease", map[string]any{
+		"device_id": "coordinator-zero-device", "entity_type": offlineEntityProductionRoll, "count": 0,
+	})
+	requireStatus(test, zero, http.StatusBadRequest)
+}
+
 func TestOfflineCoordinatorRecoversOlderOwnedBlocksBeforeCreatingAnother(test *testing.T) {
 	application, cookie := newOfflineWeftTestApp(test)
 	older := coordinatorLease(test, application, cookie, map[string]any{
@@ -295,10 +323,11 @@ func TestOfflineCoordinatorDetectsShortageWithoutOfflineReservation(test *testin
 	requireStatus(test, response, http.StatusOK)
 	var report struct {
 		Stock []struct {
-			Machine  string  `json:"machine"`
-			Balanced bool    `json:"balanced"`
-			Shortage float64 `json:"weft_shortage"`
-			Issue    string  `json:"issue"`
+			Machine  string   `json:"machine"`
+			Balanced bool     `json:"balanced"`
+			Shortage float64  `json:"weft_shortage"`
+			Batches  []record `json:"batch_shortages"`
+			Issue    string   `json:"issue"`
 		} `json:"stock"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil {
@@ -306,6 +335,9 @@ func TestOfflineCoordinatorDetectsShortageWithoutOfflineReservation(test *testin
 	}
 	if len(report.Stock) != 2 || report.Stock[0].Machine != "5" || report.Stock[0].Balanced || report.Stock[0].Shortage != 10 || report.Stock[1].Issue == "" {
 		test.Fatalf("shortage or unmapped allocation hidden: %s", response.Body.String())
+	}
+	if batches := report.Stock[0].Batches; len(batches) != 1 || batches[0]["hambaft"] != "W1" || batches[0]["kg"] != float64(10) {
+		test.Fatalf("missing shortage by batch: %#v", batches)
 	}
 }
 

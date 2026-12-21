@@ -207,6 +207,7 @@ func (a *app) offlineReserveWeftSnapshot(snapshot *offlineSnapshot, deviceID str
 			}
 		}
 		chelle.PodOptions = options
+		chelle.WarpBalance = roundKilogram(stock.warpBalance)
 		chelle.WeftBalance = roundKilogram(reservedTotal)
 		chelle.WeftShortage = roundKilogram(stock.weftShortage)
 	}

@@ -16,6 +16,7 @@ import * as rollStore from './rolls.js';
 import * as outboxStore from './outbox.js';
 import { buildRollPayload, canonicalJson, randomUuid, sha256Hex } from '../sync/protocol.js';
 import { validateRollDraft } from '../domain/validation.js';
+import { stockError } from '../ui/stockEstimate.js';
 import { ERROR_MESSAGES } from '../domain/errors.js';
 
 const IDB_NAME = 'offline-salon-store';
@@ -237,6 +238,20 @@ function ensureLocalLease(lease) {
   });
 }
 
+function checkLocalStock(payload) {
+  const machine = refsStore.canonicalMachine(payload.machine);
+  const chelle = db.selectObjects('SELECT * FROM ref_chelles WHERE chelle_id = ?', [payload.chelle_id])
+    .find((row) => refsStore.canonicalMachine(row.machine) === machine);
+  if (!chelle) return stockError(payload, {});
+  const podOptions = db.selectObjects('SELECT * FROM ref_pod_options WHERE chelle_id = ? AND machine = ?',
+    [chelle.chelle_id, chelle.machine]);
+  const rolls = db.selectObjects(
+    `SELECT machine, chelle_id, shom_chelle, weight, tar_percent, pod_percent, ham_pod, status, synced_at, updated_at, captured_at
+     FROM rolls WHERE (chelle_id = ? OR (COALESCE(chelle_id, 0) = 0 AND shom_chelle = ?))
+       AND status IN ('pending','sending','synced')`, [chelle.chelle_id, chelle.shom_chelle]);
+  return stockError(payload, { chelle, rolls, podOptions, snapshotLoadedAt: metaStore.getMeta(db, 'snapshot_loaded_at') });
+}
+
 function allocateCodeAndEnqueue(draft, expectedCode) {
   const input = draft || {};
   const expected = expectedCode == null || expectedCode === '' ? null : Number(expectedCode);
@@ -259,6 +274,8 @@ function allocateCodeAndEnqueue(draft, expectedCode) {
           return { ok: false, code: 'LEASE_CHANGED', message: 'کد طاقه بعدی تغییر کرد؛ فهرست را به‌روزرسانی و دوباره تلاش کنید.' };
         }
       }
+      const shortage = checkLocalStock(payload);
+      if (shortage) return shortage;
       const allocated = leaseStore.allocateNextCode(db, entityType, stamp);
       if (!allocated.ok) return allocated;
       rollStore.insertRoll(db, {
@@ -330,6 +347,8 @@ async function resubmitRejected(oldClientUuid, draft) {
     if (roll && roll.status === 'synced') {
       return { ok: false, code: 'ALREADY_SYNCED', message: ERROR_MESSAGES.ALREADY_SYNCED };
     }
+    const shortage = checkLocalStock(payload);
+    if (shortage) return shortage;
     const entityType = String(old.entity_type || leaseStore.DEFAULT_ENTITY_TYPE);
     if (outboxStore.markSuperseded(db, old.client_uuid, clientUuid, stamp) !== 1) {
       return { ok: false, code: 'NOT_REJECTED', message: ERROR_MESSAGES.NOT_REJECTED };

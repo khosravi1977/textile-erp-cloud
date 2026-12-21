@@ -249,6 +249,8 @@ export function createExcelImportView(ctx) {
     const code = stopped.code != null ? `کد ${toFa(stopped.code)}` : '';
     const excelRow = stopped.excelRow != null ? ` (سطر ${toFa(stopped.excelRow)} فایل)` : '';
     switch (stopped.reason) {
+      case 'stock':
+        return `${code}${excelRow} ثبت نشد و کد آن مصرف نشد. ${stopped.message}`;
       case 'formula':
         return `درصد مصرف ${code}${excelRow} به تأیید دستی نیاز دارد؛ همان ردیف را از تب «ثبت طاقه» با تیک تأیید درصد ثبت کنید و سپس ادامه دهید.`;
       case 'missing':

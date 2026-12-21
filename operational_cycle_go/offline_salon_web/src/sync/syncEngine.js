@@ -210,38 +210,6 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
     return null;
   }
 
-  /* Step 3: make sure the device holds an active lease with enough codes. */
-  async function ensureLease() {
-    let lease = null;
-    try {
-      lease = await db.getActiveLease('production_roll');
-    } catch (err) {
-      return;
-    }
-    const remaining = lease ? Math.max(0, Number(lease.end_code) - Number(lease.next_code) + 1) : 0;
-    const batchLimit = Number(config.BATCH_LIMIT) || 25;
-    const needsMore = !lease || remaining === 0;
-    if (!needsMore) return;
-    try {
-      if (!state.deviceId) state.deviceId = (await db.getMeta('device_id')) || '';
-      const result = await api.requestCodeLease({
-        device_id: state.deviceId,
-        entity_type: 'production_roll',
-        need: lease ? 'more' : 'ensure',
-        existing_lease_id: lease ? lease.lease_id : '',
-        client_next_code: lease ? Number(lease.next_code) : 0,
-        count: batchLimit,
-      });
-      if (result && result.lease && result.lease.lease_id) {
-        await db.ensureLocalLease(result.lease);
-      }
-    } catch (err) {
-      /* Keep syncing pending rolls with the existing lease; lease retried next run. */
-      if (err && err.kind === 'auth') emit({ authRequired: true, lastError: err.message });
-      console.warn('[sync] code lease request failed', err && err.message);
-    }
-  }
-
   function snapshotIsStale(meta) {
     const loadedMs = meta && meta.snapshotLoadedAt ? Date.parse(meta.snapshotLoadedAt) : NaN;
     const staleMs = Number(config.SNAPSHOT_STALE_MS) || 600000;
@@ -315,7 +283,6 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
         console.warn('[sync] recoverStaleSending failed', err);
       }
 
-      await ensureLease();
       await refreshBootstrap({ reason });
 
       const maxBatches = Math.max(1, Number(config.MAX_BATCHES_PER_RUN) || 4);
@@ -365,9 +332,17 @@ export function createSyncEngine({ config = defaultConfig, api, db, dbInfo = nul
           return fail('error', message);
         }
 
+        const submitted = new Set(rows.map((row) => String(row.client_uuid || '')));
+        const received = new Set();
+        const results = response.results.filter((result) => {
+          const uuid = String((result && result.client_uuid) || '');
+          if (!uuid || !submitted.has(uuid) || received.has(uuid)) return false;
+          received.add(uuid);
+          return true;
+        });
         let summary = { synced: 0, rejected: 0, pending: 0 };
         try {
-          summary = await db.applySyncResults(response.results);
+          summary = await db.applySyncResults(results);
         } catch (err) {
           const message = (err && err.message) || ERROR_MESSAGES.DB_ERROR;
           /* Local write failed: rows stay `sending`; next run recovers them. */

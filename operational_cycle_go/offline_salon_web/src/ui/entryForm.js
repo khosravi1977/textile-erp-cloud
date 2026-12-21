@@ -11,6 +11,7 @@ import { applyExcelRowToEntry } from './entryExcel.js';
 import { bulkSubmitExcelRowsToEntry } from './entryBulkExcel.js';
 import { renderMachineList, renderProducts, renderChelleOptions, renderPodOptions } from './entryOptions.js';
 import { createMachineRefsRefresher } from './machineRefsRefresh.js';
+import { normalizeLeaseDemandCount, requestCodeLeaseForDemand } from './codeLeaseDemand.js';
 import {
   asArray,
   unwrapList,
@@ -59,6 +60,16 @@ export function createEntryForm(ctx) {
   const tagheLabel = $('taghe-label');
   const tagheCode = $('taghe-code');
   const tagheHint = $('taghe-hint');
+  const leaseDemand = document.createElement('div');
+  leaseDemand.className = 'lease-demand';
+  leaseDemand.innerHTML = `<label>تعداد کد موردنیاز
+    <input data-role="lease-count" type="text" maxlength="3" pattern="[0-9۰-۹٠-٩]*" value="1" inputmode="numeric">
+  </label><button type="button" class="btn" data-role="lease-request">درخواست کد آفلاین</button>
+  <small>حداکثر ۱۰۰ کد در هر درخواست.</small>`;
+  const leaseHost = element.querySelector('.taghe-card') || form;
+  leaseHost.appendChild(leaseDemand);
+  const leaseCountInput = leaseDemand.querySelector('[data-role="lease-count"]');
+  const leaseRequestButton = leaseDemand.querySelector('[data-role="lease-request"]');
   const resubmitBanner = $('resubmit-banner');
   const resubmitText = $('resubmit-text');
   const errorBox = $('error');
@@ -314,7 +325,7 @@ export function createEntryForm(ctx) {
   function preferFullChelle(chelle) {
     if (!chelle) return null;
     if (chelle.id > 0) {
-      const full = state.chelles.find((item) => item.id === chelle.id);
+      const full = state.chelles.find((item) => item.id === chelle.id && sameText(item.machine, state.machine));
       if (full) return full;
     }
     return chelle;
@@ -326,7 +337,7 @@ export function createEntryForm(ctx) {
   }
 
   function pushUniqueChelle(list, rawChelle) {
-    if (!rawChelle) return;
+    if (!rawChelle || (rawChelle.machine && !sameText(rawChelle.machine, state.machine))) return;
     const chelle = preferFullChelle(rawChelle);
     if (chelle.id > 0) {
       const index = list.findIndex((item) => item.id === chelle.id);
@@ -372,7 +383,7 @@ export function createEntryForm(ctx) {
     if (!list.length && state.chelle && state.chelle.podOptions.length) {
       list = state.chelle.podOptions.map((option) => normalizePodOption({ ...option, machine, chelle_id: chelleId }));
     }
-    if (extraHambaft) {
+    if (extraHambaft && (state.resubmit || !list.some((option) => sameText(option.hambaft, extraHambaft)))) {
       /* A rejected roll's saved ham_pod must always stay selectable, even when
        * the snapshot marks that weft option as exhausted / non-selectable. */
       if (list.some((option) => sameText(option.hambaft, extraHambaft))) {
@@ -458,7 +469,11 @@ export function createEntryForm(ctx) {
     const lastRoll = lastRollFor(canonical);
     state.lastRoll = lastRoll;
     const list = buildMachineChelles(canonical, null);
-    const preferred = pickLastRollChelle(list, lastRoll) || list.find((chelle) => chelle.id === state.chelleId) || list[0] || null;
+    const activeId = Number(state.machines.find((item) => sameText(item.machine, canonical))?.active_chelle?.chelle_id);
+    const active = list.find((item) => item.id === activeId && item.warp_balance > 0 && item.weft_balance > 0 &&
+      state.podOptions.some((option) => sameText(option.machine, canonical) && option.chelle_id === activeId &&
+        option.selectable !== false && option.available > 0));
+    const preferred = active || pickLastRollChelle(list, lastRoll) || list[0] || null;
     const product = pickLastRollProduct(state.products, lastRoll);
     if (lastRoll) kalaSelect.value = product ? String(product.id) : '';
     selectChelle(preferred, lastRollChelleMatches(lastRoll, preferred) ? lastRoll : null);
@@ -503,6 +518,37 @@ export function createEntryForm(ctx) {
       return false;
     }
   }
+
+  leaseRequestButton.addEventListener('click', async () => {
+    let count;
+    try {
+      count = normalizeLeaseDemandCount(leaseCountInput.value);
+    } catch (err) {
+      toast(err.message, 'error');
+      leaseCountInput.focus();
+      return;
+    }
+    if (navigator.onLine === false) {
+      toast('برای دریافت کد به اینترنت وصل شوید؛ درخواست رزرو ثبت نشد.', 'error');
+      return;
+    }
+    if (typeof services.requestCodeLease !== 'function') {
+      toast('درخواست کد در دسترس نیست.', 'error');
+      return;
+    }
+    leaseRequestButton.disabled = true;
+    try {
+      const lease = await requestCodeLeaseForDemand({ db, requestCodeLease: services.requestCodeLease, count });
+      state.lease = await db.getActiveLease('production_roll');
+      updateTagheCard();
+      if (ctx.refreshShell) ctx.refreshShell();
+      toast(`بازه ${lease.start_code} تا ${lease.end_code} در دسترس این دستگاه است.`, 'success');
+    } catch (err) {
+      toast((err && err.message) || 'دریافت بازه کد انجام نشد؛ می‌توانید همین درخواست را دوباره بفرستید.', 'error');
+    } finally {
+      leaseRequestButton.disabled = false;
+    }
+  });
 
   /* --------------------------------------------------------------- actions */
 

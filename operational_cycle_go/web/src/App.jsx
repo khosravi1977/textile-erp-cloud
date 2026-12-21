@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import BasicDataManager from './BasicDataManager.jsx';
 import SalonRollSearch from './SalonRollSearch.jsx';
 import SalonCoordinator from './SalonCoordinator.jsx';
+import SalonSessions from './SalonSessions.jsx';
 import ChelleBeamSelect from './ChelleBeamSelect.jsx';
 import { monetaryColumnTotals } from './reportTotals.js';
 import { normalizeNumericInput } from './numericInput.js';
@@ -496,11 +497,6 @@ function App() {
         <p>سیکل عملیاتی Go</p>
 
         <nav>{visibleTabs.map(([id, label]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => {
-          if (id === 'offline-salon') {
-            const prefix = window.location.pathname.startsWith('/operational/') ? '/operational' : '';
-            window.location.assign(`${prefix}/offline-salon/?install=1`);
-            return;
-          }
           setTab(id);
         }}>{label}</button>)}</nav>
 
@@ -566,6 +562,7 @@ function ActiveTab({ tab, lookups, notify, refreshLookups }) {
   switch (tab) {
 
     case 'advisor': return <OperationalAdvisor />;
+    case 'offline-salon': return <SalonSessions api={api} install />;
 
     case 'initial': return <InitialData lookups={lookups} refresh={refreshLookups} notify={notify} />;
 
