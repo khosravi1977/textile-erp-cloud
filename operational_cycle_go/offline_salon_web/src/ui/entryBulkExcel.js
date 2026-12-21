@@ -101,7 +101,9 @@ export async function bulkSubmitExcelRowsToEntry(deps, rows) {
       }
       if (!result || result.ok === false) {
         const code = result && result.code;
-        const reason = code === 'LEASE_EXHAUSTED'
+        const reason = code === 'STOCK_INSUFFICIENT' || code === 'CHELLE_MISMATCH'
+          ? 'stock'
+          : code === 'LEASE_EXHAUSTED'
           ? 'lease-exhausted'
           : code === 'LEASE_CHANGED'
             ? 'lease-changed'

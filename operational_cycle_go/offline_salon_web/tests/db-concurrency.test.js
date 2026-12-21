@@ -12,7 +12,7 @@ describe('SQLite worker concurrent requests', () => {
   let warning;
   const draft = {
     machine: '5', kala_id: 12, kala: 'پارچه', metr: 100, weight: 41,
-    ham_pod: 'پود', ham_chelle: 'چله', shom_chelle: '200',
+    ham_pod: 'پود', ham_chelle: 'چله', shom_chelle: '200', chelle_id: 21,
     tar_percent: 60, pod_percent: 40, tarikh: '1405/09/27',
   };
 
@@ -39,6 +39,10 @@ describe('SQLite worker concurrent requests', () => {
     await import('../src/db/db.worker.js');
     const initialized = await rpc('init');
     expect(initialized.storageMode).toBe('memory');
+    await rpc('replaceRefSnapshot', [{ chelles: [{
+      ...draft, warp_balance: 500, weft_balance: 500,
+      pod_options: [{ hambaft: draft.ham_pod, available: 500 }],
+    }] }]);
     await rpc('ensureLocalLease', [{
       lease_id: 'concurrency-test', device_id: 'isolated-test-device',
       start_code: 100, end_code: 199, next_code: 100,
@@ -90,5 +94,34 @@ describe('SQLite worker concurrent requests', () => {
     expect(ok).toMatchObject({ ok: true, roll_code: before.next_code });
     const after = await rpc('getActiveLease');
     expect(after.next_code).toBe(before.next_code + 1);
+  }, 60000);
+
+  it('keeps the next Excel code and rejected original when stock runs out', async () => {
+    const record = { ...draft, machine: '13', chelle_id: 9, shom_chelle: '3713', ham_pod: '85160',
+      weight: 20, tar_percent: 40, pod_percent: 60 };
+    const snapshot = (warp, weft) => rpc('replaceRefSnapshot', [{ chelles: [{
+      ...record, warp_balance: warp, weft_balance: weft,
+      pod_options: [{ hambaft: record.ham_pod, available: weft }],
+    }] }]);
+    const before = await rpc('getActiveLease');
+    await snapshot(6.13, 143.55);
+    const blocked = await rpc('allocateCodeAndEnqueue', [record, before.next_code]);
+    expect(blocked).toMatchObject({ ok: false, code: 'STOCK_INSUFFICIENT' });
+    expect(blocked.message).toContain('6.130');
+    expect(blocked.message).toContain('8.000');
+    expect((await rpc('getActiveLease')).next_code).toBe(before.next_code);
+    await snapshot(20, 12);
+    const attempts = await Promise.all(Array.from({ length: 4 }, () => rpc('allocateCodeAndEnqueue', [record])));
+    const accepted = attempts.filter((result) => result.ok);
+    expect(accepted).toHaveLength(1);
+    expect(attempts.filter((result) => result.code === 'STOCK_INSUFFICIENT')).toHaveLength(3);
+    expect((await rpc('getActiveLease')).next_code).toBe(before.next_code + 1);
+    const uuid = accepted[0].client_uuid;
+    await rpc('applySyncResults', [[{ client_uuid: uuid, status: 'rejected', error_code: 'STOCK_INSUFFICIENT' }]]);
+    await snapshot(20, 7.3);
+    expect(await rpc('resubmitRejected', [uuid, record])).toMatchObject({ ok: false, code: 'STOCK_INSUFFICIENT' });
+    await snapshot(20, 12);
+    expect(await rpc('resubmitRejected', [uuid, record])).toMatchObject({ ok: true, roll_code: before.next_code });
+    expect((await rpc('getActiveLease')).next_code).toBe(before.next_code + 1);
   }, 60000);
 });

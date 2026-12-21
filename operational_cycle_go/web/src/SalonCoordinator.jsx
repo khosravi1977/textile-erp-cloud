@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import SalonSessions from './SalonSessions.jsx';
+import SalonReconciliation from './SalonReconciliation.jsx';
 
 const number = value => value == null ? '—' : new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 3 }).format(value);
 
@@ -43,10 +45,12 @@ export default function SalonCoordinator({ api }) {
       if (!open) refresh();
     }}>هماهنگ‌کننده کد طاقه و نخ شعب آفلاین</button>
     {open && <div id="salon-coordination">
+      <SalonSessions api={api} />
       <p>کد رزروشده، تولید قطعی نیست. کدهای هنوز دریافت‌نشده تا تعیین تکلیف شعبه به دستگاه دیگری واگذار نمی‌شوند.</p>
       <button type="button" onClick={refresh} disabled={loading}>{loading ? 'در حال بررسی...' : 'بررسی دوباره'}</button>
       {error && <p role="alert">{error}</p>}
       {data && <>
+        <SalonReconciliation api={api} />
         <p>کد آزاد بعدی پس از بررسی سالن و رزروها: <strong>{number(data.next_free_code)}</strong></p>
         <p>ابتدا مانده همان شعبه و سپس اولین شکاف آزادِ تأییدشده استفاده می‌شود. کدهای تاریخیِ تأییدنشده دوباره تخصیص نمی‌یابند.</p>
         {data.review_gap_start > 0 && <section aria-label="بررسی شکاف تاریخی">
@@ -55,14 +59,15 @@ export default function SalonCoordinator({ api }) {
           <label><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> بررسی کردم؛ این کدها قبلاً به طاقه واقعی اختصاص نیافته‌اند و قابل تخصیص هستند.</label>
           <button type="button" disabled={!reviewed || loading} onClick={approveGap}>ثبت تأیید مدیر برای تخصیص این شکاف</button>
         </section>}
-        <h3>پیگیری کدهای شعب</h3>
+        <h3>بازه‌های رزرو کد طاقه</h3>
+        <p>{number(data.leases.length)} بازه برای {number(new Set(data.leases.map(lease => lease.device_id)).size)} دستگاه ثبت شده است. هر دستگاه می‌تواند چند بازه داشته باشد.</p>
         <div className="table-wrap"><table>
           <thead><tr><th>شعبه / دستگاه</th><th>کاربر</th><th>بازه رزروشده</th><th>ردیف تولید فعلی</th><th>بدون ردیف فعلی در سالن</th><th>وضعیت</th></tr></thead>
           <tbody>{data.leases.map(lease => <tr key={lease.lease_id}>
-            <td>{lease.label || lease.device_id}</td><td>{lease.username}</td>
+            <td>{lease.label} <bdi dir="ltr">{lease.device_id.slice(-8)}</bdi></td><td>{lease.username}</td>
             <td>{number(lease.start_code)} تا {number(lease.end_code)}</td>
             <td>{number(lease.registered)}</td><td>{number(lease.without_current_roll)}</td>
-            <td>{lease.status === 'active' ? 'فعال' : lease.status === 'revoked' ? 'لغوشده؛ نیازمند پیگیری' : 'پایان تخصیص'}</td>
+            <td>{lease.status === 'active' ? 'رزرو معتبر' : lease.status === 'revoked' ? 'لغوشده؛ نیازمند پیگیری' : 'پایان تخصیص'}</td>
           </tr>)}</tbody>
         </table></div>
         {data.leases.length === 0 && <p>رزرو آفلاینی ثبت نشده است.</p>}
@@ -72,7 +77,9 @@ export default function SalonCoordinator({ api }) {
           <thead><tr><th>ماشین</th><th>چله</th><th>مانده تار مبدا kg</th><th>مانده پود kg</th><th>کسری هم‌بافت پود kg</th><th>رزرو پود شعب kg</th><th>پود آزاد آنلاین kg</th><th>کنترل موجودی و رزرو کل ماشین</th></tr></thead>
           <tbody>{data.stock.map(item => <tr key={`${item.machine}:${item.chelle_id}:${item.shom_chelle}`}>
             <td>{item.machine}</td><td>{item.shom_chelle}</td><td>{number(item.warp_balance)}</td>
-            <td>{number(item.weft_balance)}</td><td>{number(item.weft_shortage)}</td><td>{number(item.weft_locked)}</td><td>{number(item.weft_unreserved)}</td>
+            <td>{number(item.weft_balance)}</td><td>{number(item.weft_shortage)}
+              {item.batch_shortages?.map(batch => <div key={batch.hambaft}><bdi>{batch.hambaft || 'بدون هم‌بافت'}</bdi>: {number(batch.kg)} کیلو</div>)}
+            </td><td>{number(item.weft_locked)}</td><td>{number(item.weft_unreserved)}</td>
             <td>{item.issue || (item.balanced ? 'تراز' : 'نیازمند بررسی')}</td>
           </tr>)}</tbody>
         </table></div>

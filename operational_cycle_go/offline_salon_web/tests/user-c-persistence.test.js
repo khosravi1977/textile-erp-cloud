@@ -14,7 +14,7 @@ describe('user C fallback persistence failure', () => {
   let warning;
   const draft = {
     machine: '5', kala_id: 12, kala: 'پارچه آزمایشی', metr: 100, weight: 41,
-    ham_pod: 'پود آزمایشی', ham_chelle: 'چله آزمایشی', shom_chelle: '200',
+    ham_pod: 'پود آزمایشی', ham_chelle: 'چله آزمایشی', shom_chelle: '200', chelle_id: 21,
     tar_percent: 60, pod_percent: 40, tarikh: '1405/09/27',
   };
 
@@ -80,6 +80,10 @@ describe('user C fallback persistence failure', () => {
     warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await import('../src/db/db.worker.js');
     expect((await rpc('init')).storageMode).toBe('memory-idb');
+    await rpc('replaceRefSnapshot', [{ chelles: [{
+      ...draft, warp_balance: 500, weft_balance: 500,
+      pod_options: [{ hambaft: draft.ham_pod, available: 500 }],
+    }] }]);
     await rpc('ensureLocalLease', [{
       lease_id: 'persistence-fault-test', device_id: 'isolated-user-c',
       start_code: 700, end_code: 799, next_code: 700,

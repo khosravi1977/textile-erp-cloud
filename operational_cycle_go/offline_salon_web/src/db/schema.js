@@ -1,7 +1,13 @@
 /* Local SQLite schema (plan §4). All DDL lives here and is executed by the DB
  * worker only. `schema_version` is stored in `sync_meta` for future migrations. */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+
+const chelleTable = `CREATE TABLE IF NOT EXISTS ref_chelles (
+  chelle_id INTEGER NOT NULL, shom_chelle TEXT, hambaft TEXT, machine TEXT NOT NULL, weight REAL,
+  warp_balance REAL, weft_balance REAL, weft_shortage REAL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (chelle_id, machine)
+)`;
 
 export const SCHEMA_STATEMENTS = Object.freeze([
   `CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -12,10 +18,7 @@ export const SCHEMA_STATEMENTS = Object.freeze([
   `CREATE TABLE IF NOT EXISTS ref_machine_last_roll (
     machine TEXT PRIMARY KEY, roll_json TEXT, updated_at TEXT NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS ref_chelles (
-    chelle_id INTEGER PRIMARY KEY, shom_chelle TEXT, hambaft TEXT, machine TEXT, weight REAL,
-    warp_balance REAL, weft_balance REAL, weft_shortage REAL, updated_at TEXT NOT NULL
-  )`,
+  chelleTable,
   `CREATE TABLE IF NOT EXISTS ref_pod_options (
     machine TEXT NOT NULL, chelle_id INTEGER NOT NULL, hambaft TEXT NOT NULL,
     yarn TEXT, owner TEXT, balance REAL, available REAL, selectable INTEGER NOT NULL DEFAULT 0,
@@ -71,6 +74,22 @@ export function applySchema(db) {
   for (const statement of SCHEMA_STATEMENTS) db.exec(statement);
   if (!db.selectObjects('PRAGMA table_info(code_leases)').some(column => column.name === 'username')) {
     db.exec("ALTER TABLE code_leases ADD COLUMN username TEXT NOT NULL DEFAULT ''");
+  }
+  if (!db.selectObjects('PRAGMA table_info(ref_chelles)').some(column => column.name === 'machine' && column.pk > 0)) {
+    db.exec('SAVEPOINT migrate_machine_chelles');
+    try {
+      db.exec('ALTER TABLE ref_chelles RENAME TO ref_chelles_v2');
+      db.exec(chelleTable);
+      db.exec(`INSERT INTO ref_chelles(chelle_id,shom_chelle,hambaft,machine,weight,warp_balance,weft_balance,weft_shortage,updated_at)
+               SELECT chelle_id,shom_chelle,hambaft,COALESCE(machine,''),weight,warp_balance,weft_balance,weft_shortage,updated_at
+               FROM ref_chelles_v2`);
+      db.exec('DROP TABLE ref_chelles_v2');
+      db.exec('RELEASE migrate_machine_chelles');
+    } catch (error) {
+      db.exec('ROLLBACK TO migrate_machine_chelles');
+      db.exec('RELEASE migrate_machine_chelles');
+      throw error;
+    }
   }
   db.exec({
     sql: `INSERT INTO sync_meta(key, value) VALUES('schema_version', ?)

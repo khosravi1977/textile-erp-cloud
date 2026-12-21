@@ -1,4 +1,5 @@
 import { sameText } from './formulaHelper.js';
+import { canonicalMachine } from '../db/refs.js';
 
 const CONSUMING_STATUSES = new Set(['pending', 'sending', 'synced']);
 const UNSYNCED_STATUSES = new Set(['pending', 'sending']);
@@ -16,7 +17,7 @@ function sameChelleRoll(roll, chelle) {
   if (rollChelleId > 0 && chelleId > 0) return rollChelleId === chelleId;
   const rollShom = roll.shom_chelle ?? roll.shom;
   const chelleShom = chelle.shom_chelle ?? chelle.shom;
-  return sameText(roll.machine, chelle.machine) && sameText(rollShom, chelleShom);
+  return canonicalMachine(roll.machine) === canonicalMachine(chelle.machine) && sameText(rollShom, chelleShom);
 }
 
 function consumedBy(rolls, chelle, sinceMs, statuses) {
@@ -38,7 +39,7 @@ function sumConsumption(rows, percentKey) {
     const weight = Number(row.weight);
     const percent = Number(row[percentKey]);
     if (!Number.isFinite(weight) || !Number.isFinite(percent)) continue;
-    total += (weight * percent) / 100;
+    total += Math.round(weight * percent / 100 * 100) / 100;
   }
   return total;
 }
@@ -53,30 +54,54 @@ export function estimateStock({ chelle, podOptions = [], rolls = [], snapshotLoa
   const warpBalance = Number(chelle.warp_balance ?? chelle.warp);
   const weftBalance = Number(chelle.weft_balance ?? chelle.weft);
   const warpUsed = sumConsumption(rows, 'tar_percent');
-  const weftUsed = sumConsumption(rows, 'pod_percent');
+  const machine = canonicalMachine(chelle.machine);
+  const machineRows = rows.filter((row) => canonicalMachine(row.machine) === machine);
+  const weftUsed = sumConsumption(machineRows, 'pod_percent');
+  const weftRemaining = Number.isFinite(weftBalance) ? round3(Math.max(0, weftBalance - weftUsed)) : null;
 
-  const pod = (podOptions || []).map((option) => {
+  const pod = (podOptions || []).filter((option) =>
+    (!option.machine || canonicalMachine(option.machine) === machine) &&
+    (!option.chelle_id || Number(option.chelle_id) === Number(chelle.chelle_id ?? chelle.id))
+  ).map((option) => {
     const hambaft = String(option.hambaft ?? '');
     const base = Number(option.available ?? option.balance ?? 0);
-    const used = rows
-      .filter((row) => sameText(row.ham_pod, hambaft))
-      .reduce((acc, row) => {
-        const weight = Number(row.weight);
-        const percent = Number(row.pod_percent);
-        if (!Number.isFinite(weight) || !Number.isFinite(percent)) return acc;
-        return acc + (weight * percent) / 100;
-      }, 0);
-    const available = round3(Math.max(0, (Number.isFinite(base) ? base : 0) - used));
+    const used = sumConsumption(machineRows.filter((row) => sameText(row.ham_pod, hambaft)), 'pod_percent');
+    const available = round3(Math.max(0, Math.min(weftRemaining ?? 0, (Number.isFinite(base) ? base : 0) - used)));
     return {
       hambaft,
       available,
-      selectable: option.selectable !== false && available > 0,
+      selectable: option.selectable !== false && option.selectable !== 0 && available > 0,
     };
   });
 
   return {
     warpRemaining: Number.isFinite(warpBalance) ? round3(Math.max(0, warpBalance - warpUsed)) : null,
-    weftRemaining: Number.isFinite(weftBalance) ? round3(Math.max(0, weftBalance - weftUsed)) : null,
+    weftRemaining,
     pod,
   };
+}
+
+export function stockError(payload, context) {
+  const { chelle } = context;
+  if (!chelle || !sameText(chelle.shom_chelle, payload.shom_chelle) ||
+      canonicalMachine(chelle.machine) !== canonicalMachine(payload.machine) ||
+      (payload.chelle_id && Number(payload.chelle_id) !== Number(chelle.chelle_id))) {
+    return { ok: false, code: 'CHELLE_MISMATCH', message: 'چله برای این ماشین در اطلاعات مبدا پیدا نشد؛ اطلاعات را تازه و چله را دوباره انتخاب کنید.' };
+  }
+  const estimate = estimateStock(context);
+  const warp = payload.weight * payload.tar_percent / 100;
+  const weft = payload.weight * payload.pod_percent / 100;
+  const batch = estimate.pod.find((option) => sameText(option.hambaft, payload.ham_pod));
+  const available = batch?.selectable ? batch.available : 0;
+  const shortage = (title, required, remaining) => ({
+    ok: false, code: 'STOCK_INSUFFICIENT',
+    message: `${title} کافی نیست؛ نیاز ${required.toFixed(3)}، مانده ${(remaining ?? 0).toFixed(3)} کیلوگرم. تخصیص و اطلاعات مبدا را بررسی کنید.`,
+  });
+  if (!estimate.warpRemaining || warp > estimate.warpRemaining + 0.000001) {
+    return shortage(`تار چله ${payload.shom_chelle}`, warp, estimate.warpRemaining);
+  }
+  if (!available || weft > available + 0.01) {
+    return shortage(`پود ${payload.ham_pod} ماشین ${payload.machine}`, weft, available);
+  }
+  return null;
 }

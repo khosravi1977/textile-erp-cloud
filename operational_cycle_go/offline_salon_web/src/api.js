@@ -42,7 +42,7 @@ export function createApi(cfg = config) {
   const defaultTimeout = Number(cfg.REQUEST_TIMEOUT_MS) || 20000;
   const sessionTimeout = Number(cfg.SESSION_TIMEOUT_MS) || 15000;
 
-  async function rawRequest(url, { method = 'GET', body, timeout = defaultTimeout, headers = {}, cache } = {}) {
+  async function rawRequest(url, { method = 'GET', body, timeout = defaultTimeout, headers = {}, cache, keepalive } = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       try {
@@ -60,6 +60,7 @@ export function createApi(cfg = config) {
         headers: { Accept: 'application/json', ...headers },
       };
       if (cache) init.cache = cache;
+      if (keepalive) init.keepalive = true;
       if (body !== undefined) {
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(body);
@@ -196,6 +197,11 @@ export function createApi(cfg = config) {
   }
 
   return {
+    postPresence(body) {
+      return request('/offline-salon/presence', {
+        method: 'POST', body, timeout: 8000, keepalive: body.action === 'close',
+      });
+    },
     getSession,
     refreshPortalSession,
     login,

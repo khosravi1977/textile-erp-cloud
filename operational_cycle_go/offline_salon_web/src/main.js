@@ -11,6 +11,7 @@ import { config } from './config.js';
 import { createApi } from './api.js';
 import * as db from './db/db.client.js';
 import { createSyncEngine } from './sync/syncEngine.js';
+import { createSessionLifecycle } from './sessionLifecycle.js';
 
 const swUpdate = {
   supported: false,
@@ -22,7 +23,6 @@ const swUpdate = {
 
 let syncRef = null;
 let starting = false;
-let retryTimer = null;
 let lockHeld = false;
 
 const pwaInstall = {
@@ -141,8 +141,7 @@ function acquireOwnership() {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
   if (!locks || typeof locks.request !== 'function') {
     db.setOwnerState('unsupported');
-    lockHeld = true;
-    return Promise.resolve({ owner: true });
+    return Promise.resolve({ owner: false, unsupported: true });
   }
   return new Promise((resolve) => {
     locks
@@ -204,15 +203,28 @@ function renderBlockedCard(root, message) {
   });
   wrap.appendChild(button);
 
-  if (retryTimer) clearInterval(retryTimer);
-  retryTimer = setInterval(() => {
-    if (lockHeld) {
-      clearInterval(retryTimer);
-      retryTimer = null;
-      return;
-    }
-    start();
-  }, 2500);
+}
+
+function showPaused(root, reopen) {
+  const dialog = document.createElement('dialog');
+  dialog.style.cssText = 'border:0;border-radius:16px;padding:0;max-width:96vw';
+  dialog.setAttribute('aria-label', 'توقف اپ آفلاین سالن');
+  dialog.addEventListener('cancel', event => event.preventDefault());
+  const panel = cardShell(dialog, 'نشست آفلاین متوقف شد', 'درخواست توقف از مدیریت سالن دریافت شد. فرم و صف ارسال شما در این پنجره حفظ شده‌اند.');
+  panel.style.margin = '0';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'باز کردن دوباره برنامه';
+  button.style.cssText = 'padding:12px 20px;border:0;border-radius:10px;background:#176b5b;color:white;font:inherit;cursor:pointer';
+  button.addEventListener('click', () => {
+    dialog.remove();
+    root.inert = false;
+    reopen();
+  }, { once: true });
+  panel.appendChild(button);
+  root.inert = true;
+  document.body.appendChild(dialog);
+  dialog.showModal();
 }
 
 function renderDbErrorCard(root, err) {
@@ -242,13 +254,11 @@ async function start() {
     if (!lockHeld) {
       const ownership = await acquireOwnership();
       if (!ownership.owner) {
-        renderBlockedCard(root, 'این برنامه در تب دیگری باز است؛ همان تب را استفاده کنید');
+        renderBlockedCard(root, ownership.unsupported
+          ? 'برای جلوگیری از ثبت هم‌زمان، برنامه را در نسخه جدید مرورگر و با اتصال امن باز کنید.'
+          : 'برنامه در پنجره دیگری باز است. به همان پنجره برگردید یا آن را ببندید و سپس تلاش دوباره را بزنید.');
         return;
       }
-    }
-    if (retryTimer) {
-      clearInterval(retryTimer);
-      retryTimer = null;
     }
 
     let dbInfo = null;
@@ -267,15 +277,26 @@ async function start() {
     }
 
     const api = createApi(config);
-    const sync = createSyncEngine({ config, api, db, dbInfo });
+    const lifecycle = createSessionLifecycle({
+      api, deviceId: dbInfo.deviceId,
+      onStart: () => sync.start(),
+      onPause: reopen => {
+        sync.stop();
+        showPaused(root, reopen);
+      },
+    });
+    const sync = createSyncEngine({ config, api: lifecycle.syncApi, db, dbInfo });
     syncRef = sync;
     if (swUpdate.available) sync.setUpdateAvailable(true);
 
-    const services = { config, api, db, sync, swUpdate };
+    const services = {
+      config, api, db, sync, swUpdate,
+      requestCodeLease: payload => lifecycle.syncApi.requestCodeLease(payload),
+      onAuthenticated: lifecycle.authenticate,
+    };
     const { mountApp } = await import('./ui/app.js');
     if (typeof mountApp !== 'function') throw new Error('mountApp export missing');
-    mountApp(root, services);
-    sync.start();
+    await mountApp(root, services);
   } catch (err) {
     console.error('[boot] failed', err);
     const root2 = document.getElementById('app');

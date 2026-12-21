@@ -221,13 +221,13 @@ func (a *app) buildOfflineSalonSnapshot(deviceID string) (offlineSnapshot, error
 		return snapshot, err
 	}
 	type chelleKey struct {
-		id   int64
-		shom string
+		id            int64
+		machine, shom string
 	}
 	seenChelle := map[chelleKey]bool{}
 	chelleIDs := []int64{}
 	addChelle := func(row offlineChelleRow, machine string) error {
-		key := chelleKey{id: row.ID, shom: strings.ToLower(strings.TrimSpace(row.Shom))}
+		key := chelleKey{id: row.ID, machine: machine, shom: strings.ToLower(strings.TrimSpace(row.Shom))}
 		if seenChelle[key] {
 			return nil
 		}

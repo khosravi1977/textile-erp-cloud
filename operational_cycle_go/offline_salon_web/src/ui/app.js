@@ -255,6 +255,7 @@ export async function mountApp(root, services) {
     return;
   }
   if (!auth) return;
+  if (services.onAuthenticated) services.onAuthenticated(auth.user);
 
   root.innerHTML = SHELL;
   const $ = (role) => root.querySelector(`[data-role="${role}"]`);

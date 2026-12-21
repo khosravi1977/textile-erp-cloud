@@ -26,6 +26,11 @@ const offlineNextSalonCodeSQL = `SELECT MAX(code_value)+1 FROM (
 
 func (a *app) migrateOfflineSalon() error {
 	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS offline_salon_sessions (
+			session_id TEXT PRIMARY KEY, device_id TEXT NOT NULL, username TEXT NOT NULL,
+			last_seen_at TEXT NOT NULL, state TEXT NOT NULL, stopped_by TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_salon_session_presence ON offline_salon_sessions(state, last_seen_at)`,
 		`CREATE TABLE IF NOT EXISTS salon_code_history (code INTEGER PRIMARY KEY, first_seen_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS salon_code_gap_approvals (start_code INTEGER NOT NULL, end_code INTEGER NOT NULL, approved_by TEXT NOT NULL, approved_at TEXT NOT NULL, PRIMARY KEY(start_code,end_code))`,
 		`CREATE TABLE IF NOT EXISTS offline_devices (

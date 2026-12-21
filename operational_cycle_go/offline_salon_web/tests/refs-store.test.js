@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SCHEMA_STATEMENTS } from '../src/db/schema.js';
+import { applySchema, SCHEMA_STATEMENTS } from '../src/db/schema.js';
 import { listRefsForMachine, replaceRefSnapshot } from '../src/db/refs.js';
 
 /* Node 22.13+ ships node:sqlite. Resolve through process.getBuiltinModule so
@@ -84,6 +84,34 @@ function sampleSnapshot() {
 }
 
 describe('offline reference store', () => {
+  it('migrates the old beam key without losing queued work, then stores separate weft per machine', () => {
+    const { raw, db } = openDatabase();
+    raw.exec(`DROP TABLE ref_chelles;
+      CREATE TABLE ref_chelles(chelle_id INTEGER PRIMARY KEY, shom_chelle TEXT, hambaft TEXT, machine TEXT,
+        weight REAL, warp_balance REAL, weft_balance REAL, weft_shortage REAL, updated_at TEXT NOT NULL);
+      INSERT INTO ref_chelles VALUES(9,'3713','warp','13',432.9,6.13,143.55,0,'before');
+      INSERT INTO outbox(client_uuid,payload_json,payload_hash,created_at,updated_at) VALUES('keep-me','{}','hash','before','before');
+      INSERT INTO code_leases(lease_id,device_id,start_code,end_code,next_code) VALUES('lease','device',372,396,392)`);
+    applySchema(db);
+    applySchema(db);
+    expect(listRefsForMachine(db, '13').chelles[0]).toMatchObject({ chelle_id: 9, warp_balance: 6.13, weft_balance: 143.55 });
+    const chelles = ['13', '15'].map((machine, index) => ({
+      machine, chelle_id: 9, shom_chelle: '3713', warp_balance: 6.13, weft_balance: index ? 3 : 143.55,
+      pod_options: [{ hambaft: '85160', available: index ? 3 : 143.55 }],
+    }));
+    replaceRefSnapshot(db, { machines: [{ machine: '13' }, { machine: '15' }], chelles });
+    expect(listRefsForMachine(db).chelles).toHaveLength(2);
+    for (const [machine, expected] of [['۱۳', 143.55], ['15', 3]]) {
+      const refs = listRefsForMachine(db, machine);
+      expect(refs.chelles).toHaveLength(1);
+      expect(refs.chelles[0]).toMatchObject({ warp_balance: 6.13, weft_balance: expected });
+      expect(refs.podOptions[0].available).toBe(expected);
+    }
+    expect(db.selectObject('SELECT client_uuid,status FROM outbox')).toEqual({ client_uuid: 'keep-me', status: 'pending' });
+    expect(db.selectObject('SELECT next_code FROM code_leases').next_code).toBe(392);
+    raw.close();
+  });
+
   it('returns the whole snapshot when no machine is selected', () => {
     const { db } = openDatabase();
     const counts = replaceRefSnapshot(db, sampleSnapshot());

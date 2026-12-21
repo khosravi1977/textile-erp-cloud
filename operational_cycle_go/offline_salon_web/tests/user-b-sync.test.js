@@ -33,6 +33,8 @@ async function createHarness() {
     getRefSnapshotMeta: vi.fn(async () => ({
       deviceId: 'isolated-user-b', storageMode: 'test', snapshotVersion: 'snapshot-user-b',
       snapshotLoadedAt: new Date().toISOString(),
+      backoffUntil: meta.get('backoff_until'), lastSyncError: meta.get('last_sync_error'),
+      syncAttempts: meta.get('sync_attempts'),
     })),
     getMeta: vi.fn(async (key) => meta.get(key)),
     setMeta: vi.fn(async (key, value) => meta.set(key, value)),
@@ -158,6 +160,10 @@ describe('isolated user B: interrupted offline synchronization', () => {
     expect(acceptedRecords.size).toBe(1);
     expect(engine.getState().backoffUntil).toBeGreaterThan(Date.now());
     await expect(engine.requestSync('enqueue')).resolves.toEqual({ skipped: 'backoff' });
+    expect(api.postSync).toHaveBeenCalledTimes(1);
+    engine.stop();
+    engine.start();
+    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
     expect(api.postSync).toHaveBeenCalledTimes(1);
     await engine.requestSync('manual');
     expect(api.postSync).toHaveBeenCalledTimes(2);

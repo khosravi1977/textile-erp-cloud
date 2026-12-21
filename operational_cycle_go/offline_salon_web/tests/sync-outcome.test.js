@@ -115,6 +115,21 @@ describe('manual sync outcome reporting', () => {
     expect(pending).toMatchObject({ ok: true, status: 'done', synced: 0, rejected: 0, pending: 1 });
   });
 
+  it('applies only the first receipt for a submitted record and ignores foreign receipts', async () => {
+    const { engine, api, db, rows, navigatorState } = await createHarness();
+    api.postSync.mockImplementationOnce(async (batch) => ({ results: [
+      { client_uuid: batch.records[0].client_uuid, status: 'synced', server_id: 17 },
+      { client_uuid: batch.records[0].client_uuid, status: 'rejected', error_code: 'CONFLICT' },
+      { client_uuid: 'another-queue-record', status: 'synced', server_id: 99 },
+    ] }));
+    navigatorState.onLine = true;
+    await engine.requestSync('manual');
+    expect(db.applySyncResults).toHaveBeenCalledWith([
+      expect.objectContaining({ client_uuid: rows[0].client_uuid, status: 'synced', server_id: 17 }),
+    ]);
+    expect(rows[0].status).toBe('synced');
+  });
+
   it('reports an expired session as auth instead of success', async () => {
     const { engine, navigatorState } = await createHarness({
       session: { ok: false, authRequired: true, message: 'نشست منقضی شد' },

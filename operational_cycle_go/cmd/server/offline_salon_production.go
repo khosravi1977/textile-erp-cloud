@@ -50,10 +50,10 @@ func applyOfflineProductionRoll(a *app, ctx offlineEntityContext, rec offlineSyn
 		return reject("VALIDATION_FAILED", machineErr.Error())
 	}
 	kala, kalaErr := a.nameByID("kala_name", "id_kala_name", "name_kala_name", p.KalaID)
-	p.HamPod = strings.TrimSpace(p.HamPod)
-	p.HamChelle = strings.TrimSpace(p.HamChelle)
-	p.ShomChelle = strings.TrimSpace(p.ShomChelle)
-	if kalaErr != nil || p.Metr <= 0 || p.Weight <= 0 || machine == "" || p.HamPod == "" || p.HamChelle == "" || p.ShomChelle == "" {
+	p.HamPod = machineDigits(p.HamPod)
+	p.HamChelle = machineDigits(p.HamChelle)
+	p.ShomChelle = machineDigits(p.ShomChelle)
+	if kalaErr != nil || !finiteSalonNumber(p.Metr) || !finiteSalonNumber(p.Weight) || p.Metr <= 0 || p.Weight <= 0 || machine == "" || p.HamPod == "" || p.HamChelle == "" || p.ShomChelle == "" {
 		return reject("VALIDATION_FAILED", "اطلاعات تولید کامل نیست")
 	}
 
@@ -110,7 +110,10 @@ func applyOfflineProductionRoll(a *app, ctx offlineEntityContext, rec offlineSyn
 	if formulaErr != nil {
 		return offlineRecordOutcome{}, formulaErr
 	}
-	if !formulaIsValid(p.TarPercent, p.PodPercent) && known.Configured {
+	if !formulaIsValid(p.TarPercent, p.PodPercent) {
+		if p.TarPercent != 0 || p.PodPercent != 0 {
+			return reject("VALIDATION_FAILED", "جمع درصد تار و پود باید دقیقاً ۱۰۰ باشد")
+		}
 		p.TarPercent, p.PodPercent = known.TarPercent, known.PodPercent
 	}
 	if !known.Configured && !p.FormulaConfirmed {
@@ -123,7 +126,7 @@ func applyOfflineProductionRoll(a *app, ctx offlineEntityContext, rec offlineSyn
 	if !formulaIsValid(p.TarPercent, p.PodPercent) {
 		return reject("VALIDATION_FAILED", "جمع درصد تار و پود باید دقیقاً ۱۰۰ باشد")
 	}
-	if p.TarPercent <= 0 || p.PodPercent <= 0 {
+	if !finiteSalonNumber(p.TarPercent) || !finiteSalonNumber(p.PodPercent) || p.TarPercent <= 0 || p.PodPercent <= 0 {
 		return reject("VALIDATION_FAILED", "برای ثبت طاقه، درصد مصرف تار و پود هر دو باید بیشتر از صفر باشند")
 	}
 
@@ -151,21 +154,24 @@ func applyOfflineProductionRoll(a *app, ctx offlineEntityContext, rec offlineSyn
 	if err != nil {
 		return offlineRecordOutcome{}, err
 	}
-	if before.warpBalance <= salonWeftEpsilon {
-		return reject("STOCK_INSUFFICIENT", "مانده تار این چله صفر است؛ پیش از ثبت، چله را بررسی کنید")
+	warpRequired, weftRequired, requirementsValid := salonMaterialRequirements(p.Weight, p.TarPercent, p.PodPercent)
+	if !requirementsValid {
+		return reject("VALIDATION_FAILED", "مقدار وزن یا فرمول مصرف معتبر نیست")
 	}
-	if p.Weight*p.TarPercent/100 > before.warpBalance+salonWeftEpsilon {
-		return reject("STOCK_INSUFFICIENT", fmt.Sprintf("مانده تار این چله برای وزن طاقه کافی نیست؛ مانده %.3f کیلوگرم", before.warpBalance))
+	warpDecision := decideSalonStock(warpRequired, math.Max(before.warpBalance, 0), 0, salonWeftEpsilon)
+	if !warpDecision.Allowed {
+		return reject("STOCK_INSUFFICIENT", salonStockDeficitMessage("تار چله "+shom, warpDecision))
 	}
 	if before.weftBalance() <= salonWeftEpsilon {
 		return reject("STOCK_INSUFFICIENT", "مانده پود این ماشین و چله صفر است؛ ابتدا نخ پود را تخصیص دهید")
 	}
-	allowed, available, err := a.checkOfflineSalonWeftTx(tx, before, ctx.DeviceID, machine, chelleID, shom, p.HamPod, p.Weight*p.PodPercent/100)
+	allowed, available, err := a.checkOfflineSalonWeftTx(tx, before, ctx.DeviceID, machine, chelleID, shom, p.HamPod, weftRequired)
 	if err != nil {
 		return offlineRecordOutcome{}, err
 	}
-	if !allowed {
-		return reject("STOCK_INSUFFICIENT", fmt.Sprintf("مانده هم‌بافت پود روی این ماشین و چله کافی نیست؛ مانده قابل استفاده %.3f کیلوگرم", available))
+	weftDecision := decideSalonStock(weftRequired, available, 0, salonWeightToleranceKg)
+	if !allowed || !weftDecision.Allowed {
+		return reject("STOCK_INSUFFICIENT", salonStockDeficitMessage("هم‌بافت پود "+p.HamPod+" روی ماشین "+machine, weftDecision))
 	}
 	if err := a.saveChelleFormulaTx(tx, chelleFormula{
 		ChelleID: chelleID, Machine: machine, ShomChelle: shom, Kala: kala,

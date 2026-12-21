@@ -179,11 +179,38 @@ func (a *app) offlineCoordinationStock(tx *sql.Tx) ([]record, error) {
 		if err != nil {
 			return nil, err
 		}
+		var shortages []record
+		if stock.weftShortage > salonWeftEpsilon {
+			shortages, err = a.offlineBatchShortages(tx, item.machine, item.chelleID, item.shom)
+			if err != nil {
+				return nil, err
+			}
+		}
 		items = append(items, record{"machine": item.machine, "chelle_id": item.chelleID, "shom_chelle": item.shom,
-			"warp_balance": roundKilogram(stock.warpBalance), "weft_balance": roundKilogram(stock.weftBalance()),
+			"batch_shortages": shortages,
+			"warp_balance":    roundKilogram(stock.warpBalance), "weft_balance": roundKilogram(stock.weftBalance()),
 			"weft_shortage": roundKilogram(stock.weftShortage),
 			"weft_locked":   roundKilogram(locks.Total), "weft_unreserved": roundKilogram(math.Max(0, stock.weftBalance()-locks.Total)),
 			"balanced": !conflict && stock.weftShortage <= salonWeightToleranceKg && stock.warpBalance >= -salonWeightToleranceKg && stock.weftBalance() >= -salonWeightToleranceKg})
 	}
 	return items, nil
+}
+
+func (a *app) offlineBatchShortages(tx *sql.Tx, machine string, chelleID int64, shom string) ([]record, error) {
+	query, args := salonWeftBalances(machine, chelleID, shom)
+	rows, err := a.salonWeftLockRows(tx, query+`SELECT hambaft, -balance FROM balances WHERE balance < ? ORDER BY balance, hambaft`, append(args, -salonWeftEpsilon)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var shortages []record
+	for rows.Next() {
+		var batch string
+		var kg float64
+		if err := rows.Scan(&batch, &kg); err != nil {
+			return nil, err
+		}
+		shortages = append(shortages, record{"hambaft": batch, "kg": roundKilogram(kg)})
+	}
+	return shortages, rows.Err()
 }

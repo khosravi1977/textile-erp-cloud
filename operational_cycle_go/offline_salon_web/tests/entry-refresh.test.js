@@ -154,6 +154,13 @@ describe('entry reference refresh', () => {
     };
   }
 
+  it('uses the selected machine when two references share a beam id', async () => {
+    references.machines[0].recent_chelles = [{ chelle_id: 20, shom_chelle: '200' }];
+    references.chelles.unshift({ chelle_id: 20, machine: '15', shom_chelle: '200', hambaft: 'other', weft_balance: 1 });
+    const { fields } = await openForm({ manualSelection: false });
+    expect(fields.ham_chelle.value).toBe('تار قدیمی');
+  });
+
   it('auto-fills product, beam, warp, weft and percentages from the previous roll', async () => {
     usePreviousRollReferences();
     const { fields } = await openForm({ manualSelection: false });
@@ -167,6 +174,24 @@ describe('entry reference refresh', () => {
       expect.objectContaining({ shomChelle: '200', hamChelle: 'تار قبلی', hamPod: 'پود قبلی' }),
       expect.any(String)
     );
+  });
+
+  it('prefers the current beam when the source has assigned stock since the last roll', async () => {
+    usePreviousRollReferences();
+    references.podOptions.push({ machine: '5', chelle_id: 21, hambaft: 'فعال', available: 60, selectable: true });
+    const { fields } = await openForm({ manualSelection: false });
+    expect(fields.chelle_id.value).toBe('21');
+    expect(fields.ham_chelle.value).toBe('تار جدید');
+    expect(fields.ham_pod.value).not.toBe('پود قبلی');
+  });
+
+  it('does not reactivate a depleted previous weft on entry or refresh', async () => {
+    usePreviousRollReferences();
+    references.podOptions.push({ machine: '5', chelle_id: 20, hambaft: 'پود قبلی', available: 0, selectable: false });
+    const { view, fields } = await openForm({ manualSelection: false });
+    expect(fields.ham_pod.value).toBe('');
+    await view.refresh();
+    expect(fields.ham_pod.value).toBe('');
   });
 
   it('keeps previous-roll auto-fill on refresh and preserves manual percentage edits', async () => {

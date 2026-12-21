@@ -8,8 +8,7 @@ import (
 )
 
 const (
-	offlineLeaseDefaultCount = 25
-	offlineLeaseMaxCount     = 100
+	offlineLeaseMaxCount = 100
 )
 
 var (
@@ -98,7 +97,7 @@ func (a *app) offlineSalonCodeLease(w http.ResponseWriter, r *http.Request) {
 		Need            string `json:"need"`
 		ExistingLeaseID string `json:"existing_lease_id"`
 		ClientNextCode  int64  `json:"client_next_code"`
-		Count           int    `json:"count"`
+		Count           *int   `json:"count"`
 		Label           string `json:"label"`
 		AppVersion      string `json:"app_version"`
 	}
@@ -124,15 +123,13 @@ func (a *app) offlineSalonCodeLease(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "نوع درخواست بازه کد معتبر نیست")
 		return
 	}
-	count := p.Count
-	if count == 0 {
-		count = offlineLeaseDefaultCount
+	count := 1
+	if p.Count != nil {
+		count = *p.Count
 	}
-	if count < 1 {
-		count = 1
-	}
-	if count > offlineLeaseMaxCount {
-		count = offlineLeaseMaxCount
+	if count < 1 || count > offlineLeaseMaxCount {
+		fail(w, http.StatusBadRequest, "تعداد کد باید بین ۱ تا ۱۰۰ باشد")
+		return
 	}
 	session, ok := a.currentSession(r)
 	if !ok || strings.TrimSpace(session.Username) == "" {
