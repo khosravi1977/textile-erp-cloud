@@ -462,7 +462,9 @@ func main() {
 	localCompanyName := strings.TrimSpace(env("PORTAL_LOCAL_COMPANY_NAME", "پرگل"))
 	dbPath := strings.TrimSpace(env("ACCESS_DB_PATH", "/data/portal-access.db"))
 	ordersPath := strings.TrimSpace(env("PORTAL_ORDERS_PATH", filepath.Join(filepath.Dir(dbPath), "portal-orders.json")))
-	validatePortalProductionConfig(adminPassword, sessionSecret, financialJWTKey, operationalSessionSecret)
+	if err := validatePortalProductionConfig(os.Getenv("APP_ENV"), adminPassword, sessionSecret, financialJWTKey, operationalSessionSecret, operationalAdminPassword, coolerStoreSecret); err != nil {
+		log.Fatal(err)
+	}
 	if err := validateExecutiveMonitorConfig(weavingMonitorURL, weavingMonitorToken); err != nil {
 		log.Printf("executive monitor configuration warning: %v", err)
 	}
@@ -4513,23 +4515,43 @@ func operationalPortalMenusForKeys(keys []string) []map[string]any {
 	return out
 }
 
-func validatePortalProductionConfig(adminPassword, sessionSecret, financialJWTKey, operationalSessionSecret string) {
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") {
-		return
+func validatePortalProductionConfig(appEnv, adminPassword, sessionSecret, financialJWTKey, operationalSessionSecret, operationalAdminPassword, coolerStoreSecret string) error {
+	appEnv = strings.ToLower(strings.TrimSpace(appEnv))
+	if appEnv == "development" || appEnv == "test" {
+		return nil
 	}
-	if len(strings.TrimSpace(adminPassword)) < 16 || strings.Contains(strings.ToLower(adminPassword), "change_this") || adminPassword == "admin123" {
-		log.Fatal("PORTAL_ADMIN_PASSWORD must contain at least 16 secure characters in production")
+	values := []struct {
+		key    string
+		value  string
+		minLen int
+	}{
+		{"PORTAL_ADMIN_PASSWORD", adminPassword, 16},
+		{"PORTAL_SESSION_SECRET", sessionSecret, 32},
+		{"PORTAL_FINANCIAL_JWT_SECRET", financialJWTKey, 32},
+		{"PORTAL_OPERATIONAL_SECRET", operationalSessionSecret, 32},
+		{"OPERATIONAL_ADMIN_PASSWORD", operationalAdminPassword, 16},
+		{"PORTAL_COOLER_STORE_SECRET", coolerStoreSecret, 32},
 	}
-	values := map[string]string{
-		"PORTAL_SESSION_SECRET":       sessionSecret,
-		"PORTAL_FINANCIAL_JWT_SECRET": financialJWTKey,
-		"PORTAL_OPERATIONAL_SECRET":   operationalSessionSecret,
-	}
-	for key, value := range values {
-		if len(strings.TrimSpace(value)) < 32 || strings.Contains(strings.ToLower(value), "change_this") || value == "admin123" {
-			log.Fatalf("%s must contain at least 32 secure characters in production", key)
+	for _, item := range values {
+		if isInsecureProductionCredential(item.value, item.minLen) {
+			return fmt.Errorf("%s must contain at least %d secure characters in production", item.key, item.minLen)
 		}
 	}
+	return nil
+}
+
+func isInsecureProductionCredential(value string, minLen int) bool {
+	value = strings.TrimSpace(value)
+	if len(value) < minLen {
+		return true
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"change_this", "change_me", "admin123", "local-secret", "secret-change", "password123"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *portalApp) projectTarget(projectKey string) string {

@@ -76,6 +76,48 @@ type tagheData struct {
 	ShomChelle string
 }
 
+func validateOperationalProductionConfig(appEnv, adminPassword, portalSecret, dbPassword string, requireDBPassword bool) error {
+	appEnv = strings.ToLower(strings.TrimSpace(appEnv))
+	if appEnv == "development" || appEnv == "test" {
+		return nil
+	}
+	values := []struct {
+		key    string
+		value  string
+		minLen int
+	}{
+		{"OPERATIONAL_ADMIN_PASSWORD", adminPassword, 16},
+		{"OPERATIONAL_PORTAL_SECRET", portalSecret, 32},
+	}
+	if requireDBPassword {
+		values = append(values, struct {
+			key    string
+			value  string
+			minLen int
+		}{"DB_PASSWORD", dbPassword, 16})
+	}
+	for _, item := range values {
+		if isInsecureProductionCredential(item.value, item.minLen) {
+			return fmt.Errorf("%s must contain at least %d secure characters in production", item.key, item.minLen)
+		}
+	}
+	return nil
+}
+
+func isInsecureProductionCredential(value string, minLen int) bool {
+	value = strings.TrimSpace(value)
+	if len(value) < minLen {
+		return true
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"change_this", "change_me", "admin123", "local-secret", "secret-change", "password123"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func openOperationalDB() (*sql.DB, string, string, error) {
 	if dsn := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL")); dsn != "" {
 		db, err := sql.Open("postgres", dsn)
@@ -206,6 +248,21 @@ type record map[string]any
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
+	driver := strings.ToLower(strings.TrimSpace(os.Getenv("OPERATIONAL_DB_DRIVER")))
+	if driver == "" {
+		driver = "postgres"
+	}
+	requireDBPassword := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL")) == "" &&
+		(driver == "postgres" || driver == "pg" || driver == "postgresql")
+	if err := validateOperationalProductionConfig(
+		os.Getenv("APP_ENV"),
+		os.Getenv("OPERATIONAL_ADMIN_PASSWORD"),
+		os.Getenv("OPERATIONAL_PORTAL_SECRET"),
+		os.Getenv("DB_PASSWORD"),
+		requireDBPassword,
+	); err != nil {
+		log.Fatal(err)
+	}
 	db, dialect, label, err := openOperationalDB()
 	if err != nil {
 		log.Fatal(err)
