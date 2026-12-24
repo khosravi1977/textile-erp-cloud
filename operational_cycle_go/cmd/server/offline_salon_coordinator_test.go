@@ -267,12 +267,58 @@ func TestOnlineNextSalonCodeKeepsCoordinatorRulesWithOpenOfflineSession(test *te
 	if err != nil || next != 106 {
 		test.Fatalf("open offline session must preserve unreviewed gap protection: %d %v", next, err)
 	}
+	if _, err := application.exec(`UPDATE offline_salon_sessions SET state='paused', last_seen_at=? WHERE session_id='open-coordinator-session'`, offlineNow()); err != nil {
+		test.Fatal(err)
+	}
+	next, err = application.nextSalonCode()
+	if err != nil || next != 106 {
+		test.Fatalf("live paused offline session must preserve unreviewed gap protection: %d %v", next, err)
+	}
 	if _, err := application.exec(`UPDATE offline_salon_sessions SET state='closed' WHERE session_id='open-coordinator-session'`); err != nil {
 		test.Fatal(err)
 	}
 	next, err = application.nextSalonCode()
 	if err != nil || next != 101 {
 		test.Fatalf("closing offline session must expose first empty code: %d %v", next, err)
+	}
+}
+
+func TestOnlineNextSalonCodeIgnoresStaleOfflineSession(test *testing.T) {
+	application, _ := newOfflineWeftTestApp(test)
+	seedCoordinatorCodes(test, application, 100, 105)
+	openCoordinatorSession(test, application, "stale-coordinator-session", "open")
+	if _, err := application.exec(`UPDATE offline_salon_sessions SET last_seen_at='2000-01-01T00:00:00Z' WHERE session_id='stale-coordinator-session'`); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := application.exec(`INSERT INTO offline_code_leases(lease_id,device_id,username,start_code,end_code,next_code,status,created_at,updated_at)
+		VALUES ('stale-session-lease','old-device','operator',101,104,101,'active',?,?)`, offlineNow(), offlineNow()); err != nil {
+		test.Fatal(err)
+	}
+	next, err := application.nextSalonCode()
+	if err != nil || next != 101 {
+		test.Fatalf("stale offline session must expose first empty code: %d %v", next, err)
+	}
+	if _, err := application.exec(`UPDATE offline_salon_sessions SET state='paused' WHERE session_id='stale-coordinator-session'`); err != nil {
+		test.Fatal(err)
+	}
+	next, err = application.nextSalonCode()
+	if err != nil || next != 101 {
+		test.Fatalf("stale paused session must expose first empty code: %d %v", next, err)
+	}
+	tx, err := application.db.Begin()
+	if err != nil {
+		test.Fatal(err)
+	}
+	allocated, err := nextSalonCodeTx(application, tx)
+	if err != nil {
+		_ = tx.Rollback()
+		test.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		test.Fatal(err)
+	}
+	if allocated != 101 {
+		test.Fatalf("online allocation with stale offline session: got %d want 101", allocated)
 	}
 }
 

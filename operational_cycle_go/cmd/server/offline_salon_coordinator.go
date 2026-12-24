@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const offlineCodeGapsCTE = `WITH occupied AS (
@@ -43,7 +44,8 @@ SELECT free_start FROM gaps WHERE free_end>=free_start ORDER BY free_start LIMIT
 
 func (a *app) hasOpenOfflineSalonSession(tx *sql.Tx) (bool, error) {
 	var count int
-	err := a.materialRow(tx, `SELECT COUNT(*) FROM offline_salon_sessions WHERE state IN ('open','paused')`).Scan(&count)
+	cutoff := time.Now().UTC().Add(-offlinePresenceWindow).Format(time.RFC3339)
+	err := a.materialRow(tx, `SELECT COUNT(*) FROM offline_salon_sessions WHERE state IN ('open','paused') AND last_seen_at>=?`, cutoff).Scan(&count)
 	return count > 0, err
 }
 
