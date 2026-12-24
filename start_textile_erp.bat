@@ -5,14 +5,12 @@ setlocal EnableExtensions
 
 set "ROOT=%~dp0"
 
+rem Credential variables are intentionally not defaulted; provide them via the environment.
 if not defined DB_HOST set "DB_HOST=localhost"
 if not defined DB_PORT set "DB_PORT=5433"
 if not defined DB_USER set "DB_USER=erp_user"
-if not defined DB_PASSWORD set "DB_PASSWORD=change_me"
 if not defined DB_NAME set "DB_NAME=textile_erp"
 if not defined DB_SSLMODE set "DB_SSLMODE=disable"
-if not defined JWT_SECRET set "JWT_SECRET=textile-erp-local-secret-change-in-production"
-if not defined FINANCIAL_ADMIN_PASSWORD set "FINANCIAL_ADMIN_PASSWORD=admin123"
 if not defined APP_ENV set "APP_ENV=production"
 
 set "APP_PORT=8081"
@@ -93,6 +91,10 @@ call :ensure_port 8081 "Financial Go API" "%ROOT%run_financial_api.bat"
 call :ensure_port 5173 "Financial React" "%ROOT%run_financial_frontend.bat"
 call :ensure_port 8080 "ERP Portal" "%ROOT%run_portal.bat"
 call :reset_grafana_password
+if errorlevel 1 (
+  pause
+  exit /b 1
+)
 
 echo Waiting for services...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ports=@(8080,5173,8081,8091); $deadline=(Get-Date).AddSeconds(60); do { $ready=$true; foreach($p in $ports){ if(-not (Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue)){ $ready=$false } }; if(-not $ready){ Start-Sleep -Milliseconds 700 } } until($ready -or (Get-Date) -gt $deadline)"
@@ -140,6 +142,11 @@ if errorlevel 1 (
   exit /b 1
 )
 call :reset_grafana_password
+if errorlevel 1 (
+  popd
+  pause
+  exit /b 1
+)
 popd
 echo.
 call :open_menu
@@ -192,10 +199,14 @@ docker start "%CONTAINER_NAME%" >nul
 exit /b %ERRORLEVEL%
 
 :reset_grafana_password
+if not defined GRAFANA_ADMIN_PASSWORD (
+  echo GRAFANA_ADMIN_PASSWORD is required to reset the Grafana admin password. 1>&2
+  exit /b 1
+)
 docker container inspect "textile-erp-grafana" >nul 2>nul
 if errorlevel 1 exit /b 0
 docker start "textile-erp-grafana" >nul 2>nul
-docker exec "textile-erp-grafana" grafana cli admin reset-admin-password admin123 >nul 2>nul
+docker exec "textile-erp-grafana" grafana cli admin reset-admin-password "%GRAFANA_ADMIN_PASSWORD%" >nul 2>nul
 exit /b 0
 
 :ensure_port
