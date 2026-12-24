@@ -100,3 +100,22 @@ jobs:
           chmod +x "$RUNNER_TEMP/kubectl"
           "$RUNNER_TEMP/kubectl" kustomize deploy/k8s
         working-directory: financial
+
+  offline-salon-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: operational_cycle_go/offline_salon_web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: operational_cycle_go/offline_salon_web/package-lock.json
+      - name: Install offline salon PWA dependencies
+        run: npm ci
+      - name: Offline salon PWA tests
+        run: npm test
+      - name: Offline salon PWA production build
+        run: npm run build
