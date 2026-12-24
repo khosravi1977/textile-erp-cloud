@@ -44,10 +44,22 @@ services:
     image: ${TEXTILE_REDIS_IMAGE:-ghcr.io/khosravi1977/textile-redis:7-alpine}
     container_name: textile-erp-redis
     restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        if [ -z "$${REDIS_PASSWORD:-}" ]; then
+          echo 'REDIS_PASSWORD must be set' >&2
+          exit 1
+        fi
+        exec redis-server --requirepass "$$REDIS_PASSWORD"
     ports:
       - "127.0.0.1:6381:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"]
       interval: 10s
       timeout: 5s
       retries: 10

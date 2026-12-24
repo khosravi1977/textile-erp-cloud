@@ -27,4 +27,8 @@ for path in \
   grep -Fq "source: $path" "$rendered"
 done
 
+grep -Fq 'REDIS_PASSWORD must be set' "$rendered"
+grep -Fq 'exec redis-server --requirepass "$$REDIS_PASSWORD"' "$rendered"
+grep -Fq 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG' "$rendered"
+
 echo "production compose paths verified"
