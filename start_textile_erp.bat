@@ -206,8 +206,9 @@ if not defined GRAFANA_ADMIN_PASSWORD (
 docker container inspect "textile-erp-grafana" >nul 2>nul
 if errorlevel 1 exit /b 0
 docker start "textile-erp-grafana" >nul 2>nul
-docker exec "textile-erp-grafana" grafana cli admin reset-admin-password "%GRAFANA_ADMIN_PASSWORD%" >nul 2>nul
-exit /b 0
+if errorlevel 1 exit /b 1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=[Environment]::GetEnvironmentVariable('GRAFANA_ADMIN_PASSWORD'); if([string]::IsNullOrWhiteSpace($p)){ exit 2 }; $p | & docker exec -i textile-erp-grafana grafana cli admin reset-admin-password --password-from-stdin *> $null; exit $LASTEXITCODE" >nul 2>nul
+exit /b %ERRORLEVEL%
 
 :ensure_port
 set "PORT=%~1"
