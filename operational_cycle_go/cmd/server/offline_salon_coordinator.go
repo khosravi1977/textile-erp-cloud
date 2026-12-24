@@ -31,6 +31,43 @@ SELECT free_start,free_end FROM gaps WHERE free_end>=free_start
 AND NOT EXISTS (SELECT 1 FROM salon_code_gap_approvals a WHERE a.start_code<=free_start AND a.end_code>=free_end)
 ORDER BY free_start LIMIT 1`
 
+const firstEmptySalonCodeSQL = `WITH occupied AS (
+	SELECT id_salon AS start_code, id_salon AS end_code FROM salon WHERE id_salon>0
+), running AS (
+	SELECT start_code, end_code, MAX(end_code) OVER (ORDER BY start_code,end_code ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS occupied_until
+	FROM occupied
+), gaps AS (
+	SELECT occupied_until+1 AS free_start, LEAD(start_code) OVER (ORDER BY start_code,end_code)-1 AS free_end FROM running
+)
+SELECT free_start FROM gaps WHERE free_end>=free_start ORDER BY free_start LIMIT 1`
+
+func (a *app) hasOpenOfflineSalonSession(tx *sql.Tx) (bool, error) {
+	var count int
+	err := a.materialRow(tx, `SELECT COUNT(*) FROM offline_salon_sessions WHERE state IN ('open','paused')`).Scan(&count)
+	return count > 0, err
+}
+
+func (a *app) firstEmptySalonCode(tx *sql.Tx) (int64, error) {
+	var code int64
+	err := a.materialRow(tx, firstEmptySalonCodeSQL).Scan(&code)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = a.materialRow(tx, `SELECT COALESCE(MAX(id_salon),0)+1 FROM salon`).Scan(&code)
+	}
+	return code, err
+}
+
+func (a *app) onlineNextSalonCode(tx *sql.Tx) (int64, error) {
+	hasSession, err := a.hasOpenOfflineSalonSession(tx)
+	if err != nil {
+		return 0, err
+	}
+	if !hasSession {
+		return a.firstEmptySalonCode(tx)
+	}
+	start, _, err := a.offlineFreeCodeRange(tx, 1)
+	return start, err
+}
+
 func (a *app) offlineFreeCodeRange(tx *sql.Tx, count int) (int64, int64, error) {
 	if count < 1 || count > offlineLeaseMaxCount {
 		return 0, 0, errors.New("تعداد کد درخواستی معتبر نیست")

@@ -78,6 +78,10 @@ func TestPostgresOfflineCoordinator(test *testing.T) {
 	if err := application.deleteSalonRollTx(transaction, 105); err != nil {
 		test.Fatal(err)
 	}
+	if _, err := txExec(application.dialect, transaction, `INSERT INTO offline_salon_sessions(session_id,device_id,username,last_seen_at,state)
+		VALUES ('pg-session','pg-device','manager',?,'open')`, offlineNow()); err != nil {
+		test.Fatal(err)
+	}
 	allocated, err := nextSalonCodeTx(application, transaction)
 	if err != nil || allocated != 106 {
 		test.Fatalf("protected watermark: %d %v", allocated, err)
