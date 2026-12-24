@@ -121,7 +121,10 @@ func NewFromEnv() (*Bridge, error) {
 		host := getEnv("DB_HOST", "localhost")
 		port := getEnv("DB_PORT", "5432")
 		user := getEnv("DB_USER", "erp_user")
-		password := getEnv("DB_PASSWORD", "change_me")
+		password, err := operationalBridgeDBPassword()
+		if err != nil {
+			return nil, err
+		}
 		dbName := getEnv("DB_NAME", "textile_erp")
 		sslMode := getEnv("DB_SSLMODE", "disable")
 		dsn := "host=" + host + " port=" + port + " user=" + user + " password=" + password + " dbname=" + dbName + " sslmode=" + sslMode
@@ -171,6 +174,32 @@ func openPostgresBridge(dsn string) (*Bridge, error) {
 		return nil, err
 	}
 	return &Bridge{db: db, dialect: "postgres"}, nil
+}
+
+func operationalBridgeDBPassword() (string, error) {
+	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	if appEnv == "development" || appEnv == "test" {
+		return getEnv("DB_PASSWORD", "change_me"), nil
+	}
+	password := strings.TrimSpace(os.Getenv("DB_PASSWORD"))
+	if isInsecureProductionCredential(password, 16) {
+		return "", errors.New("DB_PASSWORD must contain at least 16 secure characters in production")
+	}
+	return password, nil
+}
+
+func isInsecureProductionCredential(value string, minLen int) bool {
+	value = strings.TrimSpace(value)
+	if len(value) < minLen {
+		return true
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"change_this", "change_me", "admin123", "local-secret", "secret-change", "password123"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func getEnv(key, fallback string) string {

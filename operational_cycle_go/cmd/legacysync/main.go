@@ -37,7 +37,6 @@ type sqlRunner interface {
 	Query(query string, args ...any) (*sql.Rows, error)
 	QueryRow(query string, args ...any) *sql.Row
 }
-
 type tableMeta struct {
 	Name      string
 	Columns   []string
@@ -96,7 +95,6 @@ type runReport struct {
 	ArchivedTables     []string      `json:"archived_tables"`
 	Error              string        `json:"error,omitempty"`
 }
-
 type syncContext struct {
 	sourceDB       *sql.DB
 	targetDB       sqlRunner
@@ -137,7 +135,6 @@ func run() (runErr error) {
 	if _, err := os.Stat(absSource); err != nil {
 		return fmt.Errorf("source db not found: %w", err)
 	}
-
 	reportDir = strings.TrimSpace(reportDir)
 	if reportDir == "" {
 		reportDir = filepath.Join("legacy_sync_reports", time.Now().Format("20060102_150405"))
@@ -208,7 +205,6 @@ func run() (runErr error) {
 		}
 	}
 	log.Printf("legacy snapshot ready: %s", snapshotPath)
-
 	targetDB, targetDialect, targetLabel, err := openOperationalDB()
 	if err != nil {
 		return err
@@ -287,7 +283,6 @@ func run() (runErr error) {
 	}
 	ctx.salonKalaByTag, _ = buildSalonKalaMap(sourceDB, sourceTables["salon"])
 	log.Printf("prepared source lookups")
-
 	configs := syncConfigs()
 	for _, cfg := range configs {
 		log.Printf("inspecting table sync: %s", cfg.TargetTable)
@@ -366,7 +361,6 @@ func run() (runErr error) {
 	}
 	return nil
 }
-
 func syncConfigs() []tableConfig {
 	return []tableConfig{
 		newConfig("mosh_name", "id_mosh_name"),
@@ -524,7 +518,6 @@ func syncTable(ctx *syncContext, cfg tableConfig, srcMeta, dstMeta tableMeta, dr
 			rep.ColumnMappings = append(rep.ColumnMappings, fmt.Sprintf("%s<=<derived>", col))
 		}
 	}
-
 	rep.SourceOnlyCols = difference(srcMeta.Columns, sourceColsUsed, cfg.IgnoreSourceCols)
 	targetColSet := map[string]bool{}
 	for _, col := range targetCols {
@@ -600,7 +593,6 @@ func syncTable(ctx *syncContext, cfg tableConfig, srcMeta, dstMeta tableMeta, dr
 		upserted++
 	}
 	rep.UpsertedRows = upserted
-
 	if !dryRun {
 		if err := refreshSequence(ctx.targetDB, ctx.targetDialect, cfg.TargetTable, dstMeta); err != nil {
 			return rep, fmt.Errorf("sequence refresh: %w", err)
@@ -729,7 +721,6 @@ func loadTableMeta(db sqlRunner, dialect string) (map[string]tableMeta, error) {
 	}
 	return out, nil
 }
-
 func describeTable(db sqlRunner, dialect, table string) (tableMeta, error) {
 	meta := tableMeta{Name: table, ColumnSet: map[string]bool{}}
 	if dialect == "postgres" {
@@ -846,7 +837,6 @@ func buildSalonKalaMap(db *sql.DB, meta tableMeta) (map[string]string, error) {
 	}
 	return out, rows.Err()
 }
-
 func refreshSequence(db sqlRunner, dialect, table string, meta tableMeta) error {
 	if dialect != "postgres" || len(meta.PKColumns) != 1 {
 		return nil
@@ -921,7 +911,6 @@ func normalizeValue(v any) any {
 		return v
 	}
 }
-
 func openOperationalDB() (*sql.DB, string, string, error) {
 	if dsn := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL")); dsn != "" {
 		db, err := sql.Open("postgres", dsn)
@@ -941,7 +930,10 @@ func openOperationalDB() (*sql.DB, string, string, error) {
 		host := env("DB_HOST", "localhost")
 		port := env("DB_PORT", "5432")
 		user := env("DB_USER", "erp_user")
-		password := env("DB_PASSWORD", "change_me")
+		password, err := legacySyncDBPassword()
+		if err != nil {
+			return nil, "", "", err
+		}
 		name := env("DB_NAME", "textile_erp")
 		sslMode := env("DB_SSLMODE", "disable")
 		dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s", host, port, user, password, name, sslMode)
@@ -969,6 +961,20 @@ func openOperationalDB() (*sql.DB, string, string, error) {
 	}
 	db.SetMaxOpenConns(1)
 	return db, "sqlite", absDB, nil
+}
+
+func legacySyncDBPassword() (string, error) {
+	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	if appEnv == "development" || appEnv == "test" {
+		return env("DB_PASSWORD", "change_me"), nil
+	}
+	password := strings.TrimSpace(os.Getenv("DB_PASSWORD"))
+	for _, marker := range []string{"change_this", "change_me", "admin123", "local-secret", "secret-change", "password123"} {
+		if len(password) < 16 || strings.Contains(strings.ToLower(password), marker) {
+			return "", errors.New("DB_PASSWORD must contain at least 16 secure characters in production")
+		}
+	}
+	return password, nil
 }
 
 func createSQLiteSnapshot(sourcePath, snapshotPath string) error {
@@ -999,7 +1005,6 @@ func createSQLiteSnapshot(sourcePath, snapshotPath string) error {
 	}
 	return nil
 }
-
 func sqliteIntegrity(db *sql.DB) (string, error) {
 	rows, err := db.Query(`PRAGMA integrity_check`)
 	if err != nil {
@@ -1083,7 +1088,6 @@ func schemaFingerprint(tables map[string]tableMeta) string {
 	}
 	return jsonFingerprint(payload)
 }
-
 func adminFingerprint(db sqlRunner, dialect string, meta tableMeta, companyID int64) (string, int64, error) {
 	if meta.Name == "" || !meta.ColumnSet["id_user"] || !meta.ColumnSet["username"] || !meta.ColumnSet["password_hash"] {
 		return "", 0, errors.New("target users table is missing required admin columns")
@@ -1196,7 +1200,6 @@ func countTargetRows(ctx *syncContext, meta tableMeta) int64 {
 	}
 	return count
 }
-
 func loadTargetUserIDs(ctx *syncContext) (map[int64]bool, error) {
 	meta, err := describeTable(ctx.targetDB, ctx.targetDialect, "users")
 	if err != nil {
@@ -1321,7 +1324,6 @@ func rowText(row sourceRow, column string) string {
 		return strings.TrimSpace(fmt.Sprint(typed))
 	}
 }
-
 func rowInt64(row sourceRow, column string) (int64, error) {
 	return anyInt64(row[column])
 }
@@ -1397,7 +1399,6 @@ func ddl(dialect, stmt string) string {
 	)
 	return replacer.Replace(stmt)
 }
-
 func quoteIdent(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
@@ -1440,7 +1441,6 @@ func sanitizeFilename(name string) string {
 	replacer := strings.NewReplacer("\\", "_", "/", "_", ":", "_", "*", "_", "?", "_", "\"", "_", "<", "_", ">", "_", "|", "_")
 	return replacer.Replace(name)
 }
-
 func appendUnique(base []string, extra ...string) []string {
 	seen := map[string]bool{}
 	for _, item := range base {
