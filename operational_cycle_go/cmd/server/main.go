@@ -126,18 +126,21 @@ func operationalDBPassword() string {
 	if isOperationalDevOrTestEnv(os.Getenv("APP_ENV")) {
 		return env("DB_PASSWORD", "change_me")
 	}
-	return os.Getenv("DB_PASSWORD")
+	return strings.TrimSpace(os.Getenv("DB_PASSWORD"))
 }
 
 func operationalAdminInitialPassword() string {
 	if isOperationalDevOrTestEnv(os.Getenv("APP_ENV")) {
 		return env("OPERATIONAL_ADMIN_PASSWORD", "admin123")
 	}
-	return os.Getenv("OPERATIONAL_ADMIN_PASSWORD")
+	return strings.TrimSpace(os.Getenv("OPERATIONAL_ADMIN_PASSWORD"))
 }
 
 func openOperationalDB() (*sql.DB, string, string, error) {
 	if dsn := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL")); dsn != "" {
+		if err := validateOperationalDatabaseDSN(os.Getenv("APP_ENV"), dsn); err != nil {
+			return nil, "", "", err
+		}
 		db, err := sql.Open("postgres", dsn)
 		if err != nil {
 			return nil, "", "", err
@@ -270,8 +273,8 @@ func main() {
 	if driver == "" {
 		driver = "postgres"
 	}
-	requireDBPassword := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL")) == "" &&
-		(driver == "postgres" || driver == "pg" || driver == "postgresql")
+	dsn := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL"))
+	requireDBPassword := dsn == "" && (driver == "postgres" || driver == "pg" || driver == "postgresql")
 	if err := validateOperationalProductionConfig(
 		os.Getenv("APP_ENV"),
 		os.Getenv("OPERATIONAL_ADMIN_PASSWORD"),
@@ -280,6 +283,11 @@ func main() {
 		requireDBPassword,
 	); err != nil {
 		log.Fatal(err)
+	}
+	if dsn != "" {
+		if err := validateOperationalDatabaseDSN(os.Getenv("APP_ENV"), dsn); err != nil {
+			log.Fatal(err)
+		}
 	}
 	db, dialect, label, err := openOperationalDB()
 	if err != nil {

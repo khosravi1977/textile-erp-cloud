@@ -90,6 +90,38 @@ func TestFinancialLoadConfigKeepsExplicitProductionValues(t *testing.T) {
 	}
 }
 
+func TestFinancialLoadConfigReadReplicaReusesExplicitPrimaryCredential(t *testing.T) {
+	dbPassword := strings.Repeat("D", 24)
+	clearFinancialCredentialEnv(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DB_PASSWORD", dbPassword)
+	t.Setenv("DB_READ_HOST", "replica-fixture")
+	t.Setenv("FINANCIAL_ADMIN_PASSWORD", strings.Repeat("A", 24))
+	cfg := LoadConfig()
+	if cfg.ReadPass != dbPassword {
+		t.Fatal("an unset DB_READ_PASSWORD should reuse the explicit primary DB_PASSWORD")
+	}
+	if err := ValidateProductionConfig("production", cfg); err != nil {
+		t.Fatalf("read replica using the explicit strong primary password should pass validation: %v", err)
+	}
+}
+
+func TestFinancialLoadConfigExplicitEmptyReadPasswordFailsClosedInProduction(t *testing.T) {
+	clearFinancialCredentialEnv(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DB_PASSWORD", strings.Repeat("D", 24))
+	t.Setenv("DB_READ_HOST", "replica-fixture")
+	t.Setenv("DB_READ_PASSWORD", "")
+	t.Setenv("FINANCIAL_ADMIN_PASSWORD", strings.Repeat("A", 24))
+	cfg := LoadConfig()
+	if cfg.ReadPass != "" {
+		t.Fatal("an explicitly empty DB_READ_PASSWORD should not silently reuse another secret")
+	}
+	if err := ValidateProductionConfig("production", cfg); err == nil {
+		t.Fatal("an explicitly empty read-replica password must fail closed when a read host is configured")
+	}
+}
+
 func TestValidateFinancialProductionConfigFailClosed(t *testing.T) {
 	for _, appEnv := range []string{"development", "test"} {
 		clearFinancialCredentialEnv(t)

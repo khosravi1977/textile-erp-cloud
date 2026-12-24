@@ -36,7 +36,14 @@ type Config struct {
 
 func LoadConfig() Config {
 	password := os.Getenv("DB_PASSWORD")
-	readPassword := os.Getenv("DB_READ_PASSWORD")
+	readPassword, readPasswordExplicit := os.LookupEnv("DB_READ_PASSWORD")
+	if !readPasswordExplicit {
+		// A read replica may intentionally reuse the explicit primary
+		// credential. This is not a hard-coded fallback; an explicitly
+		// supplied DB_READ_PASSWORD, including an empty value, still wins
+		// and is validated below before any connection is opened.
+		readPassword = password
+	}
 	if isFinancialDevOrTestEnv() {
 		password = getEnv("DB_PASSWORD", "change_me")
 		readPassword = getEnv("DB_READ_PASSWORD", getEnv("DB_PASSWORD", "change_me"))

@@ -913,6 +913,9 @@ func normalizeValue(v any) any {
 }
 func openOperationalDB() (*sql.DB, string, string, error) {
 	if dsn := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL")); dsn != "" {
+		if err := validateOperationalDatabaseDSN(os.Getenv("APP_ENV"), dsn); err != nil {
+			return nil, "", "", err
+		}
 		db, err := sql.Open("postgres", dsn)
 		if err != nil {
 			return nil, "", "", err
@@ -961,20 +964,6 @@ func openOperationalDB() (*sql.DB, string, string, error) {
 	}
 	db.SetMaxOpenConns(1)
 	return db, "sqlite", absDB, nil
-}
-
-func legacySyncDBPassword() (string, error) {
-	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
-	if appEnv == "development" || appEnv == "test" {
-		return env("DB_PASSWORD", "change_me"), nil
-	}
-	password := strings.TrimSpace(os.Getenv("DB_PASSWORD"))
-	for _, marker := range []string{"change_this", "change_me", "admin123", "local-secret", "secret-change", "password123"} {
-		if len(password) < 16 || strings.Contains(strings.ToLower(password), marker) {
-			return "", errors.New("DB_PASSWORD must contain at least 16 secure characters in production")
-		}
-	}
-	return password, nil
 }
 
 func createSQLiteSnapshot(sourcePath, snapshotPath string) error {

@@ -85,6 +85,11 @@ jobs:
         run: python3 -m unittest relay_test -v
         working-directory: telegram_relay/runtime_proxy
       - name: Docker compose config
+        env:
+          JWT_SECRET: "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
+          FINANCIAL_ADMIN_PASSWORD: "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
+          GRAFANA_ADMIN_USER: "ci-${{ github.run_id }}"
+          GRAFANA_ADMIN_PASSWORD: "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
         run: docker compose -f docker-compose.prod.yml config
         working-directory: financial
       - name: Kustomize render
