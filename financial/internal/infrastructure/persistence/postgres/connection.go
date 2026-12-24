@@ -35,17 +35,30 @@ type Config struct {
 }
 
 func LoadConfig() Config {
+	password := os.Getenv("DB_PASSWORD")
+	readPassword, readPasswordExplicit := os.LookupEnv("DB_READ_PASSWORD")
+	if !readPasswordExplicit {
+		// A read replica may intentionally reuse the explicit primary
+		// credential. This is not a hard-coded fallback; an explicitly
+		// supplied DB_READ_PASSWORD, including an empty value, still wins
+		// and is validated below before any connection is opened.
+		readPassword = password
+	}
+	if isFinancialDevOrTestEnv() {
+		password = getEnv("DB_PASSWORD", "change_me")
+		readPassword = getEnv("DB_READ_PASSWORD", getEnv("DB_PASSWORD", "change_me"))
+	}
 	return Config{
 		Host:       getEnv("DB_HOST", "localhost"),
 		Port:       getEnv("DB_PORT", "5432"),
 		User:       getEnv("DB_USER", "erp_user"),
-		Password:   getEnv("DB_PASSWORD", "change_me"),
+		Password:   password,
 		DBName:     getEnv("DB_NAME", "textile_erp"),
 		SSLMode:    getEnv("DB_SSLMODE", "disable"),
 		ReadHost:   getEnv("DB_READ_HOST", ""),
 		ReadPort:   getEnv("DB_READ_PORT", getEnv("DB_PORT", "5432")),
 		ReadUser:   getEnv("DB_READ_USER", getEnv("DB_USER", "erp_user")),
-		ReadPass:   getEnv("DB_READ_PASSWORD", getEnv("DB_PASSWORD", "change_me")),
+		ReadPass:   readPassword,
 		ReadDBName: getEnv("DB_READ_NAME", getEnv("DB_NAME", "textile_erp")),
 	}
 }
@@ -259,6 +272,14 @@ func HealthCheck(db *sql.DB) map[string]interface{} {
 }
 
 func EnsureFinancialUsers(db *sql.DB) error {
+	devOrTest := isFinancialDevOrTestEnv()
+	initialPassword := os.Getenv("FINANCIAL_ADMIN_PASSWORD")
+	if devOrTest {
+		initialPassword = getEnv("FINANCIAL_ADMIN_PASSWORD", "admin123")
+	}
+	if !devOrTest && isInsecureProductionCredential(initialPassword, 16) {
+		return fmt.Errorf("FINANCIAL_ADMIN_PASSWORD must contain at least 16 secure characters in production")
+	}
 	ctx := context.Background()
 	var companyID int64
 	if err := db.QueryRowContext(ctx, `
@@ -269,7 +290,6 @@ func EnsureFinancialUsers(db *sql.DB) error {
 	`).Scan(&companyID); err != nil {
 		return err
 	}
-	initialPassword := getEnv("FINANCIAL_ADMIN_PASSWORD", "admin123")
 	hash, err := password.Hash(initialPassword)
 	if err != nil {
 		return err
@@ -413,6 +433,42 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+func isFinancialDevOrTestEnv() bool {
+	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	return appEnv == "development" || appEnv == "test"
+}
+
+func isInsecureProductionCredential(value string, minLen int) bool {
+	value = strings.TrimSpace(value)
+	if len(value) < minLen {
+		return true
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"change_this", "change_me", "admin123", "local-secret", "secret-change", "password123"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func ValidateProductionConfig(appEnv string, cfg Config) error {
+	appEnv = strings.ToLower(strings.TrimSpace(appEnv))
+	if appEnv == "development" || appEnv == "test" {
+		return nil
+	}
+	if isInsecureProductionCredential(cfg.Password, 16) {
+		return fmt.Errorf("DB_PASSWORD must contain at least 16 secure characters in production")
+	}
+	if strings.TrimSpace(cfg.ReadHost) != "" && isInsecureProductionCredential(cfg.ReadPass, 16) {
+		return fmt.Errorf("DB_READ_PASSWORD must contain at least 16 secure characters in production")
+	}
+	if isInsecureProductionCredential(os.Getenv("FINANCIAL_ADMIN_PASSWORD"), 16) {
+		return fmt.Errorf("FINANCIAL_ADMIN_PASSWORD must contain at least 16 secure characters in production")
+	}
+	return nil
 }
 
 func splitSQLStatements(sqlText string) []string {

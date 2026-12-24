@@ -11,7 +11,7 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: textile_test
-          POSTGRES_PASSWORD: textile_test
+          POSTGRES_PASSWORD: "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
           POSTGRES_DB: textile_test
         ports:
           - 5432:5432
@@ -21,11 +21,11 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
-      TEST_POSTGRES_DSN: postgres://textile_test:textile_test@127.0.0.1:5432/textile_test?sslmode=disable
+      TEST_POSTGRES_DSN: "postgres://textile_test:${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}@127.0.0.1:5432/textile_test?sslmode=disable"
       DB_HOST: 127.0.0.1
       DB_PORT: "5432"
       DB_USER: textile_test
-      DB_PASSWORD: textile_test
+      DB_PASSWORD: "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
       DB_NAME: textile_test
       DB_SSLMODE: disable
     steps:
@@ -85,6 +85,11 @@ jobs:
         run: python3 -m unittest relay_test -v
         working-directory: telegram_relay/runtime_proxy
       - name: Docker compose config
+        env:
+          JWT_SECRET: "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
+          FINANCIAL_ADMIN_PASSWORD: "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
+          GRAFANA_ADMIN_USER: "ci-${{ github.run_id }}"
+          GRAFANA_ADMIN_PASSWORD: "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
         run: docker compose -f docker-compose.prod.yml config
         working-directory: financial
       - name: Kustomize render

@@ -38,7 +38,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	db, err := postgres.Connect(postgres.LoadConfig())
+	cfg, err := loadValidatedConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	db, err := postgres.Connect(cfg)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -52,4 +56,12 @@ func main() {
 	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func loadValidatedConfig() (postgres.Config, error) {
+	cfg := postgres.LoadConfig()
+	if err := postgres.ValidateProductionConfig(os.Getenv("APP_ENV"), cfg); err != nil {
+		return postgres.Config{}, err
+	}
+	return cfg, nil
 }

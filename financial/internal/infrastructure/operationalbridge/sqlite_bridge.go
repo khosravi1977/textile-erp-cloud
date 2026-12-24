@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -114,6 +115,9 @@ type FinancialMismatchReport struct {
 
 func NewFromEnv() (*Bridge, error) {
 	if dsn := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL")); dsn != "" {
+		if err := validateOperationalDatabaseDSN(os.Getenv("APP_ENV"), dsn); err != nil {
+			return nil, err
+		}
 		return openPostgresBridge(dsn)
 	}
 	driver := strings.ToLower(strings.TrimSpace(getEnv("OPERATIONAL_DB_DRIVER", "postgres")))
@@ -121,7 +125,10 @@ func NewFromEnv() (*Bridge, error) {
 		host := getEnv("DB_HOST", "localhost")
 		port := getEnv("DB_PORT", "5432")
 		user := getEnv("DB_USER", "erp_user")
-		password := getEnv("DB_PASSWORD", "change_me")
+		password, err := operationalBridgeDBPassword()
+		if err != nil {
+			return nil, err
+		}
 		dbName := getEnv("DB_NAME", "textile_erp")
 		sslMode := getEnv("DB_SSLMODE", "disable")
 		dsn := "host=" + host + " port=" + port + " user=" + user + " password=" + password + " dbname=" + dbName + " sslmode=" + sslMode
@@ -171,6 +178,68 @@ func openPostgresBridge(dsn string) (*Bridge, error) {
 		return nil, err
 	}
 	return &Bridge{db: db, dialect: "postgres"}, nil
+}
+
+func operationalBridgeDBPassword() (string, error) {
+	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	if appEnv == "development" || appEnv == "test" {
+		return getEnv("DB_PASSWORD", "change_me"), nil
+	}
+	password := strings.TrimSpace(os.Getenv("DB_PASSWORD"))
+	if isInsecureProductionCredential(password, 16) {
+		return "", errors.New("DB_PASSWORD must contain at least 16 secure characters in production")
+	}
+	return password, nil
+}
+
+var operationalDSNPasswordPattern = regexp.MustCompile(`(?i)(?:^|\s)password\s*=\s*(?:'((?:[^'\\]|\\.)*)'|([^\s]+))`)
+
+func postgresDSNPassword(dsn string) (string, bool) {
+	dsn = strings.TrimSpace(dsn)
+	lower := strings.ToLower(dsn)
+	if strings.HasPrefix(lower, "postgres://") || strings.HasPrefix(lower, "postgresql://") {
+		parsed, err := url.Parse(dsn)
+		if err != nil || parsed.User == nil {
+			return "", false
+		}
+		password, ok := parsed.User.Password()
+		return password, ok && password != ""
+	}
+	match := operationalDSNPasswordPattern.FindStringSubmatch(dsn)
+	if len(match) == 0 {
+		return "", false
+	}
+	if match[1] != "" {
+		password := strings.ReplaceAll(match[1], `\'`, `'`)
+		password = strings.ReplaceAll(password, `\\`, `\`)
+		return password, password != ""
+	}
+	return match[2], match[2] != ""
+}
+
+func validateOperationalDatabaseDSN(appEnv, dsn string) error {
+	if strings.ToLower(strings.TrimSpace(appEnv)) == "development" || strings.ToLower(strings.TrimSpace(appEnv)) == "test" {
+		return nil
+	}
+	password, ok := postgresDSNPassword(dsn)
+	if !ok || isInsecureProductionCredential(password, 16) {
+		return errors.New("OPERATIONAL_DATABASE_URL must contain a secure database password in production")
+	}
+	return nil
+}
+
+func isInsecureProductionCredential(value string, minLen int) bool {
+	value = strings.TrimSpace(value)
+	if len(value) < minLen {
+		return true
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"change_this", "change_me", "admin123", "local-secret", "secret-change", "password123"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func getEnv(key, fallback string) string {

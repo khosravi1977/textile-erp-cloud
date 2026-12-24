@@ -7,6 +7,7 @@ import (
 	"github.com/erpsystem/textile-erp/internal/application/telegramreport"
 	"github.com/erpsystem/textile-erp/internal/infrastructure/persistence/postgres"
 	"github.com/erpsystem/textile-erp/internal/presentation/handler"
+	"github.com/erpsystem/textile-erp/internal/presentation/middleware"
 	"github.com/erpsystem/textile-erp/internal/presentation/router"
 	"log"
 	"net/http"
@@ -19,6 +20,13 @@ func main() {
 
 	// Database connection
 	cfg := postgres.LoadConfig()
+	appEnv := os.Getenv("APP_ENV")
+	if err := postgres.ValidateProductionConfig(appEnv, cfg); err != nil {
+		log.Fatal(err)
+	}
+	if err := middleware.ValidateProductionJWTSecret(appEnv); err != nil {
+		log.Fatal(err)
+	}
 	db, err := connectDatabaseWithRetry(cfg, 5*time.Minute)
 	if err != nil {
 		log.Fatalf("Database did not become ready: %v", err)

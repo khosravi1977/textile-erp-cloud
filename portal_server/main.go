@@ -446,14 +446,8 @@ func main() {
 
 	publicBase := normalizeBaseURL(env("PORTAL_PUBLIC_BASE", env("APP_DOMAIN", "http://127.0.0.1"+*addr)), "http://127.0.0.1"+*addr)
 	coolerStoreURL := normalizeBaseURL(env("PORTAL_COOLER_STORE_URL", "http://127.0.0.1:8088"), "http://127.0.0.1:8088")
-	adminUsername := strings.TrimSpace(env("PORTAL_ADMIN_USERNAME", "admin"))
-	adminPassword := strings.TrimSpace(env("PORTAL_ADMIN_PASSWORD", "change_this_portal_admin_password"))
-	sessionSecret := strings.TrimSpace(env("PORTAL_SESSION_SECRET", "change_this_portal_session_secret"))
-	coolerStoreSecret := strings.TrimSpace(env("PORTAL_COOLER_STORE_SECRET", sessionSecret))
-	financialJWTKey := strings.TrimSpace(env("PORTAL_FINANCIAL_JWT_SECRET", env("JWT_SECRET", "")))
+	adminUsername, adminPassword, sessionSecret, coolerStoreSecret, financialJWTKey, operationalAdminPassword, operationalSessionSecret := portalRuntimeCredentials(os.Getenv("APP_ENV"))
 	allowOperationalCustomerAccess := envBool("PORTAL_ALLOW_OPERATIONAL_CUSTOMER_ACCESS", false)
-	operationalAdminPassword := strings.TrimSpace(env("OPERATIONAL_ADMIN_PASSWORD", "admin123"))
-	operationalSessionSecret := strings.TrimSpace(env("PORTAL_OPERATIONAL_SECRET", sessionSecret))
 	weavingMonitorURL := strings.TrimSpace(env("PORTAL_WEAVING_MONITOR_SUMMARY_URL", ""))
 	weavingMonitorToken := strings.TrimSpace(env("PORTAL_WEAVING_MONITOR_TOKEN", ""))
 	weavingAppURL := normalizeBaseURL(env("PORTAL_WEAVING_APP_URL", "https://weaving.vioraapps.com"), "https://weaving.vioraapps.com")
@@ -463,6 +457,9 @@ func main() {
 	dbPath := strings.TrimSpace(env("ACCESS_DB_PATH", "/data/portal-access.db"))
 	ordersPath := strings.TrimSpace(env("PORTAL_ORDERS_PATH", filepath.Join(filepath.Dir(dbPath), "portal-orders.json")))
 	if err := validatePortalProductionConfig(os.Getenv("APP_ENV"), adminPassword, sessionSecret, financialJWTKey, operationalSessionSecret, operationalAdminPassword, coolerStoreSecret); err != nil {
+		log.Fatal(err)
+	}
+	if err := validatePortalProductionAdminUsername(os.Getenv("APP_ENV"), adminUsername); err != nil {
 		log.Fatal(err)
 	}
 	if err := validateExecutiveMonitorConfig(weavingMonitorURL, weavingMonitorToken); err != nil {

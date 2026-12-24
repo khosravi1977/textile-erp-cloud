@@ -10,6 +10,9 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 
 	cfg := postgres.LoadConfig()
+	if err := postgres.ValidateProductionConfig(os.Getenv("APP_ENV"), cfg); err != nil {
+		log.Fatal(err)
+	}
 
 	db, err := postgres.Connect(cfg)
 	if err != nil {
