@@ -17,6 +17,14 @@ func seedCoordinatorCodes(test *testing.T, application *app, codes ...int64) {
 	}
 }
 
+func openCoordinatorSession(test *testing.T, application *app, sessionID, state string) {
+	test.Helper()
+	if _, err := application.exec(`INSERT INTO offline_salon_sessions(session_id,device_id,username,last_seen_at,state)
+		VALUES (?,?,?,?,?)`, sessionID, "coordinator-device-session", "operator", offlineNow(), state); err != nil {
+		test.Fatal(err)
+	}
+}
+
 func coordinatorLease(test *testing.T, application *app, cookie *http.Cookie, payload map[string]any) offlineLeaseRow {
 	test.Helper()
 	response := reservationCall(test, application.offlineSalonCodeLease, cookie, http.MethodPost, "/api/offline-salon/code-lease", payload)
@@ -158,6 +166,7 @@ func TestOfflineCoordinatorNeverReassignsIssuedOrRevokedCodes(test *testing.T) {
 
 func TestOfflineCoordinatorHistoryProtectsDeletionAndReferencedRolls(test *testing.T) {
 	application, cookie := newOfflineWeftTestApp(test)
+	openCoordinatorSession(test, application, "coordinator-history-session", "open")
 	seedCoordinatorCodes(test, application, 100, 103, 105)
 	if _, err := application.exec(`INSERT INTO f_khor(taghe_cod_f_khor) VALUES ('۱۰۱')`); err != nil {
 		test.Fatal(err)
@@ -209,6 +218,107 @@ func TestOfflineCoordinatorHistoryProtectsDeletionAndReferencedRolls(test *testi
 	next, err = application.nextSalonCode()
 	if err != nil || next != 107 {
 		test.Fatalf("online issuance was not remembered: %d %v", next, err)
+	}
+}
+
+func TestOnlineNextSalonCodeReturnsFirstEmptyWithoutOfflineSession(test *testing.T) {
+	application, _ := newOfflineWeftTestApp(test)
+	seedCoordinatorCodes(test, application, 100, 101, 104, 105)
+	if _, err := application.exec(`INSERT INTO offline_code_leases(lease_id,device_id,username,start_code,end_code,next_code,status,created_at,updated_at)
+		VALUES ('old-closed-session-lease','old-device','operator',102,103,102,'active',?,?)`, offlineNow(), offlineNow()); err != nil {
+		test.Fatal(err)
+	}
+	openCoordinatorSession(test, application, "closed-coordinator-session", "closed")
+	next, err := application.nextSalonCode()
+	if err != nil || next != 102 {
+		test.Fatalf("first empty code without offline session: %d %v", next, err)
+	}
+	for _, expected := range []int64{102, 103} {
+		tx, err := application.db.Begin()
+		if err != nil {
+			test.Fatal(err)
+		}
+		allocated, err := nextSalonCodeTx(application, tx)
+		if err != nil {
+			_ = tx.Rollback()
+			test.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			test.Fatal(err)
+		}
+		if allocated != expected {
+			test.Fatalf("online allocation without offline session: got %d want %d", allocated, expected)
+		}
+		if _, err := application.exec(`INSERT INTO salon(id_salon,metr_salon,w_salon) VALUES (?,0,0)`, allocated); err != nil {
+			test.Fatal(err)
+		}
+	}
+	next, err = application.nextSalonCode()
+	if err != nil || next != 106 {
+		test.Fatalf("next code after filling all gaps: %d %v", next, err)
+	}
+}
+
+func TestOnlineNextSalonCodeKeepsCoordinatorRulesWithOpenOfflineSession(test *testing.T) {
+	application, _ := newOfflineWeftTestApp(test)
+	openCoordinatorSession(test, application, "open-coordinator-session", "open")
+	seedCoordinatorCodes(test, application, 100, 105)
+	next, err := application.nextSalonCode()
+	if err != nil || next != 106 {
+		test.Fatalf("open offline session must preserve unreviewed gap protection: %d %v", next, err)
+	}
+	if _, err := application.exec(`UPDATE offline_salon_sessions SET state='paused', last_seen_at=? WHERE session_id='open-coordinator-session'`, offlineNow()); err != nil {
+		test.Fatal(err)
+	}
+	next, err = application.nextSalonCode()
+	if err != nil || next != 106 {
+		test.Fatalf("live paused offline session must preserve unreviewed gap protection: %d %v", next, err)
+	}
+	if _, err := application.exec(`UPDATE offline_salon_sessions SET state='closed' WHERE session_id='open-coordinator-session'`); err != nil {
+		test.Fatal(err)
+	}
+	next, err = application.nextSalonCode()
+	if err != nil || next != 101 {
+		test.Fatalf("closing offline session must expose first empty code: %d %v", next, err)
+	}
+}
+
+func TestOnlineNextSalonCodeIgnoresStaleOfflineSession(test *testing.T) {
+	application, _ := newOfflineWeftTestApp(test)
+	seedCoordinatorCodes(test, application, 100, 105)
+	openCoordinatorSession(test, application, "stale-coordinator-session", "open")
+	if _, err := application.exec(`UPDATE offline_salon_sessions SET last_seen_at='2000-01-01T00:00:00Z' WHERE session_id='stale-coordinator-session'`); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := application.exec(`INSERT INTO offline_code_leases(lease_id,device_id,username,start_code,end_code,next_code,status,created_at,updated_at)
+		VALUES ('stale-session-lease','old-device','operator',101,104,101,'active',?,?)`, offlineNow(), offlineNow()); err != nil {
+		test.Fatal(err)
+	}
+	next, err := application.nextSalonCode()
+	if err != nil || next != 101 {
+		test.Fatalf("stale offline session must expose first empty code: %d %v", next, err)
+	}
+	if _, err := application.exec(`UPDATE offline_salon_sessions SET state='paused' WHERE session_id='stale-coordinator-session'`); err != nil {
+		test.Fatal(err)
+	}
+	next, err = application.nextSalonCode()
+	if err != nil || next != 101 {
+		test.Fatalf("stale paused session must expose first empty code: %d %v", next, err)
+	}
+	tx, err := application.db.Begin()
+	if err != nil {
+		test.Fatal(err)
+	}
+	allocated, err := nextSalonCodeTx(application, tx)
+	if err != nil {
+		_ = tx.Rollback()
+		test.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		test.Fatal(err)
+	}
+	if allocated != 101 {
+		test.Fatalf("online allocation with stale offline session: got %d want 101", allocated)
 	}
 }
 

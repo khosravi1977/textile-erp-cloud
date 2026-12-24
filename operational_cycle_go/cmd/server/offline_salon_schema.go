@@ -104,12 +104,11 @@ func (a *app) lockOfflineCodesTx(tx *sql.Tx) error {
 }
 
 func (a *app) nextSalonCode() (int64, error) {
-	start, _, err := a.offlineFreeCodeRange(nil, 1)
-	return start, err
+	return a.onlineNextSalonCode(nil)
 }
 
 func nextSalonCodeTx(a *app, tx *sql.Tx) (int64, error) {
-	start, _, err := a.offlineFreeCodeRange(tx, 1)
+	start, err := a.onlineNextSalonCode(tx)
 	if err == nil {
 		_, err = txExec(a.dialect, tx, `INSERT INTO salon_code_history(code,first_seen_at) VALUES (?,?) ON CONFLICT(code) DO NOTHING`, start, offlineNow())
 	}
