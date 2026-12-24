@@ -99,6 +99,25 @@ textile_erp_clean/
 
 در محیط production هیچ نام کاربری یا رمز عبور پیش‌فرضی استفاده نمی‌شود و مقادیر جایگزین توسعه/تست فقط برای اجرای محلی هستند. حساب‌های مدیر باید در محیط اجرا از طریق متغیرهای محیطی امن مانند `PORTAL_ADMIN_USERNAME`، `PORTAL_ADMIN_PASSWORD`، `OPERATIONAL_ADMIN_PASSWORD`، `FINANCIAL_ADMIN_PASSWORD`، `GRAFANA_ADMIN_USER` و `GRAFANA_ADMIN_PASSWORD` تنظیم شوند و مقادیر آن‌ها در این مستند ثبت نمی‌شود.
 
+### 5.1 پیش‌نیاز اعتبارنامه‌ها برای اجرای ویندوزی
+
+`start_textile_erp.bat` در حالت پیش‌فرض `APP_ENV=production` را تنظیم می‌کند و
+دیگر هیچ credential پیش‌فرضی نمی‌سازد. بنابراین پیش از اجرای آن باید همهٔ
+متغیرهای زیر در محیط همان پنجرهٔ فرمان تنظیم شده و مقدار امن داشته باشند:
+
+- `DB_PASSWORD`، `FINANCIAL_ADMIN_PASSWORD` و `JWT_SECRET`
+- `OPERATIONAL_ADMIN_PASSWORD` و `OPERATIONAL_PORTAL_SECRET`
+- `PORTAL_ADMIN_USERNAME`، `PORTAL_ADMIN_PASSWORD`، `PORTAL_SESSION_SECRET`،
+  `PORTAL_COOLER_STORE_SECRET`، `PORTAL_FINANCIAL_JWT_SECRET` و
+  `PORTAL_OPERATIONAL_SECRET`
+- `GRAFANA_ADMIN_USER` و `GRAFANA_ADMIN_PASSWORD`
+
+فایل `.env` به‌تنهایی توسط سرویس‌های Go خوانده نمی‌شود؛ این متغیرها باید در
+محیط اجرا export شوند. `DB_PASSWORD` باید حداقل ۱۶ کاراکتر و `JWT_SECRET` و
+secretهای نشست باید حداقل ۳۲ کاراکتر امن داشته باشند. رمزهای مدیر نیز حداقل
+۱۶ کاراکتر امن می‌خواهند. برای `docker compose -f financial/docker-compose.yml`
+متغیر `POSTGRES_PASSWORD` جداگانه الزامی است.
+
 ## 6. نحوه اجرای برنامه روی ویندوز
 
 پیش نیازها:
@@ -177,6 +196,15 @@ go run ./cmd/migrate
 ```
 
 در زمان اجرای `start_textile_erp.bat`، migration مالی به صورت خودکار اجرا می شود.
+
+> **هشدار چرخش رمز PostgreSQL موجود:** ایمیج رسمی PostgreSQL مقدار
+> `POSTGRES_PASSWORD` را فقط هنگام نخستین مقداردهی یک volume خالی اعمال می‌کند.
+> اگر volumeهای `postgres_data` یا `postgres_replica_data` از قبل وجود دارند،
+> تعویض `DB_PASSWORD` در محیط به‌تنهایی رمز نقش `erp_user` در دیتابیس را تغییر
+> نمی‌دهد و API با خطای احراز هویت متوقف می‌شود. پیش از استقرار این نسخه، رمز
+> نقش را در هر دو دیتابیس با ابزار امن و بدون ثبت مقدار در تاریخچه یا log
+> بچرخانید، از داده‌ها backup تهیه کنید و سپس اتصال migration و API را بررسی
+> کنید. عوض‌کردن مقدار محیط بدون چرخش رمز دیتابیس کافی نیست.
 
 ## 9. اجرای Docker Compose
 

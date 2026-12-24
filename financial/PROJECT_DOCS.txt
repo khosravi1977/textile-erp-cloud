@@ -54,7 +54,7 @@ erp-textile-go/
 
 Container: textile-erp-db (port 5433)
 Database: textile_erp
-User: erp_user / Password: change_me
+User: erp_user / Password: value of DB_PASSWORD environment variable
 
 29 Tables Created:
 - parties (5 records)
@@ -86,7 +86,7 @@ TECH: Pure JavaScript (NO React, NO npm, NO CDN, NO dependencies)
 SIZE: ~27KB (single file)
 HOW TO RUN: Double-click index.html (opens in browser)
 
-LOGIN: admin / admin123
+LOGIN: administrator credentials from FINANCIAL_ADMIN_PASSWORD environment variable
 
 9 MODULES:
 1. 📊 Dashboard - 4 stat cards + Financial Advisor
@@ -180,7 +180,7 @@ Unit Tests: 3/3 PASS (waste_calculator, commission_calculator, credit_score)
 
 Frontend:
   1. Open F:\project\12_2\erp-textile-go\web\index.html
-  2. Login: admin / admin123
+  2. Login: administrator credentials from FINANCIAL_ADMIN_PASSWORD environment variable
 
 Backend (optional):
   cd F:\project\12_2\erp-textile-go
