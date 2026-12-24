@@ -86,6 +86,13 @@ func TestPostgresOfflineCoordinator(test *testing.T) {
 	if err != nil || allocated != 106 {
 		test.Fatalf("protected watermark: %d %v", allocated, err)
 	}
+	if _, err := txExec(application.dialect, transaction, `UPDATE offline_salon_sessions SET last_seen_at='2000-01-01T00:00:00Z' WHERE session_id='pg-session'`); err != nil {
+		test.Fatal(err)
+	}
+	allocated, err = nextSalonCodeTx(application, transaction)
+	if err != nil || allocated != 101 {
+		test.Fatalf("stale session first empty code: %d %v", allocated, err)
+	}
 	if err := transaction.Commit(); err != nil {
 		test.Fatal(err)
 	}
