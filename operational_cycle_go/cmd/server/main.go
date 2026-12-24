@@ -77,8 +77,7 @@ type tagheData struct {
 }
 
 func validateOperationalProductionConfig(appEnv, adminPassword, portalSecret, dbPassword string, requireDBPassword bool) error {
-	appEnv = strings.ToLower(strings.TrimSpace(appEnv))
-	if appEnv == "development" || appEnv == "test" {
+	if isOperationalDevOrTestEnv(appEnv) {
 		return nil
 	}
 	values := []struct {
@@ -118,6 +117,25 @@ func isInsecureProductionCredential(value string, minLen int) bool {
 	return false
 }
 
+func isOperationalDevOrTestEnv(appEnv string) bool {
+	appEnv = strings.ToLower(strings.TrimSpace(appEnv))
+	return appEnv == "development" || appEnv == "test"
+}
+
+func operationalDBPassword() string {
+	if isOperationalDevOrTestEnv(os.Getenv("APP_ENV")) {
+		return env("DB_PASSWORD", "change_me")
+	}
+	return os.Getenv("DB_PASSWORD")
+}
+
+func operationalAdminInitialPassword() string {
+	if isOperationalDevOrTestEnv(os.Getenv("APP_ENV")) {
+		return env("OPERATIONAL_ADMIN_PASSWORD", "admin123")
+	}
+	return os.Getenv("OPERATIONAL_ADMIN_PASSWORD")
+}
+
 func openOperationalDB() (*sql.DB, string, string, error) {
 	if dsn := strings.TrimSpace(os.Getenv("OPERATIONAL_DATABASE_URL")); dsn != "" {
 		db, err := sql.Open("postgres", dsn)
@@ -136,7 +154,7 @@ func openOperationalDB() (*sql.DB, string, string, error) {
 		host := env("DB_HOST", "localhost")
 		port := env("DB_PORT", "5432")
 		user := env("DB_USER", "erp_user")
-		password := env("DB_PASSWORD", "change_me")
+		password := operationalDBPassword()
 		name := env("DB_NAME", "textile_erp")
 		sslMode := env("DB_SSLMODE", "disable")
 		dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s", host, port, user, password, name, sslMode)
@@ -795,7 +813,7 @@ func (a *app) migrate() error {
 	var userCount int64
 	_ = a.queryRow(`SELECT COUNT(*) FROM users`).Scan(&userCount)
 	if userCount == 0 {
-		initialPassword := env("OPERATIONAL_ADMIN_PASSWORD", "admin123")
+		initialPassword := operationalAdminInitialPassword()
 		hash, err := hashPassword(initialPassword)
 		if err != nil {
 			return err

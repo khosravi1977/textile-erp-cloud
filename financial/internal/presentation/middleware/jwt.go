@@ -11,11 +11,36 @@ import (
 	"time"
 )
 
+func isJWTDevOrTestEnv(appEnv string) bool {
+	appEnv = strings.ToLower(strings.TrimSpace(appEnv))
+	return appEnv == "development" || appEnv == "test"
+}
+
 func jwtSecret() string {
 	if v := strings.TrimSpace(os.Getenv("JWT_SECRET")); v != "" {
 		return v
 	}
-	return "textile-erp-dev-secret"
+	if isJWTDevOrTestEnv(os.Getenv("APP_ENV")) {
+		return "textile-erp-dev-secret"
+	}
+	return ""
+}
+
+func ValidateProductionJWTSecret(appEnv string) error {
+	if isJWTDevOrTestEnv(appEnv) {
+		return nil
+	}
+	value := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	if len(value) < 32 {
+		return errors.New("JWT_SECRET must contain at least 32 secure characters in production")
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"change_this", "change_me", "admin123", "local-secret", "secret-change", "password123"} {
+		if strings.Contains(lower, marker) {
+			return errors.New("JWT_SECRET must contain at least 32 secure characters in production")
+		}
+	}
+	return nil
 }
 
 func SignJWT(claims map[string]interface{}) (string, error) {

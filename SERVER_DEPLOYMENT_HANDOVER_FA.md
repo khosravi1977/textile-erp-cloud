@@ -95,23 +95,9 @@ textile_erp_clean/
 | PostgreSQL Replica | `localhost:5434` | replica تعریف شده برای خواندن |
 | Redis | `localhost:6380` | cache |
 
-## 5. اطلاعات ورود پیش فرض
+## 5. اطلاعات ورود
 
-### ورود به بخش مالی
-
-```text
-username: admin
-password: admin123
-```
-
-کاربر پیش فرض برای شرکت `پرگل` ایجاد شده است.
-
-### ورود به Grafana
-
-```text
-username: admin
-password: admin123
-```
+در محیط production هیچ نام کاربری یا رمز عبور پیش‌فرضی استفاده نمی‌شود و مقادیر جایگزین توسعه/تست فقط برای اجرای محلی هستند. حساب‌های مدیر باید در محیط اجرا از طریق متغیرهای محیطی امن مانند `PORTAL_ADMIN_USERNAME`، `PORTAL_ADMIN_PASSWORD`، `OPERATIONAL_ADMIN_PASSWORD`، `FINANCIAL_ADMIN_PASSWORD`، `GRAFANA_ADMIN_USER` و `GRAFANA_ADMIN_PASSWORD` تنظیم شوند و مقادیر آن‌ها در این مستند ثبت نمی‌شود.
 
 ## 6. نحوه اجرای برنامه روی ویندوز
 
@@ -171,10 +157,10 @@ Portal روی پورت 8080 اجرا می شود و مسیرهای زیر را �
 دیتابیس اصلی PostgreSQL است:
 
 ```text
-Database: textile_erp
-User: erp_user
-Password: change_me
-Port: 5433
+Database: مقدار متغیر DB_NAME
+User: مقدار متغیر DB_USER
+Password: مقدار متغیر DB_PASSWORD (اجباری در production؛ بدون پیش‌فرض)
+Port: مقدار متغیر DB_PORT
 ```
 
 Migration های مالی در مسیر زیر هستند:
@@ -230,11 +216,13 @@ docker compose -f docker-compose.prod.yml up -d postgres postgres-replica redis 
 | `DB_HOST` | `localhost` | آدرس PostgreSQL |
 | `DB_PORT` | `5433` | پورت PostgreSQL در host |
 | `DB_USER` | `erp_user` | نام کاربری دیتابیس |
-| `DB_PASSWORD` | `change_me` | رمز دیتابیس |
+| `DB_PASSWORD` | بدون پیش‌فرض در production | رمز دیتابیس (الزامی و امن) |
 | `DB_NAME` | `textile_erp` | نام دیتابیس |
 | `DB_SSLMODE` | `disable` | حالت SSL دیتابیس |
-| `JWT_SECRET` | local secret | کلید امضای JWT |
-| `FINANCIAL_ADMIN_PASSWORD` | `admin123` | رمز admin مالی |
+| `JWT_SECRET` | بدون پیش‌فرض در production | کلید امضای JWT (الزامی؛ حداقل ۳۲ کاراکتر امن) |
+| `FINANCIAL_ADMIN_PASSWORD` | بدون پیش‌فرض در production | رمز مدیر مالی (الزامی؛ حداقل ۱۶ کاراکتر امن) |
+| `GRAFANA_ADMIN_USER` | بدون پیش‌فرض | نام کاربری مدیر Grafana (الزامی) |
+| `GRAFANA_ADMIN_PASSWORD` | بدون پیش‌فرض | رمز مدیر Grafana (الزامی و امن) |
 | `APP_PORT` | `8081` | پورت Financial API |
 | `PORT` | `8091` | پورت Operational API |
 | `OPERATIONAL_DB_DRIVER` | `postgres` | نوع دیتابیس عملیاتی |
@@ -244,7 +232,7 @@ docker compose -f docker-compose.prod.yml up -d postgres postgres-replica redis 
 - `DB_PASSWORD`
 - `JWT_SECRET`
 - `FINANCIAL_ADMIN_PASSWORD`
-- رمز Grafana
+- `GRAFANA_ADMIN_USER` و `GRAFANA_ADMIN_PASSWORD`
 
 ## 11. مانیتورینگ
 
@@ -270,18 +258,14 @@ Grafana برای نمایش داشبوردها استفاده می شود:
 http://127.0.0.1:3000
 ```
 
-ورود پیش فرض:
-
-```text
-admin / admin123
-```
+ورود به Grafana فقط با اعتبارنامه‌های مدیریتی تنظیم‌شده در محیط اجرا (متغیرهای محیطی امن `GRAFANA_ADMIN_USER` و `GRAFANA_ADMIN_PASSWORD`) انجام می‌شود؛ در production هیچ مقدار پیش‌فرضی استفاده نمی‌شود.
 
 ## 12. نکات مهم برای استقرار روی سرور
 
 برای محیط production پیشنهاد می شود:
 
 1. پروژه روی یک سرور Windows Server یا Linux Server با Docker نصب شود.
-2. رمزهای پیش فرض تغییر کنند.
+2. اعتبارنامه‌های مدیریتی و رمزهای سرویس‌ها از طریق متغیرهای محیطی امن و بدون مقدار پیش‌فرض تنظیم شوند.
 3. دیتابیس PostgreSQL backup زمان بندی شده داشته باشد.
 4. پورت های عمومی فقط از طریق reverse proxy امن منتشر شوند.
 5. روی دامنه واقعی SSL فعال شود.
@@ -298,7 +282,7 @@ admin / admin123
 - اجرای Operational API
 - اجرای Portal
 - اجرای frontend مالی از مسیر Portal
-- ورود مالی با `admin / admin123`
+- ورود مالی با اعتبارنامه‌های تنظیم‌شده در محیط اجرا
 - ایجاد و مشاهده داده های شرکت `پرگل`
 - ثبت ورود نخ، خروج نخ، فاکتور خروج پارچه و هزینه در بخش عملیاتی
 - مشاهده همان داده ها از API مالی
@@ -317,11 +301,11 @@ go test ./...
 - نصب Docker و Docker Compose
 - نصب Go 1.21+
 - نصب Node.js و npm
-- تنظیم رمزهای production
+- تنظیم اعتبارنامه‌های production
 - اجرای migration دیتابیس
 - اجرای سرویس ها
 - تست health endpoint ها
-- تست ورود admin
+- تست ورود مدیر با اعتبارنامه‌های محیط اجرا
 - تست ثبت یک رکورد عملیاتی
 - تست مشاهده رکورد عملیاتی در بخش مالی
 - فعال سازی backup دیتابیس
@@ -350,4 +334,4 @@ http://127.0.0.1:9090/-/ready
 
 این پروژه یک سامانه ERP تحت وب برای صنعت نساجی است که با معماری چند سرویسه سبک پیاده سازی شده است. هسته backend با Go توسعه داده شده، رابط کاربری با React/Vite ساخته شده و داده ها در PostgreSQL نگهداری می شوند. برای مانیتورینگ از Prometheus و Grafana استفاده شده و اجرای زیرساخت با Docker Compose انجام می شود.
 
-در حالت فعلی سیستم برای اجرای local/server داخلی آماده است. برای production عمومی، تغییر رمزها، تنظیم SSL، محدودسازی دسترسی پورت ها، backup دیتابیس و اجرای frontend به صورت build/static توصیه می شود.
+در حالت فعلی سیستم برای اجرای local/server داخلی آماده است. برای production عمومی، تنظیم اعتبارنامه‌های امن از طریق متغیرهای محیطی (بدون مقدار پیش‌فرض)، تنظیم SSL، محدودسازی دسترسی پورت ها، backup دیتابیس و اجرای frontend به صورت build/static توصیه می شود.
