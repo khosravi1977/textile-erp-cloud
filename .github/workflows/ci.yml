@@ -50,6 +50,9 @@ jobs:
       - name: Operational tests
         run: go test ./...
         working-directory: operational_cycle_go
+      - name: Factory-lease prototype invariant tests with race detector
+        run: go test -race -count=1 ./internal/factorylease
+        working-directory: operational_cycle_go
       - name: Portal hardening and tests
         run: |
           go run ./tools/hardener -file main.go
