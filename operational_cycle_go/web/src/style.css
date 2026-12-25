@@ -881,25 +881,28 @@ tfoot.total-row td, tr.total-row td { background: rgba(51, 214, 159, 0.12); colo
    Salon production form - alignment, hierarchy and label preview
    ============================================================ */
 .salon-panel { gap: 1.15rem; }
-.salon-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.salon-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; align-items: stretch; }
 .salon-heading { display: grid; gap: 0.15rem; min-width: 0; }
 .salon-heading h2 { margin: 0; font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
 .salon-heading p { margin: 0; color: var(--ui-muted); font-size: 0.88rem; line-height: 1.75; }
 .salon-panel .taghe-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.8rem;
+  justify-content: space-between;
+  gap: 0.5rem 1.25rem;
   justify-items: initial;
   align-content: initial;
+  width: 100%;
   min-height: 0;
-  padding: 0.5rem 1.05rem;
-  border: 1px solid rgba(127, 150, 255, 0.42);
+  padding: 0.9rem 1.5rem;
+  border: 1px solid rgba(127, 150, 255, 0.55);
   border-radius: var(--ui-radius-sm);
-  background: linear-gradient(135deg, rgba(95, 120, 255, 0.22), rgba(139, 92, 246, 0.16));
-  box-shadow: none;
+  background: linear-gradient(135deg, rgba(95, 120, 255, 0.32), rgba(139, 92, 246, 0.24));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-.salon-panel .taghe-card span { color: #cdd8ff; font-size: 0.88rem; font-weight: 600; white-space: nowrap; line-height: 1.4; }
-.salon-panel .taghe-card strong { color: #f6f8ff; font-size: 2.2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; direction: ltr; }
+.salon-panel .taghe-card span { color: #dbe3ff; font-size: 1.15rem; font-weight: 700; white-space: nowrap; line-height: 1.4; }
+.salon-panel .taghe-card strong { color: #f6f8ff; font-size: clamp(3.25rem, 5.5vw, 4.75rem); font-weight: 900; line-height: 1; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; direction: ltr; }
 
 .salon-layout { grid-template-columns: minmax(0, 1fr) minmax(15.5rem, 17.5rem); gap: 1.25rem; align-items: start; }
 .salon-main { display: grid; gap: 1rem; align-content: start; min-width: 0; }
@@ -1014,7 +1017,7 @@ tfoot.total-row td, tr.total-row td { background: rgba(51, 214, 159, 0.12); colo
 @media (max-width: 1000px) {
   .salon-layout { grid-template-columns: 1fr; }
   .label-side { position: static; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); align-items: start; }
-  .salon-panel .taghe-card strong { font-size: 1.95rem; }
+  .salon-panel .taghe-card strong { font-size: 3.4rem; }
 }
 @media (max-width: 640px) {
   .salon-form { grid-template-columns: 1fr; }
@@ -1023,7 +1026,9 @@ tfoot.total-row td, tr.total-row td { background: rgba(51, 214, 159, 0.12); colo
   .beam-formula-note { grid-template-columns: 1fr; justify-items: start; }
   .salon-actions .check-line { width: 100%; justify-content: flex-start; }
   .salon-actions .check-line span { white-space: normal; }
-  .salon-panel .taghe-card { width: 100%; justify-content: space-between; }
+  .salon-panel .taghe-card { padding: 0.75rem 1rem; }
+  .salon-panel .taghe-card span { font-size: 1rem; }
+  .salon-panel .taghe-card strong { font-size: 3rem; }
 }
 
 /* Compact coordinator toolbar above the salon form */
