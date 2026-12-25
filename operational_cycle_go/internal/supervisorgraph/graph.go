@@ -205,7 +205,7 @@ func (g *Graph) ExplainPath(evaluatorID, ruleID string) []string {
 	if !ok {
 		return nil
 	}
-	return []string{"page:" + ev.Surface, "evaluator:" + evaluatorID,
+	return []string{"page:" + ev.Surface, evaluatorID,
 		"workflow:" + ev.WorkflowID, "rule:" + ruleID}
 }
 
