@@ -15,6 +15,7 @@ import { rialColumnLabel } from './currency.js';
 import { buildCustomerStatement } from './customerStatement.js';
 import { customerFinance as customerFinanceCore } from './customerFinance.js';
 import CustomerStatement from './CustomerStatement.jsx';
+import FinanceJoJoPilot from './FinanceJoJoPilot.jsx';
 
 const FINANCIAL_DEV_ORIGIN = `${window.location.protocol}//${window.location.hostname}:5173`;
 const FINANCIAL_DEV_ORIGINS = new Set([
@@ -1761,6 +1762,11 @@ export default function App() {
         {currentPage === 'telegramReports' && <TelegramReportsPage />}
         {currentPage === 'mobileApp' && <MobileAppPage />}
       </main>
+      <FinanceJoJoPilot
+        page={allowedPageIds.includes(currentPage) ? currentPage : null}
+        allowedPageIds={allowedPageIds}
+        onNavigate={(nextPage) => { if (allowedPageIds.includes(nextPage)) setCurrentPage(nextPage); }}
+      />
     </div>
   );
 }
@@ -6658,7 +6664,6 @@ function ErrorBox({ message }) {
   return <div className="rounded-md border border-red-800 bg-red-950 p-3 text-sm text-red-200">{message}</div>;
 
 }
-
 
 
 

@@ -3,7 +3,7 @@ import { financialPageIds } from '../src/audit/financialIntegrity.js';
 
 // UI fixtures do not contact production. Actual PostgreSQL commit/replay/tenant
 // isolation is covered separately by tests/integration/supervisor_persistence.
-async function fixture(page) {
+async function fixture(page, permissions = financialPageIds) {
   let revision = 1;
   let state = { accounts: [{ id: 'test-bank', name: 'بانک آزمایشی', opening: 1000, type: 'بانک' }], incomingInvoices: [], expenses: [], movements: [], invoices: [], receivableDocs: [], payableDocs: [], ownedInventory: [] };
   const requests = [];
@@ -12,7 +12,7 @@ async function fixture(page) {
     window.ERP_FINANCIAL_API = '/api';
     localStorage.setItem('financial-auth-token', 'ui-test-token');
     localStorage.setItem('financial-auth-profile', JSON.stringify({ name: 'حسابرس آزمایشی', permissions, portalLinked: true, portalRole: 'accountant' }));
-  }, { permissions: financialPageIds });
+  }, { permissions });
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url());
     requests.push({ path: url.pathname, method: request.method() });
@@ -136,4 +136,31 @@ test('expense create edit and delete keep one linked bank movement and retain do
   await page.getByRole('button', { name: 'حذف', exact: true }).click();
   await expect.poll(() => mock.state().expenses.length).toBe(0);
   expect(mock.state().movements.filter(x => x.sourceExpense === id)).toHaveLength(0);
+});
+
+test('JoJo finance guide appears on every permitted tab and opens the current page guide', async ({ page }) => {
+  const failures = [];
+  page.on('pageerror', error => failures.push(error.message));
+  const mock = await fixture(page);
+  for (const id of financialPageIds) {
+    await page.goto('/?page=' + id);
+    await expect(page.getByRole('button', { name: /جوجو، راهنمای مالی/ }), 'avatar on ' + id).toBeVisible();
+  }
+  expect(failures).toEqual([]);
+  await page.goto('/?page=invoices');
+  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'فاکتور مالی', exact: true })).toBeVisible();
+  await expect(dialog).toContainText('هیچ مانده، سند یا وضعیت زندهٔ حسابداری را نمی‌خواند');
+  await page.getByRole('button', { name: 'بستن راهنمای جوجو' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(mock.requests.some(request => request.path.includes('jojo'))).toBe(false);
+});
+
+test('JoJo finance guide stays hidden when the current page is not permitted', async ({ page }) => {
+  await fixture(page, []);
+  await page.goto('/?page=dashboard');
+  await expect(page.getByRole('button', { name: /جوجو، راهنمای مالی/ })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
