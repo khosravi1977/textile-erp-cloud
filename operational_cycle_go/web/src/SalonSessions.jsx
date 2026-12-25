@@ -61,6 +61,28 @@ export default function SalonSessions({ api, install = false }) {
     }
   }
 
+  async function resolveQueue(deviceID) {
+    const note = window.prompt('نتیجهٔ بررسی صف این دستگاه و مسئول پیگیری را بنویسید:');
+    if (note === null) return;
+    if (note.trim().length < 3) {
+      setError('توضیح بررسی باید حداقل ۳ کاراکتر باشد.');
+      return;
+    }
+    if (!window.confirm('این بررسی در دفتر ثبت می‌شود و هشدار صف دستگاه برداشته می‌شود. صف محلی دستگاه حذف نمی‌شود. ادامه می‌دهید؟')) return;
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      await api(path, { method: 'POST', body: { action: 'resolve_queue', device_id: deviceID, note: note.trim() } });
+      setMessage('بررسی صف دستگاه ثبت شد و هشدار آن برداشته شد.');
+      await refresh();
+    } catch (failure) {
+      setError(failure.message || 'ثبت بررسی صف دستگاه انجام نشد.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function closeStale() {
     if (!window.confirm('نشست‌هایی که بیش از دو دقیقه ارتباط نداشته‌اند بسته شوند؟ کدها و نخ رزروشده آزاد نمی‌شوند.')) return;
     setBusy(true);
@@ -97,6 +119,7 @@ export default function SalonSessions({ api, install = false }) {
           دستگاه <bdi dir="ltr">{String(entry.device_id).slice(-8)}</bdi> · {entry.username} ·
           {' '}{format(Number(entry.queue_pending || 0) + Number(entry.queue_sending || 0))} در صف ·
           {' '}{format(entry.queue_rejected || 0)} ردشده
+          {' '}<button type="button" disabled={busy} onClick={() => resolveQueue(entry.device_id)}>ثبت بررسی</button>
         </li>)}</ul>
       </div>}
       {data.sessions.filter(entry => !entry.stale).length > 0 && <div className="table-wrap"><table>

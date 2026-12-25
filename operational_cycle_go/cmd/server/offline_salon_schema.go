@@ -40,6 +40,19 @@ func (a *app) migrateOfflineSalon() error {
 			rejected INTEGER NOT NULL DEFAULT 0,
 			reported_at TEXT NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS offline_salon_queue_exceptions (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			device_id TEXT NOT NULL,
+			session_id TEXT NOT NULL,
+			username TEXT NOT NULL,
+			pending INTEGER NOT NULL,
+			sending INTEGER NOT NULL,
+			rejected INTEGER NOT NULL,
+			resolved_by TEXT NOT NULL,
+			resolved_at TEXT NOT NULL,
+			note TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_salon_queue_exceptions_device ON offline_salon_queue_exceptions(device_id, resolved_at)`,
 		`CREATE TABLE IF NOT EXISTS salon_code_history (code INTEGER PRIMARY KEY, first_seen_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS salon_code_gap_approvals (start_code INTEGER NOT NULL, end_code INTEGER NOT NULL, approved_by TEXT NOT NULL, approved_at TEXT NOT NULL, PRIMARY KEY(start_code,end_code))`,
 		`CREATE TABLE IF NOT EXISTS offline_devices (

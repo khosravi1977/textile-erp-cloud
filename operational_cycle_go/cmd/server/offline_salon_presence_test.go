@@ -279,3 +279,53 @@ func TestOfflinePresenceRejectsInvalidQueueReports(test *testing.T) {
 		test.Fatalf("invalid queue report was stored: %d %v", count, err)
 	}
 }
+
+func TestOfflineQueueResolutionRequiresManagerAndIsAudited(test *testing.T) {
+	application, manager := newOfflineWeftTestApp(test)
+	recorder := httptest.NewRecorder()
+	if err := application.createSession(recorder, httptest.NewRequest(http.MethodPost, "/api/login", nil),
+		sessionInfo{UserID: 7, Username: "viewer", Role: "viewer"}); err != nil {
+		test.Fatal(err)
+	}
+	viewer := recorder.Result().Cookies()[0]
+	const device = "device-resolve-01"
+	const sessionID = "resolve-00001"
+	presence := func(action string, payload record) *httptest.ResponseRecorder {
+		body := record{"device_id": device, "session_id": sessionID, "username": "operator", "action": action}
+		for key, value := range payload {
+			body[key] = value
+		}
+		return reservationCall(test, application.offlineSalonPresence, manager,
+			http.MethodPost, "/api/offline-salon/presence", body)
+	}
+	requireStatus(test, presence("heartbeat", record{"queue_pending": 2, "queue_sending": 1, "queue_rejected": 4}), http.StatusOK)
+	resolve := func(cookie *http.Cookie, payload record) *httptest.ResponseRecorder {
+		body := record{"action": "resolve_queue"}
+		for key, value := range payload {
+			body[key] = value
+		}
+		return reservationCall(test, application.offlineSalonSessions, cookie,
+			http.MethodPost, "/api/offline-salon/sessions", body)
+	}
+	requireStatus(test, resolve(viewer, record{"device_id": device, "note": "بررسی شد"}), http.StatusForbidden)
+	requireStatus(test, resolve(manager, record{"device_id": device, "note": "  "}), http.StatusBadRequest)
+	requireStatus(test, resolve(manager, record{"device_id": device, "note": "بررسی انبار و تأیید مسئول پیگیری"}), http.StatusOK)
+	var count int
+	if err := application.queryRow("SELECT COUNT(*) FROM offline_salon_device_queue_reports WHERE device_id=? AND pending=0 AND sending=0 AND rejected=0", device).Scan(&count); err != nil || count != 1 {
+		test.Fatalf("resolved device report was not cleared: %d %v", count, err)
+	}
+	var pending, sending, rejected int
+	var resolvedBy, note string
+	if err := application.queryRow(`SELECT pending,sending,rejected,resolved_by,note FROM offline_salon_queue_exceptions WHERE device_id=? ORDER BY id DESC LIMIT 1`, device).
+		Scan(&pending, &sending, &rejected, &resolvedBy, &note); err != nil || pending != 2 || sending != 1 || rejected != 4 ||
+		resolvedBy == "" || note == "" {
+		test.Fatalf("queue exception audit row missing: %d %d %d %q %q %v", pending, sending, rejected, resolvedBy, note, err)
+	}
+	requireStatus(test, reservationCall(test, application.offlineSalonSessions, manager,
+		http.MethodPost, "/api/offline-salon/sessions", record{"action": "close_all"}), http.StatusOK)
+
+	// The local queue is still on the device; a later still-pending heartbeat blocks settlement again.
+	requireStatus(test, presence("heartbeat", record{"queue_pending": 1}), http.StatusOK)
+	requireStatus(test, reservationCall(test, application.offlineSalonSessions, manager,
+		http.MethodPost, "/api/offline-salon/sessions", record{"action": "close_all"}), http.StatusConflict)
+}
