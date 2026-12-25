@@ -62,6 +62,9 @@ func TestCoachEvaluatorsAndStepsComeFromGraph(t *testing.T) {
 		if path := graph.ExplainPath(tc.evaluator, "E-002"); len(path) != 4 || path[0] != "page:"+tc.surface {
 			t.Fatalf("unexpected explain path: %v", path)
 		}
+		if path := graph.ExplainPath(tc.evaluator, "E-002"); path[1] != tc.evaluator {
+			t.Fatalf("evaluator id was prefixed twice: %v", path)
+		}
 	}
 	if !graph.HasActiveRule("evaluator:coach-chel", "B-001") || graph.HasActiveRule("evaluator:coach-chel", "E-001") {
 		t.Fatal("active-rule graph lookup is wrong")
