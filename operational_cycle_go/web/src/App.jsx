@@ -1734,63 +1734,19 @@ function Salon({ lookups, notify, refreshLookups }) {
     <SalonCoordinator api={api} />
     <section className="panel salon-panel" ref={salonFormRef}>
 
-      <div className="taghe-card"><span>{editing ? 'ویرایش کد طاقه' : 'کد طاقه بعدی'}</span><strong>{labelData().id || '-'}</strong></div>
-
+      <div className="salon-head">
+        <div className="salon-heading">
+          <h2>{editing ? `ویرایش طاقه ${form.id || ''}` : 'ثبت طاقه جدید'}</h2>
+          <p>{editing ? 'مشخصات طاقه را اصلاح و سپس ثبت کنید؛ ثبت‌کننده از نشست کاربر واردشده است.' : 'مشخصات طاقه را کامل کنید؛ کد طاقه خودکار تعیین می‌شود و ثبت‌کننده از نشست کاربر واردشده است.'}</p>
+        </div>
+        <div className="taghe-card" aria-live="polite"><span>{editing ? 'کد طاقه در حال ویرایش' : 'کد طاقه بعدی'}</span><strong>{labelData().id || '-'}</strong></div>
+      </div>
       <div className="salon-layout">
-
-        <div className="form-grid salon-form">
-
+        <div className="salon-main">
+          <div className="form-grid salon-form">
           <Input label="شماره ماشین" value={form.machine} onChange={loadMachineDefaults} />
 
-          <Select label="نام کالا" value={form.kala_id} onChange={async v => {
-
-            const kalaId = Number(v);
-
-            set('kala_id', kalaId);
-
-            if (form.machine && form.shom_chelle) {
-
-              try { await applyBeamFormula(form.machine, form.shom_chelle, kalaId, form.ham_chelle, form.ham_pod); }
-
-              catch { setFormulaConfigured(false); setFormulaSource(''); }
-
-            }
-
-          }} items={lookups.fabrics} basicKind="fabrics" refreshLookups={refreshLookups} notify={notify} />
-
-          <Input label="متراژ" type="number" value={form.metr} onChange={v => set('metr', Number(v))} />
-
-          <Input label="وزن" type="number" value={form.weight} onChange={v => set('weight', Number(v))} />
-
-          <Input label="درصد مصرف تار همین چله" type="number" value={form.tar_percent} onChange={v => {
-
-            const tar = Number(v);
-
-            setForm(s => ({ ...s, tar_percent: tar, pod_percent: Math.max(0, 100 - tar) }));
-
-            setFormulaConfigured(true);
-            setFormulaSource('manual');
-
-          }} hint="این درصد فقط برای همین چله و همین پارچه ذخیره می‌شود." />
-
-          <Input label="درصد مصرف پود همین چله" type="number" value={form.pod_percent} onChange={v => {
-
-            const pod = Number(v);
-
-            setForm(s => ({ ...s, pod_percent: pod, tar_percent: Math.max(0, 100 - pod) }));
-
-            setFormulaConfigured(true);
-            setFormulaSource('manual');
-
-          }} hint="جمع درصد تار و پود باید ۱۰۰ باشد." />
-
-          <Select label="هم‌بافت نخ پود" value={form.ham_pod} onChange={v => {
-            set('ham_pod', v);
-            setFormulaConfigured(false);
-            setFormulaSource('');
-          }} items={podOptions.map(x => ({ id: x.hambaft, name: podOptionLabel(x), disabled: x.selectable === false }))} />
-
-          <Select label={editing ? 'چله تولید (چله ثبت‌شده یا چله‌های اخیر)' : 'چله تولید (یکی از دو چله آخر ماشین)'} value={form.chelle_id} onChange={async v => {
+          <Select label="چله تولید" value={form.chelle_id} onChange={async v => {
 
             const chelleID = Number(v);
 
@@ -1857,7 +1813,33 @@ function Salon({ lookups, notify, refreshLookups }) {
 
             }
 
-          }} items={recent.map(x => ({ id: x.chelle_id, name: x.recorded ? `${x.shom_chelle} - چله ثبت‌شده روی طاقه` : `${x.shom_chelle} - ${x.hambaft || 'بدون همبافت'} - ${fmt(x.weight)} کیلو` }))} />
+          }} items={recent.map(x => ({ id: x.chelle_id, name: x.recorded ? `${x.shom_chelle} - چله ثبت‌شده روی طاقه` : `${x.shom_chelle} - ${x.hambaft || 'بدون همبافت'} - ${fmt(x.weight)} کیلو` }))} hint={editing ? 'چله ثبت‌شده یا چله‌های اخیر ماشین' : 'یکی از دو چله آخر ماشین'} />
+
+          <Select label="نام کالا" value={form.kala_id} onChange={async v => {
+
+            const kalaId = Number(v);
+
+            set('kala_id', kalaId);
+
+            if (form.machine && form.shom_chelle) {
+
+              try { await applyBeamFormula(form.machine, form.shom_chelle, kalaId, form.ham_chelle, form.ham_pod); }
+
+              catch { setFormulaConfigured(false); setFormulaSource(''); }
+
+            }
+
+          }} items={lookups.fabrics} basicKind="fabrics" refreshLookups={refreshLookups} notify={notify} />
+
+          <Input label="متراژ" type="number" value={form.metr} onChange={v => set('metr', Number(v))} />
+
+          <Input label="وزن" type="number" value={form.weight} onChange={v => set('weight', Number(v))} />
+
+          <Select label="هم‌بافت نخ پود" value={form.ham_pod} onChange={v => {
+            set('ham_pod', v);
+            setFormulaConfigured(false);
+            setFormulaSource('');
+          }} items={podOptions.map(x => ({ id: x.hambaft, name: podOptionLabel(x), disabled: x.selectable === false }))} />
 
           <Input label="همبافت تار / چله" value={form.ham_chelle} onChange={v => {
             set('ham_chelle', v);
@@ -1870,79 +1852,88 @@ function Salon({ lookups, notify, refreshLookups }) {
             }
           }} />
 
-          <Input label="ثبت‌کننده" value="از نشست کاربر واردشده ثبت می‌شود" onChange={() => {}} disabled />
+          <Input label="درصد مصرف تار" suffix="٪" type="number" value={form.tar_percent} onChange={v => {
 
-          <label className="check-line"><input type="checkbox" checked={!!form.skip_print} onChange={e => set('skip_print', e.target.checked)} /> <span>بعد از ثبت لیبل چاپ نشود</span></label>
+            const tar = Number(v);
 
-        </div>
+            setForm(s => ({ ...s, tar_percent: tar, pod_percent: Math.max(0, 100 - tar) }));
 
-        <div className="label-side">
-
-          <LabelPreview data={labelData()} header={labelHeader} />
-
-          <div className="label-header-editor">
-
-            <LabelHeaderPicker
-
-              value={labelHeader}
-
-              options={lookups.labelHeaders || []}
-
-              onChange={value => saveLabelHeader(value)}
-
-              onAdd={() => quickAddBasic('labelHeaders', refreshLookups, notify, name => saveLabelHeader(name))}
-
-              saving={savingLabelHeader}
-
-            />
-
-          </div>
-
-        </div>
-
-        <div className={`beam-formula-note ${formulaConfigured ? 'configured' : 'needs-confirmation'}`}>
-
-          <strong>{formulaLoading
-            ? 'در حال بررسی فرمول هم‌بافت...'
-            : formulaSource === 'same_hambaft'
-              ? 'فرمول قبلی همین هم‌بافت و پارچه بازیابی شد'
-              : formulaSource === 'beam'
-                ? 'فرمول ثبت‌شده این چله آماده است'
-                : formulaSource === 'manual'
-                  ? 'درصدها توسط شما تعیین شد'
-                  : 'هم‌بافت یا پارچه جدید؛ درصدها را تأیید کنید'}</strong>
-
-          <span>برای ترکیب یکسان هم‌بافت تار، هم‌بافت پود و پارچه دوباره سؤال نمی‌شود. درصد نهایی همراه هر طاقه نگهداری می‌شود و آمار گذشته تغییر نمی‌کند.</span>
-
-          {!formulaLoading && !formulaConfigured && <button type="button" onClick={() => {
-            const tar = Number(form.tar_percent);
-            const pod = Number(form.pod_percent);
-            if (!Number.isFinite(tar) || !Number.isFinite(pod) || tar <= 0 || tar > 100 || pod <= 0 || pod > 100 || Math.abs(tar + pod - 100) > 0.001) {
-              notify('هر درصد باید بین صفر تا صد باشد و جمع تار و پود دقیقاً ۱۰۰ شود');
-              return;
-            }
             setFormulaConfigured(true);
             setFormulaSource('manual');
-            notify('درصد مصرف این هم‌بافت و پارچه تأیید شد');
-          }}>تأیید درصد تار و پود</button>}
+
+          }} hint="این درصد فقط برای همین چله و همین پارچه ذخیره می‌شود." />
+
+          <Input label="درصد مصرف پود" suffix="٪" type="number" value={form.pod_percent} onChange={v => {
+
+            const pod = Number(v);
+
+            setForm(s => ({ ...s, pod_percent: pod, tar_percent: Math.max(0, 100 - pod) }));
+
+            setFormulaConfigured(true);
+            setFormulaSource('manual');
+
+          }} hint="جمع درصد تار و پود باید ۱۰۰ باشد." />
+
+          </div>
+          <div className={`beam-formula-note ${formulaConfigured ? 'configured' : 'needs-confirmation'}`}>
+            <div className="beam-formula-copy">
+
+              <strong>{formulaLoading
+                ? 'در حال بررسی فرمول هم‌بافت...'
+                : formulaSource === 'same_hambaft'
+                  ? 'فرمول قبلی همین هم‌بافت و پارچه بازیابی شد'
+                  : formulaSource === 'beam'
+                    ? 'فرمول ثبت‌شده این چله آماده است'
+                    : formulaSource === 'manual'
+                      ? 'درصدها توسط شما تعیین شد'
+                      : 'هم‌بافت یا پارچه جدید؛ درصدها را تأیید کنید'}</strong>
+
+              <span>برای ترکیب یکسان هم‌بافت تار، هم‌بافت پود و پارچه دوباره سؤال نمی‌شود. درصد نهایی همراه هر طاقه نگهداری می‌شود و آمار گذشته تغییر نمی‌کند.</span>
+
+            </div>
+
+            {!formulaLoading && !formulaConfigured && <button type="button" onClick={() => {
+              const tar = Number(form.tar_percent);
+              const pod = Number(form.pod_percent);
+              if (!Number.isFinite(tar) || !Number.isFinite(pod) || tar <= 0 || tar > 100 || pod <= 0 || pod > 100 || Math.abs(tar + pod - 100) > 0.001) {
+                notify('هر درصد باید بین صفر تا صد باشد و جمع تار و پود دقیقاً ۱۰۰ شود');
+                return;
+              }
+              setFormulaConfigured(true);
+              setFormulaSource('manual');
+              notify('درصد مصرف این هم‌بافت و پارچه تأیید شد');
+            }}>تأیید درصد تار و پود</button>}
+
+          </div>
+          {formError && <div className="error-box" role="alert">{formError}</div>}
+          <div className="actions-row salon-actions">
+            <button type="button" className="primary" onClick={save} disabled={saving || formulaLoading}>{saving ? 'در حال ثبت...' : editing ? 'ثبت ویرایش طاقه' : formulaConfigured ? 'ثبت طاقه' : 'تأیید درصد و ثبت طاقه'}</button>
+            <button type="button" onClick={() => printLabel(labelData(), labelHeader)}>چاپ لیبل و بارکد</button>
+            {editing && <button type="button" className="ghost" onClick={() => { setEditing(false); setForm(salonEmpty()); setFormulaConfigured(false); setFormulaSource(''); }}>لغو ویرایش</button>}
+            <label className="check-line salon-check"><input type="checkbox" checked={!!form.skip_print} onChange={e => set('skip_print', e.target.checked)} /> <span>بعد از ثبت لیبل چاپ نشود</span></label>
+          </div>
+          <div className="hint">با وارد کردن شماره ماشین، آخرین کالا، دو همبافت پود ثبت‌شده در ورود نخ سالن و دو چله آخر همان ماشین برای انتخاب نمایش داده می‌شوند.</div>
+        </div>
+        <div className="label-side">
+          <LabelPreview data={labelData()} header={labelHeader} />
+
+          <LabelHeaderPicker
+
+            value={labelHeader}
+
+            options={lookups.labelHeaders || []}
+
+            onChange={value => saveLabelHeader(value)}
+
+            onAdd={() => quickAddBasic('labelHeaders', refreshLookups, notify, name => saveLabelHeader(name))}
+
+            saving={savingLabelHeader}
+
+          />
 
         </div>
 
       </div>
-
-      <div className="actions-row">
-
-        <button className="primary" onClick={save} disabled={saving || formulaLoading}>{saving ? 'در حال ثبت...' : editing ? 'ثبت ویرایش طاقه' : formulaConfigured ? 'ثبت طاقه' : 'تأیید درصد و ثبت طاقه'}</button>
-
-        <button onClick={() => printLabel(labelData(), labelHeader)}>چاپ لیبل و بارکد</button>
-
-        {editing && <button className="ghost" onClick={() => { setEditing(false); setForm(salonEmpty()); setFormulaConfigured(false); setFormulaSource(''); }}>لغو ویرایش</button>}
-
-      </div>
-
-      {formError && <div className="error-box" role="alert">{formError}</div>}
-
-      <div className="hint">با وارد کردن شماره ماشین، آخرین کالا، دو همبافت پود ثبت‌شده در ورود نخ سالن و دو چله آخر همان ماشین برای انتخاب نمایش داده می‌شوند.</div>
 
     </section>
 
@@ -4297,18 +4288,19 @@ function Table({ rows, columns, onEdit, onDelete, hideActions = false }) {
 
 
 
-function Input({ label, value, onChange, onBlur, type = 'text', list, disabled = false, hint = '', basicKind = '', basicValue = 'name', refreshLookups, notify }) {
+function Input({ label, value, onChange, onBlur, type = 'text', list, disabled = false, hint = '', suffix = '', basicKind = '', basicValue = 'name', refreshLookups, notify }) {
   const id = `list-${label.replaceAll(' ', '-')}`, numeric = type === 'number';
   const [text, setText] = useState(value === '' || value == null ? '' : String(value));
   const focused = useRef(false);
   useEffect(() => { if (!focused.current) setText(value === '' || value == null || (typeof value === 'number' && Number.isNaN(value)) ? '' : String(value)); }, [value]);
   const handleChange = e => { const next = numeric ? normalizeNumericInput(e.target.value) : e.target.value; setText(next); onChange(next); };
+  const input = <input type={numeric ? 'text' : type} inputMode={numeric ? 'decimal' : undefined} dir={numeric ? 'ltr' : undefined} value={numeric ? text : (value ?? '')} disabled={disabled} onChange={handleChange} onFocus={numeric ? () => { focused.current = true; } : undefined} onBlur={e => { focused.current = false; onBlur && onBlur(e.target.value); }} list={list ? id : undefined} />;
   return <label className="lookup-field">
     <span className="lookup-head">
-      <span>{label}</span>
+      <span title={label}>{label}</span>
       {basicKind && <button type="button" className="lookup-add" title={`افزودن ${basicTitleByKind[basicKind] || 'مورد'}`} onClick={() => quickAddBasic(basicKind, refreshLookups, notify, onChange, basicValue)}>+</button>}
     </span>
-    <input type={numeric ? 'text' : type} inputMode={numeric ? 'decimal' : undefined} dir={numeric ? 'ltr' : undefined} value={numeric ? text : (value ?? '')} disabled={disabled} onChange={handleChange} onFocus={numeric ? () => { focused.current = true; } : undefined} onBlur={e => { focused.current = false; onBlur && onBlur(e.target.value); }} list={list ? id : undefined} />
+    {suffix ? <span className="input-wrap">{input}<span className="input-suffix" aria-hidden="true">{suffix}</span></span> : input}
     {list && <datalist id={id}>{list.map(x => <option key={x} value={x} />)}</datalist>}
     {hint && <small className="field-hint">{hint}</small>}
   </label>;
@@ -4316,14 +4308,15 @@ function Input({ label, value, onChange, onBlur, type = 'text', list, disabled =
 
 
 
-function Select({ label, value, onChange, items = [], basicKind = '', basicValue = 'id', refreshLookups, notify }) {
+function Select({ label, value, onChange, items = [], hint = '', basicKind = '', basicValue = 'id', refreshLookups, notify }) {
 
   return <label className="lookup-field">
     <span className="lookup-head">
-      <span>{label}</span>
+      <span title={label}>{label}</span>
       {basicKind && <button type="button" className="lookup-add" title={`افزودن ${basicTitleByKind[basicKind] || 'مورد'}`} onClick={() => quickAddBasic(basicKind, refreshLookups, notify, onChange, basicValue)}>+</button>}
     </span>
     <select value={value ?? ''} onChange={e => onChange(e.target.value)}><option value="">انتخاب کنید</option>{items.map(x => <option key={x.id} value={x.id} disabled={x.disabled}>{x.name}</option>)}</select>
+    {hint && <small className="field-hint">{hint}</small>}
   </label>;
 
 }
