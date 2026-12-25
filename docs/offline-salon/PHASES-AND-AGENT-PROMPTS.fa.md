@@ -136,13 +136,13 @@
 | ۱ دفتر گردش | پیاده‌شده؛ گزارش خواندنی و ردیابی طاقه | `cmd/server/salon_reconciliation.go`، `web/src/SalonReconciliation.jsx`، آزمون‌های `TestSalonReconciliationAPI` سبز |
 | ۲ قواعد مصرف | پیاده‌شده | `cmd/server/salon_stock_rules.go`، `salon_stock_rules_test.go`، `offline_salon_stock_parity_test.go` |
 | ۳ کد و سهمیه | پیاده‌شده؛ پیش‌فرض یک کد و بازهٔ ۱ تا ۱۰۰ اعتبارسنجی می‌شود؛ سهمیهٔ تار و پود هر دستگاه در پنل هماهنگ‌کننده و اپ نمایش داده می‌شود | `ui/codeLeaseDemand.js`، `tests/lease-demand.test.js`، `TestOfflineCoordinatorDefaultsToOneAndRejectsUnboundedDemand` |
-| ۴ PWA و صف | پیاده‌شده و آزمون‌شده | ۱۳۱ آزمون PWA سبز؛ `sessionLifecycle.js`، `tests/db-concurrency.test.js` |
-| ۵ دستگاه و تسویه | پیاده‌شده؛ نشست مرده «برنامهٔ فعال» نیست، توقف کنترل‌شده، بستن ممیزی‌شده و بستن پایان شیفت `close_all` بدون آزادسازی رزرو | `offline_salon_presence.go`، `web/src/SalonSessions.jsx`، `TestOfflineStaleSessionsAreNotReportedAsActive`، `TestOfflineShiftEndCloseAllSessions` |
-| ۶ سرور محلی | باز (طرح) | — |
-| ۷ رابط کاربری | پیاده‌شده؛ سایدبار، مقیاس فونت خوانا و سازگاری کامل با زوم در پنل مدیر و PWA | `web/src/style.css`، `web/src/App.jsx`، `offline_salon_web/src/styles/workspace.css` |
+| ۴ PWA و صف | پیاده‌شده و آزمون‌شده | ۱۳۲ آزمون PWA سبز؛ job مستقل CI با `npm ci`، آزمون و build؛ `sessionLifecycle.js`، `tests/db-concurrency.test.js` |
+| ۵ دستگاه و تسویه | پایه پیاده‌شده؛ گزارش صف محلی/کد ردشده در heartbeat، ذخیره در سطح دستگاه، نمایش در پنل مدیر و مسدودسازی `close_all` تا گزارش صف صفر از همان دستگاه؛ گردش‌کار رفع مغایرت دستگاه از دست‌رفته باز است | `offline_salon_presence.go`، `offline_salon_queue_guard.go`، `web/src/SalonSessions.jsx`، آزمون‌های `TestOfflineShiftEndBlockedByUnresolvedLocalQueue` و `TestOfflineShiftEndCloseAllSessions` |
+| ۶ سرور محلی | `OPEN / DESIGN_ONLY + ISOLATED_PROTOTYPE`؛ طرح اجرایی و نمونهٔ in-memory با آزمون‌های هم‌زمانی/fencing/replay آماده؛ نصب و پایلوت واقعی انجام نشده | `docs/offline-salon/LOCAL-FACTORY-SERVER-PLAN.fa.md`، `internal/factorylease`، اجرای `go test -race` در CI |
+| ۷ رابط کاربری | پیاده‌شده؛ سایدبار، مقیاس فونت خوانا و سازگاری کامل با زوم در پنل مدیر و PWA؛ ساخت production وب و PWA در CI پوشش داده شد | `web/src/style.css`، `web/src/App.jsx`، `offline_salon_web/src/styles/workspace.css`، job `offline-salon-web` |
 | ۸ داشبورد مغایرت | پایه پیاده‌شده؛ گزارش خواندنی مغایرت، ردیابی طاقه و کسری هر هم‌بافت پود در پنل | `web/src/SalonReconciliation.jsx`، `offline_salon_coordination_view.go` |
 | ۹ هوش مصنوعی | باز | — |
-| ۱۰ آزمون فشار و انتشار | در جریان؛ CI و انتشار همین شاخه | ۲۶ آزمون Go و ۱۳۱ آزمون PWA سبز؛ ساخت پنل و `fw.sh verify` سبز |
+| ۱۰ آزمون فشار و انتشار | در جریان؛ CI، انتشار خودکار، backup/restore ایزوله و replay ۱۰۰باره پوشش داده شد؛ آزمون فشار کامل، قطع/وصل واقعی و دستگاه‌های واقعی باز است | CI شامل race detector و PWA؛ آزمون‌های Go/PWA؛ `scripts/ops/verify-postgres-restore.sh`؛ `TestOfflineSyncReplayOneHundredTimesIsIdempotent`؛ smoke و health تأییدشده روی release جاری |
 
 ## ۱۷ ـ قواعد مدیریت پروژه
 
