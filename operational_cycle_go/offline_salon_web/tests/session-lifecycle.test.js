@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { createSessionLifecycle } from '../src/sessionLifecycle.js';
 
-function fixture() {
+function fixture(extra = {}) {
   const network = Object.assign(new EventTarget(), { navigator: { onLine: true } });
   const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   const api = {
@@ -12,7 +12,7 @@ function fixture() {
   };
   const onPause = vi.fn();
   const onStart = vi.fn();
-  const lifecycle = createSessionLifecycle({ network, page, api, onPause, onStart, deviceId: 'device-01' });
+  const lifecycle = createSessionLifecycle({ network, page, api, onPause, onStart, deviceId: 'device-01', ...extra });
   return { ...lifecycle, network, page, api, onPause, onStart };
 }
 
@@ -80,5 +80,21 @@ describe('offline salon ownership heartbeat', () => {
     expect(api.postSync).not.toHaveBeenCalled();
     api.getSession.mockResolvedValue({ ok: true, user: { username: 'other' } });
     await expect(syncApi.getSession()).resolves.toMatchObject({ ok: false, authRequired: true });
+  });
+
+  it('reports the local queue snapshot on heartbeat and keeps the last snapshot on read failure', async () => {
+    const getQueueSummary = vi.fn()
+      .mockResolvedValueOnce({ pending: 2, sending: 1, rejected: 3 })
+      .mockRejectedValueOnce(new Error('db unavailable'));
+    const { authenticate, api } = fixture({ getQueueSummary });
+    authenticate({ username: 'operator' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.postPresence.mock.calls[0][0]).toMatchObject({
+      action: 'heartbeat', queue_pending: 2, queue_sending: 1, queue_rejected: 3,
+    });
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(api.postPresence.mock.calls[1][0]).toMatchObject({
+      action: 'heartbeat', queue_pending: 2, queue_sending: 1, queue_rejected: 3,
+    });
   });
 });

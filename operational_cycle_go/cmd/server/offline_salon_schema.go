@@ -31,6 +31,13 @@ func (a *app) migrateOfflineSalon() error {
 			last_seen_at TEXT NOT NULL, state TEXT NOT NULL, stopped_by TEXT NOT NULL DEFAULT ''
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_salon_session_presence ON offline_salon_sessions(state, last_seen_at)`,
+		`CREATE TABLE IF NOT EXISTS offline_salon_queue_reports (
+			session_id TEXT PRIMARY KEY,
+			pending INTEGER NOT NULL DEFAULT 0,
+			sending INTEGER NOT NULL DEFAULT 0,
+			rejected INTEGER NOT NULL DEFAULT 0,
+			reported_at TEXT NOT NULL
+		)`,
 		`CREATE TABLE IF NOT EXISTS salon_code_history (code INTEGER PRIMARY KEY, first_seen_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS salon_code_gap_approvals (start_code INTEGER NOT NULL, end_code INTEGER NOT NULL, approved_by TEXT NOT NULL, approved_at TEXT NOT NULL, PRIMARY KEY(start_code,end_code))`,
 		`CREATE TABLE IF NOT EXISTS offline_devices (

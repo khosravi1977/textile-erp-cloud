@@ -279,6 +279,7 @@ async function start() {
     const api = createApi(config);
     const lifecycle = createSessionLifecycle({
       api, deviceId: dbInfo.deviceId,
+      getQueueSummary: () => db.outboxCounts(),
       onStart: () => sync.start(),
       onPause: reopen => {
         sync.stop();
