@@ -225,6 +225,38 @@
 .jojo-fab:hover .jojo-avatar-chip, .jojo-fab:focus-visible .jojo-avatar-chip { animation-play-state: paused; }
 .jojo-fab { animation: none; }
 .jojo-avatar-chip { animation: jojo-bob 4s ease-in-out infinite; }
+.jojo-team-ask { border: 1px solid #2a415b; border-radius: 0.85rem; padding: 0.8rem; background: rgba(12, 29, 48, 0.72); }
+.jojo-team-intro { margin: 0.35rem 0 0.55rem; }
+.jojo-team-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.55rem 0 0.7rem; }
+.jojo-team-chip { border: 1px solid #35546e; border-radius: 999px; padding: 0.16rem 0.5rem; background: #122e47; color: #d4e5ff; font-size: 0.72rem; }
+.jojo-question-form { display: grid; gap: 0.4rem; margin-top: 0.7rem; }
+.jojo-question-form label { color: #dceaff; font-size: 0.82rem; font-weight: 700; }
+.jojo-question-form textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 4.5rem; border: 1px solid #35546e; border-radius: 0.65rem; padding: 0.55rem 0.65rem; background: #091a2c; color: #f2f8ff; font: inherit; line-height: 1.8; }
+.jojo-question-form textarea::placeholder { color: #8fa6c0; }
+.jojo-question-form textarea:focus-visible { outline: 2px solid #7fb5ff; outline-offset: 2px; }
+.jojo-question-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; color: #a9c0dc; font-size: 0.72rem; }
+.jojo-ask-button { border: 1px solid #6aa3e8; border-radius: 0.55rem; padding: 0.38rem 0.9rem; background: #1f4f85; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.jojo-ask-button:hover:not(:disabled) { background: #2b619d; }
+.jojo-ask-button:disabled { cursor: wait; opacity: 0.55; }
+.jojo-ask-error { margin: 0.65rem 0 0; border: 1px solid #8c3545; border-radius: 0.6rem; padding: 0.5rem 0.65rem; background: #321b25; color: #ffd9de; }
+.jojo-team-answer { margin-top: 0.95rem; border-top: 1px solid #2a415b; padding-top: 0.75rem; }
+.jojo-team-answer h3 { margin: 0.3rem 0 0.35rem; color: #e9f3ff; font-size: 1rem; }
+.jojo-answer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.65rem; color: #a9c0dc; font-size: 0.72rem; }
+.jojo-mode-badge { border: 1px solid #3d6f55; border-radius: 999px; padding: 0.18rem 0.5rem; background: #123d31; color: #c6f4de; }
+.jojo-answer-text { margin: 0.5rem 0; color: #f2f8ff; line-height: 1.95; white-space: pre-line; }
+.jojo-answer-block { margin-top: 0.8rem; }
+.jojo-answer-block h4 { margin: 0 0 0.35rem; color: #bfdcff; font-size: 0.85rem; }
+.jojo-answer-block ul { margin: 0; padding-inline-start: 1.15rem; line-height: 1.9; }
+.jojo-answer-warnings { border-inline-start: 2px solid #c69645; padding-inline-start: 0.65rem; }
+.jojo-finding { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem; margin-bottom: 0.28rem; }
+.jojo-severity { border-radius: 999px; padding: 0.08rem 0.45rem; font-size: 0.68rem; white-space: nowrap; }
+.jojo-severity-critical { background: #542832; color: #ffd6dd; }
+.jojo-severity-warning { background: #4c3b1d; color: #ffe4ad; }
+.jojo-severity-info { background: #1c3b5b; color: #d7e9ff; }
+.jojo-finding-page { color: #9fb8d6; font-size: 0.7rem; }
+.jojo-suggested-questions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.jojo-suggestion { border: 1px solid #35546e; border-radius: 0.6rem; padding: 0.28rem 0.55rem; background: #112b43; color: #d8e9ff; font: inherit; font-size: 0.76rem; cursor: pointer; text-align: right; }
+.jojo-suggestion:hover { background: #193d5d; }
 @media (max-width: 720px) {
   .jojo-dialog { max-height: calc(100dvh - 20px); border-radius: 1rem; }
   .jojo-stage { padding: 10px; }

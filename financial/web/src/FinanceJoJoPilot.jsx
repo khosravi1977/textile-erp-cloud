@@ -3,6 +3,22 @@ import jojoAvatar from './assets/jojo-avatar.png';
 import { FINANCE_JOJO_VERSION, financeJojoGuideFor } from './financeJojoGuides.js';
 import './financeJojo.css';
 
+const FINANCE_TEAM = [
+  'مدیر حسابداری',
+  'مدیر مالی',
+  'کنترلر مالی',
+  'حسابرس داخلی',
+  'خزانه‌دار',
+  'کارشناس مالیات',
+];
+
+const CONFIDENCE_LABELS = { high: 'بالا', medium: 'متوسط', low: 'پایین' };
+const SEVERITY_LABELS = { critical: 'بحرانی', warning: 'هشدار', info: 'اطلاع' };
+
+function stringList(value) {
+  return Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()) : [];
+}
+
 function GuideList({ title, items, className = '' }) {
   if (!Array.isArray(items) || items.length === 0) return null;
   return (
@@ -15,14 +31,112 @@ function GuideList({ title, items, className = '' }) {
   );
 }
 
+function TeamAnswer({ answer, onPick }) {
+  if (!answer) return null;
+  const keyFindings = stringList(answer.key_findings_fa);
+  const trustedFacts = stringList(answer.trusted_facts_fa);
+  const warnings = stringList(answer.warnings_fa);
+  const needs = stringList(answer.needs_more_data_fa);
+  const suggestions = stringList(answer.suggested_questions_fa);
+  const findings = Array.isArray(answer.findings) ? answer.findings : [];
+  return (
+    <section className="jojo-team-answer" aria-live="polite">
+      <div className="jojo-answer-meta">
+        <span className={`jojo-mode-badge jojo-mode-${answer.mode || 'local'}`}>
+          {answer.mode === 'provider'
+            ? 'پاسخ Viora با شواهد داخلی'
+            : answer.mode === 'local-fallback'
+              ? 'پاسخ قطعی داخلی — Viora در دسترس نبود'
+              : 'پاسخ از موتور قطعی داخلی'}
+        </span>
+        <span>نسخهٔ دفتر: {answer.revision ?? '—'}</span>
+        <span>اعتماد: {CONFIDENCE_LABELS[answer.confidence] || 'نامشخص'}</span>
+      </div>
+
+      <h3>پاسخ مدیر حسابداری</h3>
+      <p className="jojo-answer-text">{answer.answer_fa}</p>
+
+      {trustedFacts.length > 0 && (
+        <div className="jojo-answer-block">
+          <h4>شواهد قطعی سرور</h4>
+          <ul>{trustedFacts.map((item, index) => <li key={`trusted-${index}`}>{item}</li>)}</ul>
+        </div>
+      )}
+
+      {keyFindings.length > 0 && answer.mode === 'provider' && (
+        <div className="jojo-answer-block">
+          <h4>نکات کلیدی مدیر</h4>
+          <ul>{keyFindings.map((item, index) => <li key={`key-${index}`}>{item}</li>)}</ul>
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div className="jojo-answer-block jojo-answer-warnings">
+          <h4>هشدارهای بررسی</h4>
+          <ul>{warnings.map((item, index) => <li key={`warn-${index}`}>{item}</li>)}</ul>
+        </div>
+      )}
+
+      {needs.length > 0 && (
+        <div className="jojo-answer-block">
+          <h4>برای پاسخ قطعی‌تر چه داده‌ای لازم است؟</h4>
+          <ul>{needs.map((item, index) => <li key={`need-${index}`}>{item}</li>)}</ul>
+        </div>
+      )}
+
+      {findings.length > 0 && (
+        <div className="jojo-answer-block jojo-team-findings">
+          <h4>تذکرهای ناظر مالی · {findings.length} یافته</h4>
+          <ul>
+            {findings.map((finding, index) => (
+              <li key={`finding-${finding.id || index}`} className="jojo-finding">
+                <span className={`jojo-severity jojo-severity-${finding.severity || 'info'}`}>
+                  {SEVERITY_LABELS[finding.severity] || finding.severity || 'اطلاع'}
+                </span>
+                <span>{finding.title || finding.detail}</span>
+                {finding.page && <span className="jojo-finding-page">صفحه: {finding.page}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="jojo-footnote">
+            این فهرست از گزارش فقط‌خواندنی ناظر مالی همین نسخه آمده؛ یافته‌ها برای بازبینی انسانی‌اند، نه مجوز اصلاح خودکار.
+          </p>
+        </div>
+      )}
+
+      {suggestions.length > 0 && (
+        <div className="jojo-answer-block">
+          <h4>می‌توانی بعدی را بپرسی</h4>
+          <div className="jojo-suggested-questions">
+            {suggestions.map((item, index) => (
+              <button
+                key={`suggest-${index}`}
+                type="button"
+                className="jojo-suggestion"
+                onClick={() => onPick?.(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /**
- * JoJo's finance GUIDE pilot. It is deliberately client-side and static: it
- * explains the current finance page from reviewed guidance and never reads
- * balances, calls a model, writes a document, or relies on the current
- * fail-open page fallback. The parent passes null for any disallowed page.
+ * JoJo's finance GUIDE + read-only team Q&A. Guidance is static; a question is
+ * sent only after the user submits it. The server builds deterministic facts,
+ * keeps provider text advisory, and returns the supervisor's findings. No
+ * document, approval, or configuration is changed from this component.
  */
-export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate }) {
+export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate, api }) {
   const [open, setOpen] = useState(false);
+  const [question, setQuestion] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState(null);
+  const [askError, setAskError] = useState('');
   const closeRef = useRef(null);
   const openerRef = useRef(null);
   const guide = financeJojoGuideFor(page);
@@ -30,6 +144,9 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate }) {
 
   useEffect(() => {
     setOpen(false);
+    setQuestion('');
+    setAnswer(null);
+    setAskError('');
   }, [page]);
 
   useEffect(() => {
@@ -60,6 +177,28 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate }) {
     onNavigate(nextAction.page);
   }
 
+  async function askQuestion(event) {
+    event.preventDefault();
+    const text = question.trim();
+    if (!text || asking || typeof api !== 'function') return;
+    setAsking(true);
+    setAskError('');
+    try {
+      const result = await api('/jojo-finance/ask', { method: 'POST', body: { question: text, page } });
+      if (!result || result.success !== true || typeof result.answer_fa !== 'string') {
+        throw new Error('پاسخ معتبری از سرور نرسید');
+      }
+      setAnswer(result);
+    } catch (error) {
+      setAnswer(null);
+      setAskError(error?.status === 403
+        ? 'برای پرسش از تیم مالی به دسترسی خواندنی بخش مالی نیاز است.'
+        : 'پاسخ‌گویی مالی اکنون در دسترس نیست؛ عدد یا تشخیصی از خودم نمی‌سازم.');
+    } finally {
+      setAsking(false);
+    }
+  }
+
   return (
     <>
       <button
@@ -69,7 +208,7 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate }) {
         aria-label={`جوجو، راهنمای مالی — ${guide.title_fa}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={`راهنمای مالی: ${guide.title_fa}`}
+        title={`تیم مالی جوجو: ${guide.title_fa}`}
         onClick={() => setOpen(true)}
       >
         <span className="jojo-avatar-chip" aria-hidden="true">
@@ -103,7 +242,7 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate }) {
                 <img src={jojoAvatar} alt="" />
               </div>
               <div className="jojo-hero-copy">
-                <span className="jojo-kicker">جوجو · راهنمای مالی</span>
+                <span className="jojo-kicker">جوجو · تیم مالی · مدیر حسابداری</span>
                 <h2 id="jojo-dialog-title">{guide.title_fa}</h2>
                 <p>{guide.purpose_fa}</p>
               </div>
@@ -111,11 +250,41 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate }) {
 
             <div className="jojo-dialog-body">
               <section className="jojo-guide-section jojo-static-note">
-                <h3>این راهنما چه می‌بیند؟</h3>
+                <h3>این نسخه چه می‌بیند؟</h3>
                 <p>
-                  نسخهٔ GUIDE مالی فقط توضیح این صفحه را نشان می‌دهد؛ هیچ مانده، سند یا وضعیت زندهٔ حسابداری را نمی‌خواند
-                  و هیچ رکوردی را ثبت، حذف یا اصلاح نمی‌کند.
+                  جوجوی مالی اکنون شاخص‌های ثبت‌شدهٔ دفتر مالی و یافته‌های ناظر را فقط‌خواندنی می‌بیند.
+                  پاسخ‌ها از همین شواهد ساخته می‌شوند و هیچ رکوردی را ثبت، حذف یا اصلاح نمی‌کند.
+                  Viora AI اگر روی سرور فعال باشد فقط متن مشاوره را می‌نویسد؛ عدد و تصمیم از شواهد داخلی است.
                 </p>
+              </section>
+
+              <section className="jojo-guide-section jojo-team-ask">
+                <h3>از مدیر حسابداری بپرس</h3>
+                <p className="jojo-team-intro">
+                  یک سؤال از وضعیت مالی بپرس؛ مدیر حسابداری با نگاه تیم مالی پاسخ می‌دهد و منبع، هشدار و موارد نامعلوم را جدا نشان می‌دهد.
+                </p>
+                <div className="jojo-team-chips" aria-label="تیم مالی پشت پاسخ">
+                  {FINANCE_TEAM.map(role => <span key={role} className="jojo-team-chip">{role}</span>)}
+                </div>
+                <form className="jojo-question-form" onSubmit={askQuestion}>
+                  <label htmlFor="jojo-finance-question">سؤال خود را از مدیر حسابداری بپرس</label>
+                  <textarea
+                    id="jojo-finance-question"
+                    rows={3}
+                    maxLength={800}
+                    value={question}
+                    onChange={(event) => setQuestion(event.target.value)}
+                    placeholder="مثلاً: وضعیت نقدینگی و مطالبات چطور است؟"
+                  />
+                  <div className="jojo-question-actions">
+                    <button type="submit" className="jojo-ask-button" disabled={asking || !question.trim()}>
+                      {asking ? 'در حال بررسی…' : 'بپرس'}
+                    </button>
+                    <span>فقط‌خواندنی · پاسخ مشاوره‌ای، نه مجوز یا تأیید حسابرسی</span>
+                  </div>
+                </form>
+                {askError && <p className="jojo-ask-error" role="alert">{askError}</p>}
+                <TeamAnswer answer={answer} onPick={setQuestion} />
               </section>
 
               <section className="jojo-guide-section jojo-steps-guide">
@@ -142,13 +311,13 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate }) {
                 <details className="jojo-details">
                   <summary>منبع این راهنما</summary>
                   <p>{guide.sources.join(' · ')}</p>
-                  <p className="jojo-footnote">راهنمای ثابت مالی · {FINANCE_JOJO_VERSION} · هنوز ارزیابی زندهٔ اسناد مالی ندارد</p>
+                  <p className="jojo-footnote">راهنمای ثابت مالی · {FINANCE_JOJO_VERSION} · پرسش زنده فقط پس از ارسال سؤال</p>
                 </details>
               )}
 
               <p className="jojo-footnote jojo-disclaimer">
-                جوجو در این فاز فقط راهنمای صفحه است؛ تصمیم و ثبت نهایی با کاربر و همان فرم/سرور است.
-                اگر داده‌ای در صفحه خطا نشان می‌دهد، آن را صفر یا «انجام‌شده» در نظر نگیر.
+                جوجو در این فاز فقط می‌بیند و توضیح می‌دهد؛ مسئولیت ثبت و تأیید نهایی با کاربر و فرم/سرور است.
+                اگر داده‌ای در دسترس نیست یا گزارش کامل نیست، «نامعلوم» را باور کن، نه عدد صفر یا «انجام‌شده».
               </p>
             </div>
           </section>

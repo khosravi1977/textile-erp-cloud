@@ -30,6 +30,7 @@ func SetupRouter(services ...*telegramreport.Service) http.Handler {
 	mux.HandleFunc("/api/advisor/advice", h.GetAdviceAudited)
 	mux.HandleFunc("/api/advisor/credit-report/", h.GetCreditReportAudited)
 	mux.HandleFunc("/api/intelligence/ai-advisor", h.GenerateAIAnalysis)
+	mux.HandleFunc("/api/jojo-finance/ask", h.FinanceJojoAsk)
 	mux.HandleFunc("/api/commission/calculate", h.CalculateCommission)
 	mux.HandleFunc("/api/costs", h.AddCost)
 	mux.HandleFunc("/api/costs/", h.GetCosts)
