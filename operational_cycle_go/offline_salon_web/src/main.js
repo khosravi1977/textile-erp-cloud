@@ -106,12 +106,16 @@ function applyServiceWorkerUpdate() {
     return;
   }
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  const reload = () => {
     if (reloaded) return;
     reloaded = true;
     window.location.reload();
-  });
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', reload);
   waiting.postMessage({ type: 'SKIP_WAITING' });
+  // Some browsers keep a page on the old controller briefly after skipWaiting.
+  // Reload once regardless so the user is not left on a stale shell.
+  window.setTimeout(reload, 1500);
 }
 
 function setupServiceWorker() {

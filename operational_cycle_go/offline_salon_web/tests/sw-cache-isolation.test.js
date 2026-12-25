@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import config from '../vite.config.js';
 
 const workerSource = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
@@ -14,6 +14,7 @@ function workerHarness({ failAsset = '', fontType = 'font/woff2' } = {}) {
   ]);
   const cacheStores = new Map([['offline-salon-shell-v2', activeCache]]);
   const events = {};
+  const skipWaiting = vi.fn(async () => {});
   const context = vm.createContext({
     URL,
     Response,
@@ -21,7 +22,7 @@ function workerHarness({ failAsset = '', fontType = 'font/woff2' } = {}) {
       registration: { scope },
       addEventListener: (name, handler) => { events[name] = handler; },
       clients: { claim: async () => {} },
-      skipWaiting: () => {},
+      skipWaiting,
     },
     caches: {
       open: async (name) => {
@@ -56,7 +57,7 @@ function workerHarness({ failAsset = '', fontType = 'font/woff2' } = {}) {
     events[name]({ waitUntil: (promise) => { pending = promise; } });
     await pending;
   }
-  return { cacheStores, dispatch };
+  return { cacheStores, dispatch, events, skipWaiting };
 }
 
 describe('service worker release cache isolation', () => {
@@ -84,6 +85,15 @@ describe('service worker release cache isolation', () => {
     await expect(dispatch('install')).rejects.toThrow('unexpected content-type');
     expect(cacheStores.has('offline-salon-shell-v2')).toBe(true);
     expect(cacheStores.has('offline-salon-shell-new-release')).toBe(false);
+  });
+
+  it('acknowledges SKIP_WAITING through the install lifecycle', async () => {
+    const { events, skipWaiting } = workerHarness();
+    let pending;
+    events.message({ data: { type: 'SKIP_WAITING' }, waitUntil: (promise) => { pending = promise; } });
+    expect(pending).toBeInstanceOf(Promise);
+    await pending;
+    expect(skipWaiting).toHaveBeenCalledOnce();
   });
 });
 
