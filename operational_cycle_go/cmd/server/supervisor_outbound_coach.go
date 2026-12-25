@@ -1,0 +1,339 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"textile-operational-cycle/internal/supervisorgraph"
+)
+
+// supervisorOutInvoiceDraft mirrors the out-invoice form that JoJo reads for
+// pre-save guidance. Evaluation is a read-only computation: it never calls
+// outInvoice, createLoadingSession, confirmLoadingTaghe or any other handler
+// that writes a document, reservation or loading session.
+type supervisorOutInvoiceDraft struct {
+	EditingID           int64                      `json:"editing_id"`
+	InvoiceNo           string                     `json:"invoice_no"`
+	SanadNo             string                     `json:"sanad_no"`
+	Customer            string                     `json:"customer"`
+	Kala                string                     `json:"kala"`
+	Items               []supervisorOutInvoiceItem `json:"items"`
+	OldInvoiceNo        string                     `json:"old_invoice_no"`
+	LoadingSessionToken string                     `json:"loading_session_token"`
+}
+
+// supervisorOutInvoiceItem is one tagged roll of the draft. The form stores
+// the response object of /out-invoice/taghe/{code} in its items array (for
+// example {"success":true,"id":101,"metr":...,"weight":...,"kala":"..."})
+// while the REST handler receives plain code strings. UnmarshalJSON accepts
+// both shapes plus the taghe_code/code aliases some drafts use.
+type supervisorOutInvoiceItem struct {
+	ID        string `json:"-"`
+	TagheCode string `json:"-"`
+	Code      string `json:"-"`
+	Kala      string `json:"-"`
+}
+
+func (item *supervisorOutInvoiceItem) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var raw any
+	if err := decoder.Decode(&raw); err != nil {
+		return err
+	}
+	switch value := raw.(type) {
+	case string:
+		item.ID = value
+	case json.Number:
+		item.ID = value.String()
+	case map[string]any:
+		item.ID = supervisorOutInvoiceScalar(value["id"])
+		item.TagheCode = supervisorOutInvoiceScalar(value["taghe_code"])
+		item.Code = supervisorOutInvoiceScalar(value["code"])
+		item.Kala = supervisorOutInvoiceScalar(value["kala"])
+	case nil:
+		// A null item contributes no taghe code.
+	default:
+		return fmt.Errorf("unsupported out-invoice item type %T", raw)
+	}
+	return nil
+}
+
+func supervisorOutInvoiceScalar(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return typed
+	case json.Number:
+		return typed.String()
+	}
+	return ""
+}
+
+// supervisorOutInvoiceTagheCode resolves the code exactly like uniqueCodes
+// does in the write handler: the taghe_code and code aliases win, then the id
+// from the tagheInfo/outInvoiceDetails response (numeric or string).
+func (item supervisorOutInvoiceItem) supervisorTagheCode() string {
+	for _, candidate := range []string{item.TagheCode, item.Code, item.ID} {
+		if code := normalizeStoredMachine(strings.TrimSpace(candidate)); code != "" {
+			return code
+		}
+	}
+	return ""
+}
+
+// supervisorOutInvoiceTaghes normalises and de-duplicates the draft items the
+// same way uniqueCodes does before outInvoice validates them.
+func supervisorOutInvoiceTaghes(items []supervisorOutInvoiceItem) []supervisorOutInvoiceItem {
+	seen := make(map[string]bool, len(items))
+	out := make([]supervisorOutInvoiceItem, 0, len(items))
+	for _, item := range items {
+		code := item.supervisorTagheCode()
+		if code == "" || seen[code] {
+			continue
+		}
+		seen[code] = true
+		item.Code = code
+		out = append(out, item)
+	}
+	return out
+}
+
+// evaluateSupervisorOutInvoice explains the checks outInvoice runs before it
+// accepts a new out-invoice: required fields, every taghe existing and
+// matching the invoice kala, no taghe already in f_khor or reserved by
+// another loading session, and a valid active loading session when one is
+// supplied or required. Editing is reported as UNKNOWN because the live draft
+// cannot safely ignore the rows of the invoice being replaced.
+//
+// Every query runs inside a read-only transaction and only SELECTs. The
+// writable outInvoice handler stays the sole authority for the final save.
+func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *supervisorgraph.Graph, draft supervisorOutInvoiceDraft) supervisorEvaluation {
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "out-invoice", "out_invoice.create")
+
+	oldInvoice := strings.TrimSpace(draft.OldInvoiceNo)
+	if draft.EditingID > 0 || oldInvoice != "" {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "PILOT-EDIT-001", Decision: "UNKNOWN", ReasonCode: "EDIT_NOT_SUPPORTED",
+			Message: "راهنمای زنده فعلاً فقط برای ثبت فاکتور خروج جدید است؛ برای ویرایش از اعتبارسنجی خود فرم و سرور استفاده کن.",
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	invoiceNo := strings.TrimSpace(draft.InvoiceNo)
+	customer := strings.TrimSpace(draft.Customer)
+	kala := strings.TrimSpace(draft.Kala)
+	token := strings.TrimSpace(draft.LoadingSessionToken)
+	items := supervisorOutInvoiceTaghes(draft.Items)
+
+	missing := make([]string, 0, 4)
+	if invoiceNo == "" {
+		missing = append(missing, "شماره فاکتور")
+	}
+	if customer == "" {
+		missing = append(missing, "مشتری")
+	}
+	if kala == "" {
+		missing = append(missing, "نام کالا")
+	}
+	if len(items) == 0 {
+		missing = append(missing, "طاقه‌ها")
+	}
+	if len(missing) > 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "DRAFT_INCOMPLETE",
+			Message:    "برای بررسی فاکتور خروج این موارد را کامل کن: " + supervisorMissingList(missing) + ".",
+			NextAction: &supervisorNext{Tab: "out-invoice", Label: "تکمیل فرم فاکتور خروج", Field: "form"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("fields=complete items=%d invoice_no=%s", len(items), invoiceNo))
+
+	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن اسناد فاکتور خروج انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	defer tx.Rollback()
+
+	// I-001/I-002: the salon row is the authority for the taghe kala. The
+	// kala stored on an item object is only the form's snapshot; outInvoice
+	// itself receives codes and re-reads salon before comparing.
+	missingCodes := make([]string, 0, len(items))
+	mismatchedCodes := make([]string, 0, len(items))
+	for _, item := range items {
+		var tagheKala string
+		err := txQueryRow(a.dialect, tx,
+			`SELECT COALESCE(kala_salon,'') FROM salon WHERE id_salon=?`, item.Code).Scan(&tagheKala)
+		if errors.Is(err, sql.ErrNoRows) {
+			missingCodes = append(missingCodes, item.Code)
+			continue
+		}
+		if err != nil {
+			addSupervisorUnknown(&evaluation, "خواندن کالای طاقه‌های فاکتور خروج انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		if !sameText(tagheKala, kala) {
+			mismatchedCodes = append(mismatchedCodes, item.Code)
+		}
+	}
+	if len(missingCodes) > 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "I-001", Decision: "GUIDE", ReasonCode: "TAGHE_NOT_FOUND",
+			Message:    fmt.Sprintf("کد طاقه در اسناد تولید پیدا نشد: %s. ابتدا ثبت طاقه/آفلاین را بررسی کن.", supervisorMissingList(missingCodes)),
+			NextAction: &supervisorNext{Tab: "out-invoice", Label: "بررسی کد طاقه‌ها", Field: "items"},
+		})
+	}
+	if len(mismatchedCodes) > 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "I-002", Decision: "GUIDE", ReasonCode: "KALA_MISMATCH",
+			Message:    fmt.Sprintf("کالای طاقه‌های %s با کالای فاکتور «%s» یکسان نیست؛ فاکتور یا طاقهٔ درست را انتخاب کن.", supervisorMissingList(mismatchedCodes), kala),
+			NextAction: &supervisorNext{Tab: "out-invoice", Label: "بازبینی کالای فاکتور و طاقه‌ها", Field: "kala"},
+		})
+	}
+	if len(missingCodes) > 0 || len(mismatchedCodes) > 0 {
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	setSupervisorStep(&evaluation, "taghe_available", "done",
+		fmt.Sprintf("taghes=%d kala_match=true", len(items)))
+
+	// I-003 (part 1): a taghe already present in any f_khor row. The write
+	// handler only skips rows of old_invoice_no, and any old_invoice_no draft
+	// already returned UNKNOWN above.
+	invoiceConflicts := make([]string, 0, len(items))
+	for _, item := range items {
+		var existingInvoice string
+		err := txQueryRow(a.dialect, tx,
+			`SELECT COALESCE(shom_f_khor,'') FROM f_khor WHERE taghe_cod_f_khor=? LIMIT 1`, item.Code).Scan(&existingInvoice)
+		switch {
+		case err == nil:
+			if strings.TrimSpace(existingInvoice) == "" {
+				invoiceConflicts = append(invoiceConflicts, item.Code)
+			} else {
+				invoiceConflicts = append(invoiceConflicts, fmt.Sprintf("%s (فاکتور %s)", item.Code, strings.TrimSpace(existingInvoice)))
+			}
+		case errors.Is(err, sql.ErrNoRows):
+		default:
+			addSupervisorUnknown(&evaluation, "خواندن فاکتورهای ثبت‌شدهٔ طاقه‌ها انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+	}
+	if len(invoiceConflicts) > 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "I-003", Decision: "GUIDE", ReasonCode: "TAGHE_ALREADY_INVOICED",
+			Message:    "این طاقه‌ها قبلاً در فاکتور خروج ثبت شده‌اند: " + strings.Join(invoiceConflicts, "، ") + ". برای ردیابی درست، فاکتور موجود را بررسی کن.",
+			NextAction: &supervisorNext{Tab: "out-invoice", Label: "بررسی فاکتورهای ثبت‌شدهٔ طاقه‌ها", Field: "items"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	// I-004: validate the optional loading token with the same rules as
+	// outInvoice: it must exist, be active (not expired/closed) and belong to
+	// this exact invoice/customer/kala.
+	var loading *loadingSession
+	if token != "" {
+		var session loadingSession
+		err := txQueryRow(a.dialect, tx,
+			`SELECT id,token_hash,invoice_no,COALESCE(sanad_no,''),customer,kala,status,created_by,COALESCE(created_by_username,''),created_at,expires_at FROM loading_sessions WHERE token_hash=?`,
+			loadingTokenHash(token)).Scan(
+			&session.ID, &session.TokenHash, &session.InvoiceNo, &session.SanadNo, &session.Customer, &session.Kala,
+			&session.Status, &session.CreatedBy, &session.CreatedByUsername, &session.CreatedAt, &session.ExpiresAt)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "I-004", Decision: "GUIDE", ReasonCode: "INVALID_LOADING_TOKEN",
+				Message:    "این جلسهٔ بارگیری معتبر نیست؛ جلسهٔ جدید بساز یا جلسهٔ فعال را دوباره باز کن.",
+				NextAction: &supervisorNext{Tab: "out-invoice", Label: "ساخت یا باز کردن جلسهٔ بارگیری", Field: "loading_session_token"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		case err != nil:
+			addSupervisorUnknown(&evaluation, "خواندن جلسهٔ بارگیری این توکن انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		case !a.loadingSessionIsActive(session):
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "I-004", Decision: "GUIDE", ReasonCode: "LOADING_SESSION_INACTIVE",
+				Message:    "جلسهٔ بارگیری منقضی، لغو یا تکمیل شده است؛ برای ادامه یک جلسهٔ بارگیری فعال بساز یا باز کن.",
+				NextAction: &supervisorNext{Tab: "out-invoice", Label: "ساخت یا باز کردن جلسهٔ بارگیری", Field: "loading_session_token"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		case session.InvoiceNo != invoiceNo || !sameText(session.Customer, customer) || !sameText(session.Kala, kala):
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "I-004", Decision: "GUIDE", ReasonCode: "LOADING_SESSION_MISMATCH",
+				Message:    "شمارهٔ فاکتور، مشتری یا کالای این جلسهٔ بارگیری با فرم جاری یکسان نیست؛ جلسهٔ بارگیری را دوباره باز کن یا فیلدهای فاکتور را اصلاح کن.",
+				NextAction: &supervisorNext{Tab: "out-invoice", Label: "بازبینی جلسهٔ بارگیری و فیلدهای فاکتور", Field: "loading_session_token"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		default:
+			sessionCopy := session
+			loading = &sessionCopy
+		}
+	}
+
+	// I-003 (part 2): a reservation of another loading session blocks the
+	// taghe. A reservation owned by the validated loading session is the
+	// normal desktop/mobile flow outInvoice finalises, so it is not a conflict.
+	reservedCodes := make([]string, 0, len(items))
+	for _, item := range items {
+		var reservationSession string
+		err := txQueryRow(a.dialect, tx,
+			`SELECT session_id FROM loading_reservations WHERE taghe_code=?`, item.Code).Scan(&reservationSession)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			addSupervisorUnknown(&evaluation, "خواندن رزروهای بارگیری طاقه‌ها انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		if loading != nil && reservationSession == loading.ID {
+			continue
+		}
+		reservedCodes = append(reservedCodes, item.Code)
+	}
+	if len(reservedCodes) > 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "I-003", Decision: "GUIDE", ReasonCode: "TAGHE_RESERVED_IN_LOADING",
+			Message:    "این طاقه‌ها در یک جلسهٔ بارگیری دیگر رزرو شده‌اند: " + supervisorMissingList(reservedCodes) + ". تا زمانی که آن جلسه فعال است، فاکتور جدید نمی‌تواند همین طاقه‌ها را بردارد؛ جلسه را لغو کن یا از توکن همان جلسه استفاده کن.",
+			NextAction: &supervisorNext{Tab: "out-invoice", Label: "بازبینی جلسهٔ بارگیری و رزرو طاقه‌ها", Field: "loading_session_token"},
+		})
+		if loading == nil {
+			// No token was supplied, but the reservation makes a valid
+			// loading-session token required for this draft to succeed.
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "I-004", Decision: "GUIDE", ReasonCode: "LOADING_SESSION_REQUIRED",
+				Message:    "این طاقه‌ها در یک جلسهٔ بارگیری رزرو شده‌اند؛ تکمیل این فاکتور به توکن همان جلسهٔ بارگیری فعال نیاز دارد. جلسهٔ بارگیری را بساز یا باز کن.",
+				NextAction: &supervisorNext{Tab: "out-invoice", Label: "ساخت یا باز کردن جلسهٔ بارگیری", Field: "loading_session_token"},
+			})
+		}
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	setSupervisorStep(&evaluation, "taghe_free", "done",
+		fmt.Sprintf("taghes=%d invoices=0 reservations_other=0", len(items)))
+
+	if loading != nil {
+		setSupervisorStep(&evaluation, "loading_session", "done",
+			"loading_session=active session_id="+loading.ID)
+	} else {
+		setSupervisorStep(&evaluation, "loading_session", "done", "loading_session=not_required")
+	}
+	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}

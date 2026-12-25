@@ -1,5 +1,6 @@
 # فاز ۲ (B0/B1) — مربی گراف‌محور جوجو (فقط‌خواندنی)
 
+> **یادداشت نسخه:** این سند snapshot چهار سطح اولیهٔ B0/B1 است (گراف `0.2.0`). گسترش بعدی به هفت سطح، گراف `0.3.0` و ۳۱ گام در [PHASE-3-COMPLETE-COACH.fa.md](PHASE-3-COMPLETE-COACH.fa.md) ثبت شده است.
 > **شاخه:** `feat/jojo-graph-coach` از `origin/main = cbfcbede9aae036e5829f851b05380bc6b726bbe`
 > **گراف:** `0.2.0`؛ **وضعیت:** کد + UI + آزمون‌ها؛ **خط سرخ:** بدون نوشتن، BLOCK جدید، migration یا LLM.
 

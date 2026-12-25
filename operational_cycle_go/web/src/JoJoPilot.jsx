@@ -21,12 +21,15 @@ const STATUS_TONE = {
   UNKNOWN: 'unknown',
   BLOCK: 'block',
 };
-const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon'];
+const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'waste', 'formulas', 'out-invoice'];
 const LIVE_TITLES = {
   salon: 'وضعیت زندهٔ ثبت طاقه',
   chelle: 'وضعیت زندهٔ ثبت چله',
   gere: 'وضعیت زندهٔ ثبت گره',
   'nakh-salon': 'وضعیت زندهٔ تخصیص پود',
+  waste: 'ضایعات',
+  formulas: 'فرمول',
+  'out-invoice': 'فاکتور خروج',
 };
 
 function toneOf(status) {

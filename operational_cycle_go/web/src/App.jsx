@@ -16,7 +16,7 @@ import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPo
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
 import JoJoHost from './JoJoHost.jsx';
-import { draftFromCrudForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
+import { draftFromCrudForm, draftFromOutInvoiceForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -581,9 +581,9 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
 
     case 'salon': return <Salon lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} salonDraft={salonDraft} onSalonDraft={onSalonDraft} />;
 
-    case 'formulas': return <MachineFormulas notify={notify} />;
+    case 'formulas': return <MachineFormulas notify={notify} onJojoContext={onJojoContext} />;
 
-    case 'consumption': return <ConsumptionPro />;
+    case 'consumption': return <ConsumptionPro onJojoContext={onJojoContext} />;
 
     case 'reports': return <ReportsPro2 lookups={lookups} />;
 
@@ -593,7 +593,7 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
 
     case 'empty-beam-out': return <EmptyBeamOut lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
 
-    case 'out-invoice': return <OutInvoicePro lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'out-invoice': return <OutInvoicePro lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
     case 'expenses': return <Expenses lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
     case 'users': return <UsersManager notify={notify} />;
@@ -2523,7 +2523,7 @@ function ComingSoon({ title }) {
 
 
 
-function ConsumptionPro() {
+function ConsumptionPro({ onJojoContext }) {
 
   const [rows, setRows] = useState([]);
   const [waste, setWaste] = useState([]);
@@ -2535,6 +2535,7 @@ function ConsumptionPro() {
     .catch(() => { setRows([]); setWaste([]); });
 
   useEffect(() => { load(); }, []);
+  useEffect(() => { if (typeof onJojoContext === 'function') onJojoContext(draftFromWasteForm(form, editing)); }, [onJojoContext, form, editing]);
 
   const set = (key, value) => setForm(s => ({ ...s, [key]: value }));
   const chooseMachine = machine => {
@@ -2651,7 +2652,7 @@ function ConsumptionPro() {
 
 }
 
-function MachineFormulas({ notify }) {
+function MachineFormulas({ notify, onJojoContext }) {
 
   const applyLabel = scope => String(scope).startsWith('chelle:')
     ? `فقط طاقه‌های ثبت‌شده چله ${String(scope).slice(7)}`
@@ -2670,7 +2671,7 @@ function MachineFormulas({ notify }) {
     title="فرمول پیش‌فرض ماشین‌ها"
     endpoint="/formulas"
     empty={{ machine: '', tar_percent: 50, pod_percent: 50, tozih: '', apply_existing: 'none' }}
-    notify={notify}
+    notify={notify} onJojoContext={onJojoContext}
     filters={[['machine','ماشین']]}
     mapEdit={row => ({ id: row.id, machine: row.machine || '', tar_percent: Number(row.tar_percent || 0), pod_percent: Number(row.pod_percent || 0), tozih: row.tozih || '', apply_existing: 'none' })}
     beforeSave={confirmApply}
@@ -2934,7 +2935,7 @@ function FieldView({ label, value }) {
 
 }
 
-function OutInvoicePro({ lookups, notify, refreshLookups }) {
+function OutInvoicePro({ lookups, notify, refreshLookups, onJojoContext }) {
 
   const inputRef = React.useRef(null);
 
@@ -2961,6 +2962,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups }) {
   const load = async () => setRows(await api('/out-invoice'));
 
   useEffect(() => { load(); api('/out-invoice/next-sanad').then(x => setForm(s => ({ ...s, sanad_no: x.sanad_number || '' }))).catch(() => {}); }, []);
+  useEffect(() => { if (typeof onJojoContext === 'function') onJojoContext(draftFromOutInvoiceForm(form, editing, loadingSession)); }, [onJojoContext, form, editing, loadingSession]);
 
   useEffect(() => {
 

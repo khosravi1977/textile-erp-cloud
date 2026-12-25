@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.2.0"
+GRAPH_VERSION = "0.3.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 
@@ -572,7 +572,11 @@ if len(salon_rule_ids) != 8:
     raise ValueError("unexpected salon pilot rule ids: " + repr(salon_rule_ids))
 
 coach_path = SERVER / "supervisor_coach.go"
-coach_text = read(coach_path) if coach_path.exists() else ""
+coach_text = ""
+for source in sorted(SERVER.glob("supervisor*.go")):
+    if source.name.endswith("_test.go") or source.name == "supervisor_pages.go":
+        continue
+    coach_text += read(source) + "\n"
 all_pairs = re.findall(r'RuleID:\s*"([^"]+)".*?ReasonCode:\s*"([^"]+)"', supervisor_text + "\n" + coach_text, re.S)
 all_reasons: dict[str, list[str]] = {}
 for rid, reason in all_pairs:
@@ -585,6 +589,9 @@ ACTIVE_BY_EVALUATOR = {
     "evaluator:coach-chel": ["B-001", "B-002", "B-003", "E-002", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-gere": ["B-008", "C-001", "C-002", "E-002", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-weft": ["D-001", "D-002", "D-003", "D-004", "D-008", "E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-waste": ["D-004", "E-002", "E-011", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-formula": ["E-002", "E-003", "E-008", "G-002"],
+    "evaluator:coach-outbound": ["E-002", "G-002", "I-001", "I-002", "I-003", "I-004", "PILOT-EDIT-001"],
 }
 active_rule_ids = sorted({rid for ids in ACTIVE_BY_EVALUATOR.values() for rid in ids})
 
@@ -639,15 +646,34 @@ EVALUATOR_SPECS = {
         "endpoint": "/api/operational-supervisor/evaluate",
         "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
     },
+    "evaluator:coach-waste": {
+        "label": "مربی زنده ضایعات",
+        "surface": "waste", "page": "consumption", "workflow": "W-E02",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-formula": {
+        "label": "مربی زنده فرمول",
+        "surface": "formulas", "workflow": "W-E03",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-outbound": {
+        "label": "مربی زنده فاکتور خروج",
+        "surface": "out-invoice", "workflow": "W-I01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
 }
 for evaluator_id, spec in EVALUATOR_SPECS.items():
+    page_id = "page:" + spec.get("page", spec["surface"])
     node(evaluator_id, "Evaluator", spec["label"],
-         surface=spec["surface"], workflow_id=spec["workflow"], endpoint=spec["endpoint"],
+         surface=spec["surface"], page_id=page_id, workflow_id=spec["workflow"], endpoint=spec["endpoint"],
          mode=spec["mode"], rule_set_version=spec["rule_set_version"], read_only=True)
     edge(evaluator_id, "uses_route", "route:" + spec["endpoint"])
     edge(evaluator_id, "evaluates_workflow", "workflow:" + spec["workflow"])
-    if "page:" + spec["surface"] in nodes:
-        edge("page:" + spec["surface"], "offered_by", evaluator_id)
+    if page_id in nodes:
+        edge(page_id, "offered_by", evaluator_id)
     for rid in ACTIVE_BY_EVALUATOR[evaluator_id]:
         edge("rule:" + rid, "active_in_pilot", evaluator_id,
              evidence=FUNC_LOC.get("supervisorSalonState", ""))
@@ -692,6 +718,25 @@ STEP_DEFS = {
         ("chelle_active", 2, "چله فعال روی ماشین"),
         ("owner_acceptance", 3, "تأیید مالک در صورت مغایرت"),
         ("stock", 4, "موجودی یا مانده قابل برگشت کافی"),
+        ("ready", 5, "آماده برای ثبت نهایی"),
+    ]),
+    "W-E02": ("waste", [
+        ("draft_fields", 1, "اطلاعات ضایعات کامل"),
+        ("machine_chelle", 2, "ماشین و چله با سابقه"),
+        ("stock", 3, "مانده کافی و بدون تعارض رزرو"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-E03": ("formulas", [
+        ("draft_fields", 1, "ماشین و درصدهای تار و پود"),
+        ("percent_total", 2, "جمع درصدها ۱۰۰ است"),
+        ("scope", 3, "دامنهٔ اعمال روی سوابق"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-I01": ("out-invoice", [
+        ("draft_fields", 1, "شماره فاکتور، مشتری، کالا و طاقه‌ها"),
+        ("taghe_available", 2, "طاقه‌ها موجود و هم‌کالا"),
+        ("taghe_free", 3, "طاقه‌ها در فاکتور/رزرو دیگر نیستند"),
+        ("loading_session", 4, "جلسهٔ بارگیری فعال"),
         ("ready", 5, "آماده برای ثبت نهایی"),
     ]),
 }
@@ -830,8 +875,8 @@ RISKS = [
      "basic rename cascade روی چند ستون متنی؛ نگاشت ناقص/تاریخی نیازمند تأیید است."),
     ("R-06", "دلایل آزاد، نام ماشین و نقش‌ها/مدل شیفت محدودیت کامل ندارند", "support",
      "ماشین در برخی جدول‌ها متن است و جدول شیفت/تخصیص اپراتور دیده نشد."),
-    ("R-07", "ارزیابی زنده فقط چهار سطح چله/گره/نخ سالن/سالن را پوشش می‌دهد", "reporting",
-     "بقیهٔ ۱۷ تب و ویرایش همان چهار سطح راهنمای ثابت/UNKNOWN دارند؛ پوشش زنده را کامل‌شده جا نزن."),
+    ("R-07", "ارزیابی زنده هفت سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج را پوشش می‌دهد", "reporting",
+     "۱۴ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن."),
     ("R-08", "پرچم/کنترل مالی از عملیات جدا است و حذف هزینه می‌تواند projection مالی را ناهمگام کند", "finance-boundary",
      "W-J01 از GET فضای مالی فعال می‌شود؛ همگام‌سازی core/workspace نیازمند تأیید مالی است."),
 ]
@@ -952,7 +997,7 @@ graph = {
     "baseline": {
         "repository": "khosravi1977/textile-erp-cloud",
         "commit": BASELINE,
-        "branch_at_generation": "feat/jojo-graph-coach",
+        "branch_at_generation": "feat/jojo-complete-coach",
     },
     "scope": [
         "operational_cycle_go (Go server, React web, offline salon PWA)",

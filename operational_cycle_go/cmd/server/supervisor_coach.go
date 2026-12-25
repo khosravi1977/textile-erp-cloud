@@ -45,7 +45,11 @@ func (a *app) supervisorEvaluate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "این صفحه ارزیابی زنده ندارد.")
 		return
 	}
-	allowed, err := a.supervisorCanAccessTab(session, surface)
+	accessTab := surface
+	if surface == "waste" {
+		accessTab = "consumption"
+	}
+	allowed, err := a.supervisorCanAccessTab(session, accessTab)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -88,6 +92,27 @@ func (a *app) supervisorEvaluate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		evaluation = a.evaluateSupervisorNakhSalon(r.Context(), graph, draft)
+	case "waste":
+		var draft supervisorWasteDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorWaste(graph, draft)
+	case "formulas":
+		var draft supervisorFormulaDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorFormula(graph, draft)
+	case "out-invoice":
+		var draft supervisorOutInvoiceDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorOutInvoice(r.Context(), graph, draft)
 	default:
 		fail(w, http.StatusNotFound, "این صفحه ارزیابی زنده ندارد.")
 		return
