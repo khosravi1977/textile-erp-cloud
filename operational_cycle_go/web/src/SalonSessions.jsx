@@ -90,10 +90,15 @@ export default function SalonSessions({ api, install = false }) {
     {data && <>
       <p><strong>{format(data.recent_devices)} دستگاه با ارتباط اخیر</strong> در {format(data.window_seconds)} ثانیه گذشته · {data.manager ? 'همه کاربران این شرکت' : 'نشست‌های شما'}</p>
       <p>برنامه‌های قطع‌شده یا نسخه‌های قدیمی ممکن است باز باشند. توقف در ارتباط بعدیِ نسخه به‌روز انجام می‌شود و کدها و نخ رزروشده را آزاد نمی‌کند.</p>
-      {data.queue_blocked_sessions > 0 && <p role="alert">
-        پایان شیفت مسدود است: {format(data.queue_blocked_sessions)} نشست صف محلی یا کد ردشدهٔ بررسی‌نشده دارد.
-        ابتدا صف دستگاه‌ها را همگام و ردشده‌ها را بررسی کنید.
-      </p>}
+      {data.queue_blocked_device_count > 0 && <div role="alert">
+        <p>پایان شیفت مسدود است: {format(data.queue_blocked_device_count)} دستگاه صف محلی یا کد ردشدهٔ بررسی‌نشده دارد.
+          ابتدا صف دستگاه‌ها را همگام و ردشده‌ها را بررسی کنید.</p>
+        <ul>{(data.queue_blocked_devices || []).map(entry => <li key={entry.device_id}>
+          دستگاه <bdi dir="ltr">{String(entry.device_id).slice(-8)}</bdi> · {entry.username} ·
+          {' '}{format(Number(entry.queue_pending || 0) + Number(entry.queue_sending || 0))} در صف ·
+          {' '}{format(entry.queue_rejected || 0)} ردشده
+        </li>)}</ul>
+      </div>}
       {data.sessions.filter(entry => !entry.stale).length > 0 && <div className="table-wrap"><table>
         <thead><tr><th>دستگاه</th><th>کاربر</th><th>آخرین ارتباط</th><th>وضعیت نشست</th><th>صف محلی</th><th>مدیریت</th></tr></thead>
         <tbody>{data.sessions.filter(entry => !entry.stale).map(entry => <tr key={entry.session_id}>
@@ -119,7 +124,7 @@ export default function SalonSessions({ api, install = false }) {
       {data.sessions.filter(entry => !entry.stale && !entry.stopping).length > 0 && <button type="button" disabled={busy} onClick={() => pause(null)}>
         {data.manager ? 'توقف همه نشست‌های شرکت' : 'توقف همه نشست‌های من'}
       </button>}
-      <button type="button" disabled={busy || data.queue_blocked_sessions > 0} onClick={closeAll}>بستن نشست‌ها با پایان شیفت</button>
+      <button type="button" disabled={busy || data.queue_blocked_device_count > 0} onClick={closeAll}>بستن نشست‌ها با پایان شیفت</button>
     </>}
   </section>;
 }

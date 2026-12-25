@@ -166,61 +166,95 @@ func TestOfflineShiftEndCloseAllSessions(test *testing.T) {
 func TestOfflineShiftEndBlockedByUnresolvedLocalQueue(test *testing.T) {
 	application, manager := newOfflineWeftTestApp(test)
 	const device = "device-queue-01"
-	const sessionID = "queue-000001"
 	issueWeftLease(test, application, manager, device, 25)
 	bootstrapWeftSnapshot(test, application, manager, device)
-	heartbeat := func(payload record) *httptest.ResponseRecorder {
-		body := record{"device_id": device, "session_id": sessionID, "username": "operator", "action": "heartbeat"}
+	presence := func(sessionID, action string, payload record) *httptest.ResponseRecorder {
+		body := record{"device_id": device, "session_id": sessionID, "username": "operator", "action": action}
 		for key, value := range payload {
 			body[key] = value
 		}
 		return reservationCall(test, application.offlineSalonPresence, manager,
 			http.MethodPost, "/api/offline-salon/presence", body)
 	}
-	requireStatus(test, heartbeat(record{"queue_pending": 2, "queue_sending": 1, "queue_rejected": 3}), http.StatusOK)
+	requireStatus(test, presence("queue-000001", "heartbeat", record{"queue_pending": 2, "queue_sending": 1, "queue_rejected": 3}), http.StatusOK)
 
-	response := reservationCall(test, application.offlineSalonSessions, manager,
-		http.MethodGet, "/api/offline-salon/sessions", nil)
-	requireStatus(test, response, http.StatusOK)
-	var report struct {
+	type sessionReport struct {
 		Sessions []struct {
 			QueuePending  int  `json:"queue_pending"`
 			QueueSending  int  `json:"queue_sending"`
 			QueueRejected int  `json:"queue_rejected"`
 			QueueBlocked  bool `json:"queue_blocked"`
 		} `json:"sessions"`
-		QueueBlockedSessions int `json:"queue_blocked_sessions"`
-		QueuePendingTotal    int `json:"queue_pending_total"`
-		QueueRejectedTotal   int `json:"queue_rejected_total"`
+		QueueBlockedSessions    int `json:"queue_blocked_sessions"`
+		QueueBlockedDeviceCount int `json:"queue_blocked_device_count"`
+		QueueBlockedDevices     []struct {
+			DeviceID      string `json:"device_id"`
+			QueuePending  int    `json:"queue_pending"`
+			QueueSending  int    `json:"queue_sending"`
+			QueueRejected int    `json:"queue_rejected"`
+		} `json:"queue_blocked_devices"`
+		QueuePendingTotal  int `json:"queue_pending_total"`
+		QueueRejectedTotal int `json:"queue_rejected_total"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil {
-		test.Fatal(err)
+	read := func() (sessionReport, string) {
+		response := reservationCall(test, application.offlineSalonSessions, manager,
+			http.MethodGet, "/api/offline-salon/sessions", nil)
+		requireStatus(test, response, http.StatusOK)
+		var report sessionReport
+		if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil {
+			test.Fatal(err)
+		}
+		return report, response.Body.String()
 	}
+	report, raw := read()
 	if len(report.Sessions) != 1 || !report.Sessions[0].QueueBlocked || report.Sessions[0].QueuePending != 2 ||
 		report.Sessions[0].QueueSending != 1 || report.Sessions[0].QueueRejected != 3 ||
-		report.QueueBlockedSessions != 1 || report.QueuePendingTotal != 3 || report.QueueRejectedTotal != 3 {
-		test.Fatalf("queue report not returned: %s", response.Body.String())
+		report.QueueBlockedSessions != 1 || report.QueueBlockedDeviceCount != 1 ||
+		len(report.QueueBlockedDevices) != 1 || report.QueueBlockedDevices[0].DeviceID != device ||
+		report.QueueBlockedDevices[0].QueueRejected != 3 ||
+		report.QueuePendingTotal != 3 || report.QueueRejectedTotal != 3 {
+		test.Fatalf("queue report not returned: %s", raw)
 	}
 
 	blocked := reservationCall(test, application.offlineSalonSessions, manager,
 		http.MethodPost, "/api/offline-salon/sessions", record{"action": "close_all"})
 	requireStatus(test, blocked, http.StatusConflict)
 	var state string
-	if err := application.queryRow("SELECT state FROM offline_salon_sessions WHERE session_id=?", sessionID).Scan(&state); err != nil || state != "open" {
+	if err := application.queryRow("SELECT state FROM offline_salon_sessions WHERE session_id=?", "queue-000001").Scan(&state); err != nil || state != "open" {
 		test.Fatalf("blocked settlement changed session state: %s %v", state, err)
 	}
 	if locked := lockedWeftFor(test, application, device, "W1"); locked != 20 {
 		test.Fatalf("blocked settlement changed reservations: %v", locked)
 	}
 
-	// Omitted fields preserve the previous confirmed value; they are not a false zero report.
-	requireStatus(test, heartbeat(record{"queue_pending": 0}), http.StatusOK)
+	// Closing the browser page must not erase the device's unresolved queue evidence.
+	requireStatus(test, presence("queue-000001", "close", nil), http.StatusOK)
+	report, raw = read()
+	if len(report.Sessions) != 0 || report.QueueBlockedSessions != 0 || report.QueueBlockedDeviceCount != 1 ||
+		len(report.QueueBlockedDevices) != 1 || report.QueueBlockedDevices[0].QueuePending != 2 {
+		test.Fatalf("closed page hid unresolved device queue: %s", raw)
+	}
 	requireStatus(test, reservationCall(test, application.offlineSalonSessions, manager,
 		http.MethodPost, "/api/offline-salon/sessions", record{"action": "close_all"}), http.StatusConflict)
-	requireStatus(test, heartbeat(record{"queue_sending": 0, "queue_rejected": 0}), http.StatusOK)
+
+	// A new session on the same device supersedes its snapshot; omitted fields
+	// preserve the previous confirmed value instead of becoming a false zero.
+	requireStatus(test, presence("queue-000002", "heartbeat", record{"queue_pending": 0}), http.StatusOK)
+	report, raw = read()
+	if len(report.Sessions) != 1 || report.QueueBlockedDeviceCount != 1 || report.QueueBlockedDevices[0].QueuePending != 0 ||
+		report.QueueBlockedDevices[0].QueueSending != 1 || report.QueueBlockedDevices[0].QueueRejected != 3 {
+		test.Fatalf("partial new-session report lost unresolved fields: %s", raw)
+	}
+	requireStatus(test, reservationCall(test, application.offlineSalonSessions, manager,
+		http.MethodPost, "/api/offline-salon/sessions", record{"action": "close_all"}), http.StatusConflict)
+	requireStatus(test, presence("queue-000002", "heartbeat", record{"queue_sending": 0, "queue_rejected": 0}), http.StatusOK)
+	report, raw = read()
+	if report.QueueBlockedDeviceCount != 0 || len(report.QueueBlockedDevices) != 0 {
+		test.Fatalf("cleared device queue remained blocked: %s", raw)
+	}
 	requireStatus(test, reservationCall(test, application.offlineSalonSessions, manager,
 		http.MethodPost, "/api/offline-salon/sessions", record{"action": "close_all"}), http.StatusOK)
-	if err := application.queryRow("SELECT state FROM offline_salon_sessions WHERE session_id=?", sessionID).Scan(&state); err != nil || state != "closed" {
+	if err := application.queryRow("SELECT state FROM offline_salon_sessions WHERE session_id=?", "queue-000002").Scan(&state); err != nil || state != "closed" {
 		test.Fatalf("cleared settlement did not close session: %s %v", state, err)
 	}
 	if locked := lockedWeftFor(test, application, device, "W1"); locked != 20 {
@@ -241,7 +275,7 @@ func TestOfflinePresenceRejectsInvalidQueueReports(test *testing.T) {
 			http.MethodPost, "/api/offline-salon/presence", payload), http.StatusBadRequest)
 	}
 	var count int
-	if err := application.queryRow("SELECT COUNT(*) FROM offline_salon_queue_reports").Scan(&count); err != nil || count != 0 {
+	if err := application.queryRow("SELECT COUNT(*) FROM offline_salon_device_queue_reports").Scan(&count); err != nil || count != 0 {
 		test.Fatalf("invalid queue report was stored: %d %v", count, err)
 	}
 }
