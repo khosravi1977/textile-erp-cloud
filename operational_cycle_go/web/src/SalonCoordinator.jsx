@@ -39,12 +39,15 @@ export default function SalonCoordinator({ api }) {
     }
   }
 
-  return <section className="panel">
-    <button type="button" aria-expanded={open} aria-controls="salon-coordination" onClick={() => {
-      setOpen(!open);
-      if (!open) refresh();
-    }}>هماهنگ‌کننده کد طاقه و نخ شعب آفلاین</button>
-    {open && <div id="salon-coordination">
+  return <section className={`panel salon-coordinator${open ? ' is-open' : ''}`}>
+    <div className="salon-coordinator-bar">
+      <button type="button" aria-expanded={open} aria-controls="salon-coordination" onClick={() => {
+        setOpen(!open);
+        if (!open) refresh();
+      }}>هماهنگ‌کننده کد طاقه و نخ شعب آفلاین</button>
+      <span className="salon-coordinator-hint">نشست‌های آفلاین، بازه‌های رزرو کد و کنترل نخ ماشین‌ها</span>
+    </div>
+    {open && <div id="salon-coordination" className="salon-coordinator-body">
       <SalonSessions api={api} />
       <p>کد رزروشده، تولید قطعی نیست. کدهای هنوز دریافت‌نشده تا تعیین تکلیف شعبه به دستگاه دیگری واگذار نمی‌شوند.</p>
       <button type="button" onClick={refresh} disabled={loading}>{loading ? 'در حال بررسی...' : 'بررسی دوباره'}</button>

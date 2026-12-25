@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
 
 export const DEFAULT_LABEL_HEADER = 'بافندگی پرگل';
@@ -8,15 +8,29 @@ function escapeHtml(value) {
 }
 
 export function LabelPreview({ data, header = DEFAULT_LABEL_HEADER }) {
+  const barcodeRef = useRef(null);
+  const code = String(data.id || '').trim();
+  useEffect(() => {
+    const svg = barcodeRef.current;
+    if (!svg) return;
+    svg.innerHTML = '';
+    if (!code) return;
+    try {
+      JsBarcode(svg, code, { format: 'CODE128', width: 1.4, height: 54, displayValue: false, margin: 0, background: '#ffffff', lineColor: '#000000' });
+    } catch {
+      svg.innerHTML = '';
+    }
+  }, [code]);
   return <div className="label-preview">
-    <h3>{header}</h3>
+    <h3>{header || '\u00a0'}</h3>
     <div><span>کد طاقه:</span><b>{data.id || '-'}</b></div>
     <div><span>متراژ:</span><b>{data.metr || '-'}</b></div>
     <div><span>وزن:</span><b>{data.weight || '-'}</b></div>
     <div><span>همبافت چله:</span><b>{data.hamChelle || '-'}</b></div>
     <div><span>همبافت پود:</span><b>{data.hamPod || '-'}</b></div>
     <div><span>شماره چله:</span><b>{data.shomChelle || '-'}</b></div>
-    <div className="fake-barcode">{String(data.id || '-').split('').map((ch, i) => <i key={`${ch}-${i}`} />)}</div>
+    <div className="label-barcode"><svg ref={barcodeRef} role="img" aria-label={code ? `بارکد ${code}` : 'بارکد'} /></div>
+    <div className="label-code">{code || '-'}</div>
   </div>;
 }
 
@@ -33,7 +47,7 @@ export function LabelHeaderPicker({ value, options = [], onChange, onAdd, saving
         {!known && value ? <option value={value}>{value}</option> : null}
         {options.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
       </select>
-      <small className="field-hint">{saving ? 'در حال ذخیره...' : 'فقط عنوان بالای لیبل تغییر می‌کند؛ اندازه، چیدمان و اطلاعات لیبل ثابت می‌ماند. «بدون نام» یعنی چاپ بدون عنوان.'}</small>
+      <small className="field-hint">{saving ? 'در حال ذخیره...' : 'فقط عنوان بالای لیبل تغییر می‌کند؛ اندازه و اطلاعات لیبل ثابت است. «بدون نام» یعنی چاپ بدون عنوان.'}</small>
     </label>
   </div>;
 }

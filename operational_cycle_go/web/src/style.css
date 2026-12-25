@@ -593,22 +593,6 @@ tfoot.total-row td, tr.total-row td { background: #123524; color: #bbf7d0; font-
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.label-preview .fake-barcode {
-  display: flex;
-  grid-template-columns: none;
-  border-bottom: 0;
-  min-height: 78px;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-}
-.fake-barcode i {
-  display: block;
-  width: 4px;
-  height: 58px;
-  background: #000;
-}
-
 .field-hint {
   display: block;
   margin-top: 6px;
@@ -890,3 +874,161 @@ tfoot.total-row td, tr.total-row td { background: rgba(51, 214, 159, 0.12); colo
   .panel-title-row { flex-wrap: wrap; }
   th, td { font-size: 0.9rem; padding: 0.65rem 0.6rem; }
 }
+
+/* ============================================================
+   Salon production form - alignment, hierarchy and label preview
+   ============================================================ */
+.salon-panel { gap: 1.15rem; }
+.salon-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.salon-heading { display: grid; gap: 0.15rem; min-width: 0; }
+.salon-heading h2 { margin: 0; font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
+.salon-heading p { margin: 0; color: var(--ui-muted); font-size: 0.88rem; line-height: 1.75; }
+.salon-panel .taghe-card {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  justify-items: initial;
+  align-content: initial;
+  min-height: 0;
+  padding: 0.5rem 1.05rem;
+  border: 1px solid rgba(127, 150, 255, 0.42);
+  border-radius: var(--ui-radius-sm);
+  background: linear-gradient(135deg, rgba(95, 120, 255, 0.22), rgba(139, 92, 246, 0.16));
+  box-shadow: none;
+}
+.salon-panel .taghe-card span { color: #cdd8ff; font-size: 0.88rem; font-weight: 600; white-space: nowrap; line-height: 1.4; }
+.salon-panel .taghe-card strong { color: #f6f8ff; font-size: 2.2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; direction: ltr; }
+
+.salon-layout { grid-template-columns: minmax(0, 1fr) minmax(15.5rem, 17.5rem); gap: 1.25rem; align-items: start; }
+.salon-main { display: grid; gap: 1rem; align-content: start; min-width: 0; }
+.salon-form { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 0.95rem; align-items: start; margin-bottom: 0; }
+.salon-form .lookup-field { display: grid; gap: 0.4rem; align-content: start; min-width: 0; }
+.salon-form .lookup-head { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; min-height: 1.7rem; line-height: 1.4; }
+.salon-form .lookup-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c3cfe6; font-size: 0.9rem; font-weight: 600; }
+.salon-form .lookup-add,
+.label-header-editor .lookup-add {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid rgba(127, 150, 255, 0.38);
+  border-radius: 999px;
+  background: rgba(127, 150, 255, 0.12);
+  color: #dbe3ff;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.salon-form .lookup-add:hover,
+.label-header-editor .lookup-add:hover { background: rgba(127, 150, 255, 0.24); border-color: rgba(127, 150, 255, 0.6); }
+.salon-form input,
+.salon-form select {
+  width: 100%;
+  height: 3rem;
+  background: #0b1322;
+  border: 1px solid #2f3f5e;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.salon-form input:hover:not(:disabled),
+.salon-form select:hover:not(:disabled) { border-color: #40547a; }
+.salon-form input:focus,
+.salon-form select:focus { outline: none; border-color: var(--ui-accent); background: #0c1628; box-shadow: 0 0 0 3px rgba(127, 150, 255, 0.22); }
+.salon-form .field-hint { margin-top: 0; color: #93a5c7; font-size: 0.78rem; line-height: 1.65; }
+.input-wrap { position: relative; display: block; width: 100%; }
+.input-wrap input { padding-left: 0.85rem; padding-right: 2.45rem; }
+.input-suffix { position: absolute; right: 0.9rem; top: 50%; transform: translateY(-50%); color: #9fb2e0; font-size: 0.86rem; font-weight: 700; line-height: 1; pointer-events: none; }
+
+.beam-formula-note {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--ui-radius-sm);
+  line-height: 1.7;
+}
+.beam-formula-copy { display: grid; gap: 0.15rem; min-width: 0; }
+.beam-formula-note strong { font-size: 0.95rem; font-weight: 700; }
+.beam-formula-note span { font-size: 0.8rem; line-height: 1.7; opacity: 0.86; }
+.beam-formula-note.configured { border: 1px solid rgba(51, 214, 159, 0.42); background: rgba(51, 214, 159, 0.08); color: #c9f7e6; }
+.beam-formula-note.needs-confirmation { border: 1px solid rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.09); color: #ffe1b8; }
+.beam-formula-note button { min-height: 2.6rem; padding: 0.5rem 1rem; font-size: 0.9rem; white-space: nowrap; }
+.salon-main .error-box { margin: 0; }
+.salon-actions { gap: 0.7rem; }
+.salon-actions .primary { min-height: 3rem; padding-inline: 1.4rem; }
+.salon-actions > button { min-height: 3rem; }
+.salon-actions .check-line,
+.salon-actions .check-line.salon-check {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: auto;
+  height: 3rem;
+  min-height: 3rem;
+  margin: 0;
+  padding: 0 0.95rem;
+  background: var(--ui-panel-2);
+  border: 1px solid #2c3b58;
+  border-radius: var(--ui-radius-sm);
+  cursor: pointer;
+}
+.salon-actions .check-line input { width: 1.1rem; height: 1.1rem; margin: 0; padding: 0; accent-color: var(--ui-accent); }
+.salon-actions .check-line span { color: #cfd9ee; font-size: 0.88rem; line-height: 1.4; white-space: nowrap; }
+.salon-panel .hint { grid-column: auto; margin: 0; padding: 0; background: transparent; border: 0; color: var(--ui-muted); font-size: 0.8rem; line-height: 1.75; }
+
+.label-side { position: sticky; top: 1rem; align-self: start; gap: 0.85rem; }
+.label-preview {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 260px);
+  min-height: 0;
+  aspect-ratio: 5 / 8;
+  border: 3px solid #0b1220;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 14px 30px -18px rgba(0, 0, 0, 0.65);
+}
+.label-preview h3 { flex: 0 0 auto; height: 44px; line-height: 42px; font-size: 24px; }
+.label-preview > div:not(.label-barcode):not(.label-code) { flex: 0 0 auto; min-height: 34px; }
+.label-preview .label-barcode { display: flex; grid-template-columns: none; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 72px; padding: 8px 10px 2px; border-bottom: 0; }
+.label-barcode svg { display: block; width: 100%; max-width: 214px; height: 64px; }
+.label-preview .label-code { display: block; grid-template-columns: none; flex: 0 0 auto; min-height: 28px; border-bottom: 0; text-align: center; direction: ltr; font-size: 15px; font-weight: 900; letter-spacing: 0.08em; line-height: 27px; }
+.label-header-editor { display: grid; gap: 0.5rem; padding: 0.85rem; background: var(--ui-panel-2); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-sm); }
+.label-header-editor .lookup-field { display: grid; gap: 0.4rem; min-width: 0; }
+.label-header-editor .lookup-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 1.7rem; line-height: 1.4; }
+.label-header-editor .lookup-head > span:first-child { color: #c3cfe6; font-size: 0.86rem; font-weight: 600; }
+.label-header-editor select { height: 2.75rem; font-size: 0.9rem; background: #0b1322; border-color: #2f3f5e; }
+.label-header-editor .field-hint { margin-top: 0; color: #93a5c7; font-size: 0.76rem; line-height: 1.65; }
+.label-preview b { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1560px) {
+  .salon-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1000px) {
+  .salon-layout { grid-template-columns: 1fr; }
+  .label-side { position: static; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); align-items: start; }
+  .salon-panel .taghe-card strong { font-size: 1.95rem; }
+}
+@media (max-width: 640px) {
+  .salon-form { grid-template-columns: 1fr; }
+  .label-side { grid-template-columns: 1fr; justify-items: center; }
+  .label-header-editor { width: 100%; }
+  .beam-formula-note { grid-template-columns: 1fr; justify-items: start; }
+  .salon-actions .check-line { width: 100%; justify-content: flex-start; }
+  .salon-actions .check-line span { white-space: normal; }
+  .salon-panel .taghe-card { width: 100%; justify-content: space-between; }
+}
+
+/* Compact coordinator toolbar above the salon form */
+.salon-coordinator { padding: 0.7rem 0.9rem; margin-bottom: 1.15rem; }
+.salon-coordinator-bar { display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap; }
+.salon-coordinator-bar button { min-height: 2.7rem; padding: 0.5rem 0.95rem; font-size: 0.9rem; }
+.salon-coordinator-hint { color: var(--ui-muted); font-size: 0.82rem; line-height: 1.6; }
+.salon-coordinator-body { display: grid; gap: 0.9rem; margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px solid var(--ui-line); }
+.salon-coordinator-body h3 { margin: 0; }
+.salon-coordinator-body p { margin: 0; }
