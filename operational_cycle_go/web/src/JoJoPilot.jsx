@@ -21,6 +21,13 @@ const STATUS_TONE = {
   UNKNOWN: 'unknown',
   BLOCK: 'block',
 };
+const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon'];
+const LIVE_TITLES = {
+  salon: 'وضعیت زندهٔ ثبت طاقه',
+  chelle: 'وضعیت زندهٔ ثبت چله',
+  gere: 'وضعیت زندهٔ ثبت گره',
+  'nakh-salon': 'وضعیت زندهٔ تخصیص پود',
+};
 
 function toneOf(status) {
   return STATUS_TONE[status] || 'unknown';
@@ -39,26 +46,6 @@ function formatAsOf(value) {
 
 function errorMessage(err, fallback) {
   return (err && typeof err.message === 'string' && err.message) || fallback;
-}
-
-function queryFromContext(context) {
-  const params = new URLSearchParams();
-  const entries = {
-    machine: context.machine ?? '',
-    chelle_id: context.chelle_id ?? '',
-    kala_id: context.kala_id ?? '',
-    ham_chelle: context.ham_chelle ?? '',
-    ham_pod: context.ham_pod ?? '',
-    shom_chelle: context.shom_chelle ?? '',
-    weight: context.weight ?? '',
-    metr: context.metr ?? '',
-    tar_percent: context.tar_percent ?? '',
-    pod_percent: context.pod_percent ?? '',
-    editing_id: context.editing_id ?? 0,
-  };
-  Object.entries(entries).forEach(([key, value]) => params.set(key, String(value ?? '')));
-  if (context.formula_confirmed) params.set('formula_confirmed', '1');
-  return params;
 }
 
 function JoJoStepList({ steps }) {
@@ -93,7 +80,8 @@ function GuideList({ title, items, className = '' }) {
 /**
  * JoJo, the read-only operational guide.
  * The assistant opens in the center of the viewport. It can explain every
- * menu page, and only the salon page gets a live, document-based evaluation.
+ * menu page; the critical warp/weft/production forms also get a live
+ * document-based evaluation from the same graph-defined read-only evaluator.
  * It never submits a form, mutates a document, or changes inventory.
  */
 export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }) {
@@ -103,7 +91,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const [guideRetry, setGuideRetry] = useState(0);
   const closeRef = useRef(null);
   const openerRef = useRef(null);
-  const contextKey = tab === 'salon' && context ? JSON.stringify(context) : '';
+  const contextKey = context && context.surface === tab ? JSON.stringify(context) : '';
 
   useEffect(() => {
     setOpen(false);
@@ -124,7 +112,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   }, [tab, api, guideRetry]);
 
   useEffect(() => {
-    if (tab !== 'salon' || !context) {
+    if (!LIVE_TABS.includes(tab) || !context || context.surface !== tab) {
       setEvaluationState({ loading: false, evaluation: null, error: '' });
       return undefined;
     }
@@ -133,7 +121,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
       if (!alive) return;
       setEvaluationState({ loading: true, evaluation: null, error: '' });
       try {
-        const evaluation = await api(`/operational-supervisor/salon-state?${queryFromContext(context).toString()}`);
+        const evaluation = await api('/operational-supervisor/evaluate', { method: 'POST', body: { surface: tab, draft: context } });
         if (alive) setEvaluationState({ loading: false, evaluation, error: '' });
       } catch (err) {
         if (alive) setEvaluationState({ loading: false, evaluation: null, error: errorMessage(err, 'امکان دریافت وضعیت وجود ندارد.') });
@@ -163,7 +151,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
 
   const guide = guideState.response ? guideState.response.guide : null;
   const evaluation = evaluationState.evaluation;
-  const hasError = Boolean(guideState.error || (tab === 'salon' && evaluationState.error));
+  const hasError = Boolean(guideState.error || (LIVE_TABS.includes(tab) && evaluationState.error));
   const globalStatus = evaluation ? evaluation.global_status : (hasError ? 'UNKNOWN' : 'GUIDE');
   const tone = toneOf(globalStatus);
   const pageTitle = guide ? guide.title_fa : 'راهنمای عملیات';
@@ -242,9 +230,9 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
             </header>
 
             <div className="jojo-dialog-body">
-              {tab === 'salon' && (
-                <section className={`jojo-live jojo-tone-${tone}`} aria-label="وضعیت زندهٔ فرم سالن">
-                  <h3>وضعیت زندهٔ ثبت طاقه</h3>
+              {LIVE_TABS.includes(tab) && (
+                <section className={`jojo-live jojo-tone-${tone}`} aria-label={LIVE_TITLES[tab]}>
+                  <h3>{LIVE_TITLES[tab]}</h3>
                   {evaluationState.loading && <p>در حال بررسی اسناد و موجودی…</p>}
                   {evaluationState.error && <p role="status">امکان بررسی وضعیت وجود ندارد: {evaluationState.error} نتیجه نامعلوم است؛ نه صفر و نه «انجام شد».</p>}
                   {evaluation && (
@@ -252,7 +240,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
                       <p className="jojo-live-summary" role="status">{evaluation.summary_fa}</p>
                       <JoJoStepList steps={evaluation.flow_steps} />
                       <p className="jojo-footnote">
-                        شاهد از اسناد همین شرکت در {dynamicAsOf || 'زمان نامعلوم'} · {evaluation.rule_set_version} · حالت {evaluation.mode}
+                        شاهد از اسناد همین شرکت در {dynamicAsOf || 'زمان نامعلوم'} · {evaluation.workflow_id || 'گردش نامعلوم'} · {evaluation.rule_set_version} · {evaluation.graph_version || 'graph?'}
                       </p>
                     </>
                   )}
@@ -290,7 +278,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
                     <details className="jojo-details">
                       <summary>منبع این راهنما</summary>
                       <p>{guide.sources.join(' · ')}</p>
-                      <p className="jojo-footnote">آخرین بررسی صفحه: {guideAsOf || '—'} · {guideState.response.rule_set_version}</p>
+                      <p className="jojo-footnote">آخرین بررسی صفحه: {guideAsOf || '—'} · {guideState.response.rule_set_version} · {guideState.response.graph_version || ''}</p>
                     </details>
                   )}
                 </>
@@ -304,6 +292,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
                       <li key={`${finding.rule_id}-${index}`}>
                         <strong>{finding.message_fa}</strong>
                         <small>{finding.rule_id} · {finding.reason_code} · {finding.decision}</small>
+                        {finding.explain_path && finding.explain_path.length > 0 && <small>{finding.explain_path.join(' ← ')}</small>}
                       </li>
                     ))}
                   </ul>
