@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Finance 360 knowledge graph",
+  "type": "object",
+  "required": ["graph_version", "generated_at", "language", "baseline", "authority", "node_types", "edge_types", "counts", "nodes", "edges"],
+  "properties": {
+    "graph_version": {"type": "string"},
+    "generated_at": {"type": "string"},
+    "language": {"type": "string"},
+    "title": {"type": "string"},
+    "baseline": {"type": "object", "required": ["repository", "commit"], "properties": {"repository": {"type": "string"}, "commit": {"type": "string"}, "branch_at_generation": {"type": "string"}}},
+    "authority": {"type": "object"},
+    "node_types": {"type": "object"},
+    "edge_types": {"type": "object"},
+    "counts": {"type": "object"},
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "label_fa", "attrs"],
+        "properties": {
+          "id": {"type": "string"},
+          "type": {"type": "string", "enum": ["Module", "Domain", "Page", "Workflow", "Route", "Table", "Rule", "State", "Risk", "Gap"]},
+          "label_fa": {"type": "string"},
+          "attrs": {"type": "object"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "type", "to"],
+        "properties": {"from": {"type": "string"}, "type": {"type": "string"}, "to": {"type": "string"}, "evidence": {"type": "string"}, "certainty": {"type": "string"}},
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": true
+}
