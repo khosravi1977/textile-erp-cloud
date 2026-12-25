@@ -21,27 +21,28 @@ import (
 const supervisorGuideRuleSet = "jojo-guide-pilot-0.1.0"
 
 type supervisorSalonDraft struct {
-	Machine          string
-	Metr             float64
-	Weight           float64
-	KalaID           int64
-	HamPod           string
-	HamChelle        string
-	ShomChelle       string
-	ChelleID         int64
-	TarPercent       float64
-	PodPercent       float64
-	FormulaConfirmed bool
-	EditingID        int64
+	Machine          string  `json:"machine"`
+	Metr             float64 `json:"metr"`
+	Weight           float64 `json:"weight"`
+	KalaID           int64   `json:"kala_id"`
+	HamPod           string  `json:"ham_pod"`
+	HamChelle        string  `json:"ham_chelle"`
+	ShomChelle       string  `json:"shom_chelle"`
+	ChelleID         int64   `json:"chelle_id"`
+	TarPercent       float64 `json:"tar_percent"`
+	PodPercent       float64 `json:"pod_percent"`
+	FormulaConfirmed bool    `json:"formula_confirmed"`
+	EditingID        int64   `json:"editing_id"`
 }
 
 type supervisorSalonNumber struct {
-	RuleID     string             `json:"rule_id"`
-	Decision   string             `json:"decision"`
-	ReasonCode string             `json:"reason_code"`
-	Message    string             `json:"message_fa"`
-	Numbers    map[string]float64 `json:"numbers,omitempty"`
-	NextAction *supervisorNext    `json:"next_action,omitempty"`
+	RuleID      string             `json:"rule_id"`
+	Decision    string             `json:"decision"`
+	ReasonCode  string             `json:"reason_code"`
+	Message     string             `json:"message_fa"`
+	Numbers     map[string]float64 `json:"numbers,omitempty"`
+	NextAction  *supervisorNext    `json:"next_action,omitempty"`
+	ExplainPath []string           `json:"explain_path,omitempty"`
 }
 
 type supervisorNext struct {
@@ -62,6 +63,10 @@ type supervisorEvaluation struct {
 	Operation      string                  `json:"operation"`
 	RuleSetVersion string                  `json:"rule_set_version"`
 	Mode           string                  `json:"mode"`
+	GraphVersion   string                  `json:"graph_version,omitempty"`
+	Surface        string                  `json:"surface,omitempty"`
+	EvaluatorID    string                  `json:"evaluator_id,omitempty"`
+	WorkflowID     string                  `json:"workflow_id,omitempty"`
 	AsOf           string                  `json:"as_of"`
 	GlobalStatus   string                  `json:"global_status"`
 	Summary        string                  `json:"summary_fa"`

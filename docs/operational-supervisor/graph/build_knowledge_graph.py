@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.1.0"
+GRAPH_VERSION = "0.2.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 
@@ -162,8 +162,8 @@ def parse_routes() -> list[dict]:
                 "path": route_path, "handler": handler, "access": access,
                 "menu_key": menu_key, "file": rel(path), "line": line_no, "rhs": rhs,
             })
-    if len(routes) != 67:
-        raise ValueError(f"expected 67 routes, got {len(routes)}")
+    if len(routes) != 68:
+        raise ValueError(f"expected 68 routes, got {len(routes)}")
     return routes
 
 
@@ -561,15 +561,32 @@ if len(catalog_rules) != 70:
     raise ValueError(f"expected 70 catalog rules, got {len(catalog_rules)}")
 
 supervisor_text = read(SERVER / "supervisor.go")
-implemented_pairs = re.findall(r'RuleID:\s*"([^"]+)".*?ReasonCode:\s*"([^"]+)"', supervisor_text, re.S)
-implemented_reasons: dict[str, list[str]] = {}
-for rid, reason in implemented_pairs:
-    implemented_reasons.setdefault(rid, [])
-    if reason not in implemented_reasons[rid]:
-        implemented_reasons[rid].append(reason)
-implemented_ids = sorted(implemented_reasons)
-if len(implemented_ids) != 8:
-    raise ValueError("unexpected implemented rule ids: " + repr(implemented_ids))
+salon_pairs = re.findall(r'RuleID:\s*"([^"]+)".*?ReasonCode:\s*"([^"]+)"', supervisor_text, re.S)
+salon_reasons: dict[str, list[str]] = {}
+for rid, reason in salon_pairs:
+    salon_reasons.setdefault(rid, [])
+    if reason not in salon_reasons[rid]:
+        salon_reasons[rid].append(reason)
+salon_rule_ids = sorted(salon_reasons)
+if len(salon_rule_ids) != 8:
+    raise ValueError("unexpected salon pilot rule ids: " + repr(salon_rule_ids))
+
+coach_path = SERVER / "supervisor_coach.go"
+coach_text = read(coach_path) if coach_path.exists() else ""
+all_pairs = re.findall(r'RuleID:\s*"([^"]+)".*?ReasonCode:\s*"([^"]+)"', supervisor_text + "\n" + coach_text, re.S)
+all_reasons: dict[str, list[str]] = {}
+for rid, reason in all_pairs:
+    all_reasons.setdefault(rid, [])
+    if reason not in all_reasons[rid]:
+        all_reasons[rid].append(reason)
+
+ACTIVE_BY_EVALUATOR = {
+    "evaluator:salon-state": salon_rule_ids,
+    "evaluator:coach-chel": ["B-001", "B-002", "B-003", "E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-gere": ["B-008", "C-001", "C-002", "E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-weft": ["D-001", "D-002", "D-003", "D-004", "D-008", "E-002", "G-002", "PILOT-EDIT-001"],
+}
+active_rule_ids = sorted({rid for ids in ACTIVE_BY_EVALUATOR.values() for rid in ids})
 
 RULE_PREFIX_DOMAIN = {
     "G": "reporting", "A": "yarn", "B": "warp", "C": "warp", "D": "weft",
@@ -581,18 +598,12 @@ for rule in catalog_rules:
     node(nid, "Rule", rid, rule_id=rid, status=rule["status"],
          condition_fa=rule["condition"], decision_design=rule["decision"],
          guidance_fa=rule["message"], evidence=rule["evidence"],
-         implemented_in_pilot=(rid in implemented_ids))
+         implemented_in_pilot=(rid in active_rule_ids))
     edge("module:operational", "has_rule_candidate", nid)
     prefix = rid.split("-")[0]
     domain = RULE_PREFIX_DOMAIN.get(prefix)
     if domain:
         edge(nid, "applies_to_domain", "domain:" + domain)
-    if rid in implemented_ids:
-        node("evaluator:salon-state", "Evaluator", "ارزیابی زنده پایوت سالن",
-             endpoint="/api/operational-supervisor/salon-state", mode="GUIDE",
-             rule_set_version="jojo-guide-pilot-0.1.0", read_only=True) if "evaluator:salon-state" not in nodes else None
-        edge(nid, "active_in_pilot", "evaluator:salon-state", evidence=FUNC_LOC.get("supervisorSalonState", ""))
-
 # The explicit pilot-only edit guard is not in the Phase 0 catalog.
 if "PILOT-EDIT-001" not in {r["id"] for r in catalog_rules}:
     node("rule:PILOT-EDIT-001", "Rule", "PILOT-EDIT-001",
@@ -602,41 +613,93 @@ if "PILOT-EDIT-001" not in {r["id"] for r in catalog_rules}:
          implemented_in_pilot=True, evidence="operational_cycle_go/cmd/server/supervisor.go")
     edge("module:operational", "has_rule_candidate", "rule:PILOT-EDIT-001")
     edge("rule:PILOT-EDIT-001", "applies_to_domain", "domain:production")
-    edge("rule:PILOT-EDIT-001", "active_in_pilot", "evaluator:salon-state")
-if "evaluator:salon-state" not in nodes:
-    node("evaluator:salon-state", "Evaluator", "ارزیابی زنده پایلوت سالن",
-         endpoint="/api/operational-supervisor/salon-state", mode="GUIDE",
-         rule_set_version="jojo-guide-pilot-0.1.0", read_only=True)
-if "evaluator:page-guide" not in nodes:
-    node("evaluator:page-guide", "Evaluator", "راهنمای ثابت صفحه‌ها",
-         endpoint="/api/operational-supervisor/page-guide", mode="GUIDE",
-         rule_set_version="jojo-page-guide-0.1.0", read_only=True)
-    edge("evaluator:page-guide", "uses_route", "route:/api/operational-supervisor/page-guide")
-edge("evaluator:salon-state", "uses_route", "route:/api/operational-supervisor/salon-state")
-edge("evaluator:salon-state", "evaluates_workflow", "workflow:W-E01")
-edge("evaluator:page-guide", "explains_page", "page:dashboard")
+
+EVALUATOR_SPECS = {
+    "evaluator:salon-state": {
+        "label": "ارزیاب زنده پایلوت سالن",
+        "surface": "salon", "workflow": "W-E01",
+        "endpoint": "/api/operational-supervisor/salon-state",
+        "mode": "guide", "rule_set_version": "jojo-guide-pilot-0.1.0",
+    },
+    "evaluator:coach-chel": {
+        "label": "مربی زنده چله",
+        "surface": "chelle", "workflow": "W-B02",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-gere": {
+        "label": "مربی زنده گره",
+        "surface": "gere", "workflow": "W-C01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-weft": {
+        "label": "مربی زنده نخ سالن",
+        "surface": "nakh-salon", "workflow": "W-D01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+}
+for evaluator_id, spec in EVALUATOR_SPECS.items():
+    node(evaluator_id, "Evaluator", spec["label"],
+         surface=spec["surface"], workflow_id=spec["workflow"], endpoint=spec["endpoint"],
+         mode=spec["mode"], rule_set_version=spec["rule_set_version"], read_only=True)
+    edge(evaluator_id, "uses_route", "route:" + spec["endpoint"])
+    edge(evaluator_id, "evaluates_workflow", "workflow:" + spec["workflow"])
+    if "page:" + spec["surface"] in nodes:
+        edge("page:" + spec["surface"], "offered_by", evaluator_id)
+    for rid in ACTIVE_BY_EVALUATOR[evaluator_id]:
+        edge("rule:" + rid, "active_in_pilot", evaluator_id,
+             evidence=FUNC_LOC.get("supervisorSalonState", ""))
+
+node("evaluator:page-guide", "Evaluator", "راهنمای ثابت صفحه‌ها",
+     endpoint="/api/operational-supervisor/page-guide", mode="guide",
+     rule_set_version="jojo-page-guide-0.1.0", read_only=True)
+edge("evaluator:page-guide", "uses_route", "route:/api/operational-supervisor/page-guide")
 for pid in ["page:" + p["tab"] for p in PAGES]:
     edge("evaluator:page-guide", "explains_page", pid)
 
-for rid in implemented_ids:
+for rid in active_rule_ids:
     if "rule:" + rid in nodes:
-        for reason in implemented_reasons[rid]:
+        for reason in all_reasons.get(rid, []):
             reason_id = "reason:" + reason
             if reason_id not in nodes:
                 node(reason_id, "ReasonCode", reason)
             edge("rule:" + rid, "emits_reason", reason_id)
 
-STEP_DEFS = [
-    ("chelle_eligible", 1, "چلهٔ فعال یا دو چلهٔ اخیر"),
-    ("formula", 2, "فرمول تار و پود"),
-    ("warp_stock", 3, "موجودی تار"),
-    ("weft_stock", 4, "موجودی پود"),
-    ("ready", 5, "آماده برای ثبت نهایی"),
-]
-for key, order, label in STEP_DEFS:
-    sid = "step:salon:" + key
-    node(sid, "Step", label, step_key=key, order=order, workflow="W-E01")
-    edge("workflow:W-E01", "has_step", sid)
+STEP_DEFS = {
+    "W-E01": ("salon", [
+        ("chelle_eligible", 1, "چلهٔ فعال یا دو چلهٔ اخیر"),
+        ("formula", 2, "فرمول تار و پود"),
+        ("warp_stock", 3, "موجودی تار"),
+        ("weft_stock", 4, "موجودی پود"),
+        ("ready", 5, "آماده برای ثبت نهایی"),
+    ]),
+    "W-B02": ("chelle", [
+        ("draft_fields", 1, "اطلاعات چله کامل"),
+        ("open_beam", 2, "خروج باز نورد همان نورد/چله‌پیچ"),
+        ("yarn_balance", 3, "نخ ارسالی کافی نزد چله‌پیچ"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-C01": ("gere", [
+        ("draft_fields", 1, "گره‌زن، چله و شماره ماشین"),
+        ("assignment_valid", 2, "چله آزاد و سازگار با ماشین"),
+        ("duplicate_warning", 3, "سابقهٔ گره همین چله روی همین ماشین"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-D01": ("nakh-salon", [
+        ("draft_fields", 1, "اطلاعات نخ سالن کامل"),
+        ("chelle_active", 2, "چله فعال روی ماشین"),
+        ("owner_acceptance", 3, "تأیید مالک در صورت مغایرت"),
+        ("stock", 4, "موجودی یا مانده قابل برگشت کافی"),
+        ("ready", 5, "آماده برای ثبت نهایی"),
+    ]),
+}
+for workflow_id, (step_namespace, defs) in STEP_DEFS.items():
+    for key, order, label in defs:
+        sid = "step:" + step_namespace + ":" + key
+        node(sid, "Step", label, step_key=key, order=order, workflow=workflow_id)
+        edge("workflow:" + workflow_id, "has_step", sid)
 
 
 # ---------------------------------------------------------------------------
@@ -767,8 +830,8 @@ RISKS = [
      "basic rename cascade روی چند ستون متنی؛ نگاشت ناقص/تاریخی نیازمند تأیید است."),
     ("R-06", "دلایل آزاد، نام ماشین و نقش‌ها/مدل شیفت محدودیت کامل ندارند", "support",
      "ماشین در برخی جدول‌ها متن است و جدول شیفت/تخصیص اپراتور دیده نشد."),
-    ("R-07", "راهنمای صفحه برای ۲۰ صفحه زنده نیست", "reporting",
-     "فقط W-E01 در حالت ثبت طاقه جدید ارزیابی زنده دارد؛ بقیه راهنمای ثابت‌اند."),
+    ("R-07", "ارزیابی زنده فقط چهار سطح چله/گره/نخ سالن/سالن را پوشش می‌دهد", "reporting",
+     "بقیهٔ ۱۷ تب و ویرایش همان چهار سطح راهنمای ثابت/UNKNOWN دارند؛ پوشش زنده را کامل‌شده جا نزن."),
     ("R-08", "پرچم/کنترل مالی از عملیات جدا است و حذف هزینه می‌تواند projection مالی را ناهمگام کند", "finance-boundary",
      "W-J01 از GET فضای مالی فعال می‌شود؛ همگام‌سازی core/workspace نیازمند تأیید مالی است."),
 ]
@@ -796,7 +859,7 @@ node_types = {
     "Domain": "خانواده کاری/دامنه دانش",
     "Page": "تب منو یا سطح کاربری مرتبط",
     "Workflow": "گردش کاری با آغاز/پایان و اثر داده‌ای",
-    "Step": "گام مشاهده‌پذیر یک گردش (فعلاً فقط سالن)",
+    "Step": "گام مشاهده‌پذیر گردش‌های چهارگانهٔ چله، گره، نخ سالن و سالن",
     "State": "وضعیت ذخیره‌شده یا مشتق؛ state مشتق با enum ذخیره‌شده اشتباه نمی‌شود",
     "Route": "الگوی route نام‌گذاری‌شده در mux",
     "Function": "تابع سرور دارای ردگیری منبع",
@@ -832,6 +895,7 @@ edge_types = {
     "emits_reason": "کد دلیلی که پیاده‌سازی پایلوت می‌تواند بسازد",
     "evaluates_workflow": "ارزیاب روی این گردش اجرا می‌شود",
     "explains_page": "راهنمای ثابت صفحه را پوشش می‌دهد",
+    "offered_by": "صفحه این ارزیاب/مربی را به کاربر ارائه می‌دهد",
     "has_gap": "شکاف تأییدنشده",
     "has_risk": "ریسک مستند",
     "affects_domain": "دامنه اثر",
@@ -873,7 +937,7 @@ counts = {
     "workflows_total": len(WORKFLOWS),
     "workflows_core": sum(1 for w in WORKFLOWS if w["id"].split("-")[1].startswith(("A", "B", "C", "D", "E", "I", "J", "O")) and w["id"] not in ("W-S01", "W-S02", "W-S03", "W-S04", "W-S05", "W-S06", "W-S07", "W-S08", "W-S09")),
     "rule_catalog": len(catalog_rules),
-    "implemented_rule_ids": len(implemented_ids),
+    "implemented_rule_ids": len(active_rule_ids),
     "gaps": len(GAPS),
     "risks": len(RISKS),
 }
@@ -888,7 +952,7 @@ graph = {
     "baseline": {
         "repository": "khosravi1977/textile-erp-cloud",
         "commit": BASELINE,
-        "branch_at_generation": "docs/operational-360-knowledge-graph",
+        "branch_at_generation": "feat/jojo-graph-coach",
     },
     "scope": [
         "operational_cycle_go (Go server, React web, offline salon PWA)",
@@ -910,8 +974,8 @@ graph = {
         "all_routes_indexed": True,
         "all_server_and_local_tables_indexed": True,
         "rule_catalog_parsed": len(catalog_rules),
-        "implemented_rule_ids": implemented_ids,
-        "implemented_reason_codes": implemented_reasons,
+        "implemented_rule_ids": active_rule_ids,
+        "implemented_reason_codes": all_reasons,
     },
     "known_unknowns": ["gap:" + g[0] for g in GAPS],
     "review_required_risks": ["risk:" + r[0] for r in RISKS],
@@ -934,6 +998,9 @@ for path in sorted((REPO / "operational_cycle_go").glob("cmd/*/*.go")):
 for path in sorted((REPO / "operational_cycle_go/internal/factorylease").glob("*.go")):
     if not path.name.endswith("_test.go"):
         rows.append({"path": rel(path), "group": "factorylease_production_go", "role": "offline sync lease domain"})
+for path in sorted((REPO / "operational_cycle_go/internal/supervisorgraph").glob("*.go")):
+    if not path.name.endswith("_test.go"):
+        rows.append({"path": rel(path), "group": "supervisor_graph_production_go", "role": "embedded graph loader/index"})
 for path in sorted(WEB.glob("*")):
     if path.suffix in (".jsx", ".js", ".css") and path.is_file():
         rows.append({"path": rel(path), "group": "web_react_source", "role": "UI/route caller/client validation"})

@@ -4,6 +4,21 @@ export function salonEmpty() {
   return { metr: '', weight: '', machine: '', kala_id: '', ham_pod: '', ham_chelle: '', shom_chelle: '', chelle_id: '', user: 'admin', tar_percent: 50, pod_percent: 50, skip_print: false };
 }
 
+export function draftFromCrudForm(endpoint, form, editing) {
+  const surface = String(endpoint || '').replace(/^\/+/, '');
+  const n = key => Number(form[key] || 0);
+  if (surface === 'chelle') {
+    return { surface, editing_id: editing ? n('id') : 0, shom_chelle: String(form.shom_chelle || ''), nakh_id: n('nakh_id'), weight: n('weight'), pich_id: n('pich_id'), mosh_id: n('mosh_id'), hambaft: String(form.hambaft || ''), kod_navard_id: n('kod_navard_id'), beam_exit_id: n('beam_exit_id') };
+  }
+  if (surface === 'gere') {
+    return { surface, editing_id: editing ? n('id') : 0, gerezan_id: n('gerezan_id'), chelle_id: n('chelle_id'), machine: String(form.machine || '') };
+  }
+  if (surface === 'nakh-salon') {
+    return { surface, editing_id: editing ? n('id') : 0, machine: String(form.machine || ''), ham_nakh: String(form.ham_nakh || ''), weight: n('weight'), chelle_id: n('chelle_id'), mosh_name: String(form.mosh_name || ''), nakh_name: String(form.nakh_name || ''), vor_khor: String(form.vor_khor || 'vorud') };
+  }
+  return { surface, ...form };
+}
+
 export function initialSalonJojoState(salonDraft, emptyForm) {
   const draft = (salonDraft && salonDraft.form) || {};
   return {
@@ -44,6 +59,7 @@ export function useSalonJojoBridge({
   useEffect(() => {
     if (typeof onJojoContext !== 'function') return;
     onJojoContext({
+      surface: 'salon',
       machine: form.machine || '',
       chelle_id: Number(form.chelle_id || 0),
       kala_id: Number(form.kala_id || 0),

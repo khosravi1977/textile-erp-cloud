@@ -16,7 +16,7 @@ import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPo
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
 import JoJoHost from './JoJoHost.jsx';
-import { initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
+import { draftFromCrudForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -550,7 +550,7 @@ function App() {
         )}
 
         <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={setJojoContext} salonDraft={salonDraft} onSalonDraft={setSalonDraft} />
-        <JoJoHost api={api} tab={tab} context={tab === 'salon' ? jojoContext : null} visibleTabs={visibleTabs} onSelectTab={setTab} />
+        <JoJoHost api={api} tab={tab} context={jojoContext} visibleTabs={visibleTabs} onSelectTab={setTab} />
 
       </main>
 
@@ -573,11 +573,11 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
 
     case 'nakh-vor': return <NakhVor lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
 
-    case 'chelle': return <Chelle lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'chelle': return <Chelle lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
-    case 'gere': return <Gere lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'gere': return <Gere lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
-    case 'nakh-salon': return <NakhSalon lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'nakh-salon': return <NakhSalon lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
     case 'salon': return <Salon lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} salonDraft={salonDraft} onSalonDraft={onSalonDraft} />;
 
@@ -1033,7 +1033,7 @@ function NakhVor({ lookups, notify, refreshLookups }) {
 
 
 
-function Chelle({ lookups, notify, refreshLookups }) {
+function Chelle({ lookups, notify, refreshLookups, onJojoContext }) {
   return <CrudPage
 
     title="ورود چله"
@@ -1042,7 +1042,7 @@ function Chelle({ lookups, notify, refreshLookups }) {
 
     empty={{ shom_chelle: '', nakh_id: '', weight: '', pich_id: '', mosh_id: '', hambaft: '', kod_navard_id: '' }}
 
-    notify={notify}
+    notify={notify} onJojoContext={onJojoContext}
     beforeSave={form => form.kod_navard_id ? form : (notify('ابتدا چله‌پیچ و نورد را انتخاب کنید'), false)}
 
     filters={[['shom_chelle','شماره چله'],['pich','چله پیچ'],['mosh','مشتری'],['hambaft','همبافت']]}
@@ -1074,7 +1074,7 @@ function Chelle({ lookups, notify, refreshLookups }) {
 
 
 
-function Gere({ lookups, notify, refreshLookups }) {
+function Gere({ lookups, notify, refreshLookups, onJojoContext }) {
 
   const [chelles, setChelles] = useState([]);
 
@@ -1090,7 +1090,7 @@ function Gere({ lookups, notify, refreshLookups }) {
 
     empty={{ gerezan_id: '', chelle_id: '', machine: '' }}
 
-    notify={notify}
+    notify={notify} onJojoContext={onJojoContext}
 
     afterSave={load}
 
@@ -1116,7 +1116,7 @@ function Gere({ lookups, notify, refreshLookups }) {
 
 
 
-function NakhSalon({ lookups, notify, refreshLookups }) {
+function NakhSalon({ lookups, notify, refreshLookups, onJojoContext }) {
 
   const [chelles, setChelles] = useState([]);
 
@@ -1144,7 +1144,7 @@ function NakhSalon({ lookups, notify, refreshLookups }) {
 
     empty={{ machine: '', ham_nakh: '', weight: '', chelle_id: '', mosh_name: '', nakh_name: '', vor_khor: 'vorud' }}
 
-    notify={notify}
+    notify={notify} onJojoContext={onJojoContext}
 
     afterSave={load}
 
@@ -4130,7 +4130,7 @@ function UsersManager({ notify }) {
 
 
 
-function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSave, mapEdit, beforeSave, filters = [], extraSections = null }) {
+function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSave, mapEdit, beforeSave, filters = [], extraSections = null, onJojoContext }) {
 
   const [items, setItems] = useState([]);
 
@@ -4159,6 +4159,8 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
   };
 
   useEffect(() => { load(); }, [endpoint]);
+
+  useEffect(() => { if (typeof onJojoContext === 'function') onJojoContext(draftFromCrudForm(endpoint, form, editing)); }, [onJojoContext, endpoint, form, editing]);
 
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }));
 

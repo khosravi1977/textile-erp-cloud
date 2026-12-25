@@ -1,12 +1,12 @@
 {
-  "graph_version": "0.1.0",
+  "graph_version": "0.2.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
   "baseline": {
     "repository": "khosravi1977/textile-erp-cloud",
     "commit": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-    "branch_at_generation": "docs/operational-360-knowledge-graph"
+    "branch_at_generation": "feat/jojo-graph-coach"
   },
   "scope": [
     "operational_cycle_go (Go server, React web, offline salon PWA)",
@@ -23,7 +23,7 @@
     "Domain": "خانواده کاری/دامنه دانش",
     "Page": "تب منو یا سطح کاربری مرتبط",
     "Workflow": "گردش کاری با آغاز/پایان و اثر داده‌ای",
-    "Step": "گام مشاهده‌پذیر یک گردش (فعلاً فقط سالن)",
+    "Step": "گام مشاهده‌پذیر گردش‌های چهارگانهٔ چله، گره، نخ سالن و سالن",
     "State": "وضعیت ذخیره‌شده یا مشتق؛ state مشتق با enum ذخیره‌شده اشتباه نمی‌شود",
     "Route": "الگوی route نام‌گذاری‌شده در mux",
     "Function": "تابع سرور دارای ردگیری منبع",
@@ -59,6 +59,7 @@
     "emits_reason": "کد دلیلی که پیاده‌سازی پایلوت می‌تواند بسازد",
     "evaluates_workflow": "ارزیاب روی این گردش اجرا می‌شود",
     "explains_page": "راهنمای ثابت صفحه را پوشش می‌دهد",
+    "offered_by": "صفحه این ارزیاب/مربی را به کاربر ارائه می‌دهد",
     "has_gap": "شکاف تأییدنشده",
     "has_risk": "ریسک مستند",
     "affects_domain": "دامنه اثر",
@@ -68,26 +69,26 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 581,
-    "edges": 1062,
+    "nodes": 616,
+    "edges": 1122,
     "by_type": {
       "Domain": 9,
       "Module": 1,
-      "Route": 67,
+      "Route": 68,
       "Permission": 26,
-      "Function": 234,
+      "Function": 238,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
-      "Evaluator": 2,
-      "ReasonCode": 13,
-      "Step": 5,
+      "Evaluator": 5,
+      "ReasonCode": 27,
+      "Step": 18,
       "State": 25,
       "Gap": 5,
       "Risk": 8
     },
-    "routes": 67,
+    "routes": 68,
     "operational_menu_tabs": 21,
     "extra_operational_surfaces": 3,
     "tables_total": 64,
@@ -96,7 +97,7 @@
     "workflows_total": 27,
     "workflows_core": 18,
     "rule_catalog": 70,
-    "implemented_rule_ids": 8,
+    "implemented_rule_ids": 19,
     "gaps": 5,
     "risks": 8
   },
@@ -161,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.1.0",
+        "graph_version": "0.2.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -294,6 +295,18 @@
       }
     },
     {
+      "id": "route:/api/operational-supervisor/evaluate",
+      "type": "Route",
+      "label_fa": "/api/operational-supervisor/evaluate",
+      "attrs": {
+        "path": "/api/operational-supervisor/evaluate",
+        "handler": "supervisorEvaluate",
+        "access": "session",
+        "menu_key": null,
+        "evidence": "operational_cycle_go/cmd/server/main.go:517"
+      }
+    },
+    {
       "id": "route:/api/operational-supervisor/page-guide",
       "type": "Route",
       "label_fa": "/api/operational-supervisor/page-guide",
@@ -302,7 +315,7 @@
         "handler": "supervisorPageGuide",
         "access": "session",
         "menu_key": null,
-        "evidence": "operational_cycle_go/cmd/server/main.go:517"
+        "evidence": "operational_cycle_go/cmd/server/main.go:518"
       }
     },
     {
@@ -314,7 +327,7 @@
         "handler": "dashboard",
         "access": "menu",
         "menu_key": "dashboard",
-        "evidence": "operational_cycle_go/cmd/server/main.go:518"
+        "evidence": "operational_cycle_go/cmd/server/main.go:519"
       }
     },
     {
@@ -334,7 +347,7 @@
         "handler": "lookups",
         "access": "session",
         "menu_key": null,
-        "evidence": "operational_cycle_go/cmd/server/main.go:519"
+        "evidence": "operational_cycle_go/cmd/server/main.go:520"
       }
     },
     {
@@ -346,7 +359,7 @@
         "handler": "basic",
         "access": "menu",
         "menu_key": "initial",
-        "evidence": "operational_cycle_go/cmd/server/main.go:520"
+        "evidence": "operational_cycle_go/cmd/server/main.go:521"
       }
     },
     {
@@ -366,7 +379,7 @@
         "handler": "nakhVor",
         "access": "menu",
         "menu_key": "nakh-vor",
-        "evidence": "operational_cycle_go/cmd/server/main.go:521"
+        "evidence": "operational_cycle_go/cmd/server/main.go:522"
       }
     },
     {
@@ -386,7 +399,7 @@
         "handler": "nakhVorByID",
         "access": "menu",
         "menu_key": "nakh-vor",
-        "evidence": "operational_cycle_go/cmd/server/main.go:522"
+        "evidence": "operational_cycle_go/cmd/server/main.go:523"
       }
     },
     {
@@ -398,7 +411,7 @@
         "handler": "chelle",
         "access": "menu",
         "menu_key": "chelle",
-        "evidence": "operational_cycle_go/cmd/server/main.go:523"
+        "evidence": "operational_cycle_go/cmd/server/main.go:524"
       }
     },
     {
@@ -418,7 +431,7 @@
         "handler": "chelleByID",
         "access": "menu",
         "menu_key": "chelle",
-        "evidence": "operational_cycle_go/cmd/server/main.go:524"
+        "evidence": "operational_cycle_go/cmd/server/main.go:525"
       }
     },
     {
@@ -430,7 +443,7 @@
         "handler": "chelleReturnableBeams",
         "access": "menu",
         "menu_key": "chelle",
-        "evidence": "operational_cycle_go/cmd/server/main.go:525"
+        "evidence": "operational_cycle_go/cmd/server/main.go:526"
       }
     },
     {
@@ -442,7 +455,7 @@
         "handler": "gere",
         "access": "menu",
         "menu_key": "gere",
-        "evidence": "operational_cycle_go/cmd/server/main.go:526"
+        "evidence": "operational_cycle_go/cmd/server/main.go:527"
       }
     },
     {
@@ -462,7 +475,7 @@
         "handler": "gereByID",
         "access": "menu",
         "menu_key": "gere",
-        "evidence": "operational_cycle_go/cmd/server/main.go:527"
+        "evidence": "operational_cycle_go/cmd/server/main.go:528"
       }
     },
     {
@@ -474,7 +487,7 @@
         "handler": "nakhSalon",
         "access": "menu",
         "menu_key": "nakh-salon",
-        "evidence": "operational_cycle_go/cmd/server/main.go:528"
+        "evidence": "operational_cycle_go/cmd/server/main.go:529"
       }
     },
     {
@@ -494,7 +507,7 @@
         "handler": "nakhSalonByID",
         "access": "menu",
         "menu_key": "nakh-salon",
-        "evidence": "operational_cycle_go/cmd/server/main.go:529"
+        "evidence": "operational_cycle_go/cmd/server/main.go:530"
       }
     },
     {
@@ -506,7 +519,7 @@
         "handler": "nakhKhor",
         "access": "menu",
         "menu_key": "yarn-out",
-        "evidence": "operational_cycle_go/cmd/server/main.go:530"
+        "evidence": "operational_cycle_go/cmd/server/main.go:531"
       }
     },
     {
@@ -526,7 +539,7 @@
         "handler": "nakhKhorByID",
         "access": "menu",
         "menu_key": "yarn-out",
-        "evidence": "operational_cycle_go/cmd/server/main.go:531"
+        "evidence": "operational_cycle_go/cmd/server/main.go:532"
       }
     },
     {
@@ -538,7 +551,7 @@
         "handler": "warperYarnBalance",
         "access": "menu",
         "menu_key": "yarn-out",
-        "evidence": "operational_cycle_go/cmd/server/main.go:532"
+        "evidence": "operational_cycle_go/cmd/server/main.go:533"
       }
     },
     {
@@ -550,7 +563,7 @@
         "handler": "vKhMoto",
         "access": "menu",
         "menu_key": "v-kh-moto",
-        "evidence": "operational_cycle_go/cmd/server/main.go:533"
+        "evidence": "operational_cycle_go/cmd/server/main.go:534"
       }
     },
     {
@@ -570,7 +583,7 @@
         "handler": "vKhMotoByID",
         "access": "menu",
         "menu_key": "v-kh-moto",
-        "evidence": "operational_cycle_go/cmd/server/main.go:534"
+        "evidence": "operational_cycle_go/cmd/server/main.go:535"
       }
     },
     {
@@ -582,7 +595,7 @@
         "handler": "emptyBeamOut",
         "access": "menu",
         "menu_key": "empty-beam-out",
-        "evidence": "operational_cycle_go/cmd/server/main.go:535"
+        "evidence": "operational_cycle_go/cmd/server/main.go:536"
       }
     },
     {
@@ -602,7 +615,7 @@
         "handler": "emptyBeamOutByID",
         "access": "menu",
         "menu_key": "empty-beam-out",
-        "evidence": "operational_cycle_go/cmd/server/main.go:536"
+        "evidence": "operational_cycle_go/cmd/server/main.go:537"
       }
     },
     {
@@ -614,7 +627,7 @@
         "handler": "salon",
         "access": "menu",
         "menu_key": "salon",
-        "evidence": "operational_cycle_go/cmd/server/main.go:537"
+        "evidence": "operational_cycle_go/cmd/server/main.go:538"
       }
     },
     {
@@ -626,7 +639,7 @@
         "handler": "salonByPath",
         "access": "menu",
         "menu_key": "salon",
-        "evidence": "operational_cycle_go/cmd/server/main.go:538"
+        "evidence": "operational_cycle_go/cmd/server/main.go:539"
       }
     },
     {
@@ -638,7 +651,7 @@
         "handler": "outInvoice",
         "access": "menu",
         "menu_key": "out-invoice",
-        "evidence": "operational_cycle_go/cmd/server/main.go:539"
+        "evidence": "operational_cycle_go/cmd/server/main.go:540"
       }
     },
     {
@@ -658,7 +671,7 @@
         "handler": "outInvoiceByPath",
         "access": "menu",
         "menu_key": "out-invoice",
-        "evidence": "operational_cycle_go/cmd/server/main.go:540"
+        "evidence": "operational_cycle_go/cmd/server/main.go:541"
       }
     },
     {
@@ -670,7 +683,7 @@
         "handler": "loadingMobile",
         "access": "token-employee-menu",
         "menu_key": null,
-        "evidence": "operational_cycle_go/cmd/server/main.go:541"
+        "evidence": "operational_cycle_go/cmd/server/main.go:542"
       }
     },
     {
@@ -688,7 +701,7 @@
         "handler": "expenses",
         "access": "menu",
         "menu_key": "reports",
-        "evidence": "operational_cycle_go/cmd/server/main.go:542"
+        "evidence": "operational_cycle_go/cmd/server/main.go:543"
       }
     },
     {
@@ -708,7 +721,7 @@
         "handler": "expenseByID",
         "access": "menu",
         "menu_key": "reports",
-        "evidence": "operational_cycle_go/cmd/server/main.go:543"
+        "evidence": "operational_cycle_go/cmd/server/main.go:544"
       }
     },
     {
@@ -720,7 +733,7 @@
         "handler": "financialAccounts",
         "access": "menu",
         "menu_key": "reports",
-        "evidence": "operational_cycle_go/cmd/server/main.go:544"
+        "evidence": "operational_cycle_go/cmd/server/main.go:545"
       }
     },
     {
@@ -732,7 +745,7 @@
         "handler": "formulas",
         "access": "menu",
         "menu_key": "formulas",
-        "evidence": "operational_cycle_go/cmd/server/main.go:545"
+        "evidence": "operational_cycle_go/cmd/server/main.go:546"
       }
     },
     {
@@ -752,7 +765,7 @@
         "handler": "formulaByID",
         "access": "menu",
         "menu_key": "formulas",
-        "evidence": "operational_cycle_go/cmd/server/main.go:546"
+        "evidence": "operational_cycle_go/cmd/server/main.go:547"
       }
     },
     {
@@ -764,7 +777,7 @@
         "handler": "databaseTools",
         "access": "menu",
         "menu_key": "database",
-        "evidence": "operational_cycle_go/cmd/server/main.go:547"
+        "evidence": "operational_cycle_go/cmd/server/main.go:548"
       }
     },
     {
@@ -784,7 +797,7 @@
         "handler": "spareParts",
         "access": "menu",
         "menu_key": "spare-parts",
-        "evidence": "operational_cycle_go/cmd/server/main.go:548"
+        "evidence": "operational_cycle_go/cmd/server/main.go:549"
       }
     },
     {
@@ -804,7 +817,7 @@
         "handler": "sparePartByID",
         "access": "menu",
         "menu_key": "spare-parts",
-        "evidence": "operational_cycle_go/cmd/server/main.go:549"
+        "evidence": "operational_cycle_go/cmd/server/main.go:550"
       }
     },
     {
@@ -816,7 +829,7 @@
         "handler": "machineryServices",
         "access": "menu",
         "menu_key": "machinery-services",
-        "evidence": "operational_cycle_go/cmd/server/main.go:550"
+        "evidence": "operational_cycle_go/cmd/server/main.go:551"
       }
     },
     {
@@ -836,7 +849,7 @@
         "handler": "machineryServiceByID",
         "access": "menu",
         "menu_key": "machinery-services",
-        "evidence": "operational_cycle_go/cmd/server/main.go:551"
+        "evidence": "operational_cycle_go/cmd/server/main.go:552"
       }
     },
     {
@@ -848,7 +861,7 @@
         "handler": "menus",
         "access": "menu",
         "menu_key": "users",
-        "evidence": "operational_cycle_go/cmd/server/main.go:552"
+        "evidence": "operational_cycle_go/cmd/server/main.go:553"
       }
     },
     {
@@ -868,7 +881,7 @@
         "handler": "users",
         "access": "menu",
         "menu_key": "users",
-        "evidence": "operational_cycle_go/cmd/server/main.go:553"
+        "evidence": "operational_cycle_go/cmd/server/main.go:554"
       }
     },
     {
@@ -880,7 +893,7 @@
         "handler": "userByID",
         "access": "menu",
         "menu_key": "users",
-        "evidence": "operational_cycle_go/cmd/server/main.go:554"
+        "evidence": "operational_cycle_go/cmd/server/main.go:555"
       }
     },
     {
@@ -892,7 +905,7 @@
         "handler": "nextSalonID",
         "access": "menu",
         "menu_key": "salon",
-        "evidence": "operational_cycle_go/cmd/server/main.go:555"
+        "evidence": "operational_cycle_go/cmd/server/main.go:556"
       }
     },
     {
@@ -904,7 +917,7 @@
         "handler": "labelSettings",
         "access": "menu",
         "menu_key": "salon",
-        "evidence": "operational_cycle_go/cmd/server/main.go:556"
+        "evidence": "operational_cycle_go/cmd/server/main.go:557"
       }
     },
     {
@@ -916,7 +929,7 @@
         "handler": "consumptionMachines",
         "access": "menu",
         "menu_key": "consumption",
-        "evidence": "operational_cycle_go/cmd/server/main.go:557"
+        "evidence": "operational_cycle_go/cmd/server/main.go:558"
       }
     },
     {
@@ -936,7 +949,7 @@
         "handler": "productionWaste",
         "access": "menu",
         "menu_key": "consumption",
-        "evidence": "operational_cycle_go/cmd/server/main.go:558"
+        "evidence": "operational_cycle_go/cmd/server/main.go:559"
       }
     },
     {
@@ -948,7 +961,7 @@
         "handler": "productionWasteByID",
         "access": "menu",
         "menu_key": "consumption",
-        "evidence": "operational_cycle_go/cmd/server/main.go:559"
+        "evidence": "operational_cycle_go/cmd/server/main.go:560"
       }
     },
     {
@@ -960,7 +973,7 @@
         "handler": "managementReport",
         "access": "menu",
         "menu_key": "advisor",
-        "evidence": "operational_cycle_go/cmd/server/main.go:560"
+        "evidence": "operational_cycle_go/cmd/server/main.go:561"
       }
     },
     {
@@ -980,7 +993,7 @@
         "handler": "managementReport",
         "access": "menu",
         "menu_key": "reports",
-        "evidence": "operational_cycle_go/cmd/server/main.go:561"
+        "evidence": "operational_cycle_go/cmd/server/main.go:562"
       }
     },
     {
@@ -992,7 +1005,7 @@
         "handler": "managementLineage",
         "access": "menu",
         "menu_key": "reports",
-        "evidence": "operational_cycle_go/cmd/server/main.go:562"
+        "evidence": "operational_cycle_go/cmd/server/main.go:563"
       }
     },
     {
@@ -1004,7 +1017,7 @@
         "handler": "resetCycle",
         "access": "admin",
         "menu_key": null,
-        "evidence": "operational_cycle_go/cmd/server/main.go:563"
+        "evidence": "operational_cycle_go/cmd/server/main.go:564"
       }
     },
     {
@@ -1022,7 +1035,7 @@
         "handler": "mismatchReports",
         "access": "session",
         "menu_key": null,
-        "evidence": "operational_cycle_go/cmd/server/main.go:564"
+        "evidence": "operational_cycle_go/cmd/server/main.go:565"
       }
     },
     {
@@ -1034,7 +1047,7 @@
         "handler": "mismatchReportByID",
         "access": "session",
         "menu_key": null,
-        "evidence": "operational_cycle_go/cmd/server/main.go:565"
+        "evidence": "operational_cycle_go/cmd/server/main.go:566"
       }
     },
     {
@@ -1046,7 +1059,7 @@
         "handler": "staticHandler",
         "access": "static",
         "menu_key": null,
-        "evidence": "operational_cycle_go/cmd/server/main.go:566"
+        "evidence": "operational_cycle_go/cmd/server/main.go:567"
       }
     },
     {
@@ -1328,7 +1341,7 @@
       "type": "Function",
       "label_fa": "requireAuth",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:569"
+        "evidence": "operational_cycle_go/cmd/server/main.go:570"
       }
     },
     {
@@ -1336,7 +1349,7 @@
       "type": "Function",
       "label_fa": "requireMenu",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:586"
+        "evidence": "operational_cycle_go/cmd/server/main.go:587"
       }
     },
     {
@@ -1344,7 +1357,7 @@
       "type": "Function",
       "label_fa": "requireAdmin",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:614"
+        "evidence": "operational_cycle_go/cmd/server/main.go:615"
       }
     },
     {
@@ -1352,7 +1365,7 @@
       "type": "Function",
       "label_fa": "sessionIsAdmin",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:629"
+        "evidence": "operational_cycle_go/cmd/server/main.go:630"
       }
     },
     {
@@ -1360,7 +1373,7 @@
       "type": "Function",
       "label_fa": "createSession",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:634"
+        "evidence": "operational_cycle_go/cmd/server/main.go:635"
       }
     },
     {
@@ -1368,7 +1381,7 @@
       "type": "Function",
       "label_fa": "clearSession",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:653"
+        "evidence": "operational_cycle_go/cmd/server/main.go:654"
       }
     },
     {
@@ -1376,7 +1389,7 @@
       "type": "Function",
       "label_fa": "currentSession",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:672"
+        "evidence": "operational_cycle_go/cmd/server/main.go:673"
       }
     },
     {
@@ -1384,7 +1397,7 @@
       "type": "Function",
       "label_fa": "userHasMenuAccess",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:686"
+        "evidence": "operational_cycle_go/cmd/server/main.go:687"
       }
     },
     {
@@ -1392,7 +1405,7 @@
       "type": "Function",
       "label_fa": "migrate",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:722"
+        "evidence": "operational_cycle_go/cmd/server/main.go:723"
       }
     },
     {
@@ -1400,7 +1413,7 @@
       "type": "Function",
       "label_fa": "reconcileActiveChelles",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:877"
+        "evidence": "operational_cycle_go/cmd/server/main.go:878"
       }
     },
     {
@@ -1408,7 +1421,7 @@
       "type": "Function",
       "label_fa": "activateLatestChelleForMachineTx",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:930"
+        "evidence": "operational_cycle_go/cmd/server/main.go:931"
       }
     },
     {
@@ -1416,7 +1429,7 @@
       "type": "Function",
       "label_fa": "importSQLiteOnEmpty",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:967"
+        "evidence": "operational_cycle_go/cmd/server/main.go:968"
       }
     },
     {
@@ -1424,7 +1437,7 @@
       "type": "Function",
       "label_fa": "refreshPostgresSequence",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1112"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1113"
       }
     },
     {
@@ -1432,7 +1445,7 @@
       "type": "Function",
       "label_fa": "ensureColumn",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1125"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1126"
       }
     },
     {
@@ -1440,7 +1453,7 @@
       "type": "Function",
       "label_fa": "seedMenus",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1160"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1161"
       }
     },
     {
@@ -1448,7 +1461,7 @@
       "type": "Function",
       "label_fa": "portalSession",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1196"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1197"
       }
     },
     {
@@ -1456,7 +1469,7 @@
       "type": "Function",
       "label_fa": "portalProvision",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1274"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1275"
       }
     },
     {
@@ -1464,7 +1477,7 @@
       "type": "Function",
       "label_fa": "portalDeprovision",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1325"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1326"
       }
     },
     {
@@ -1472,7 +1485,7 @@
       "type": "Function",
       "label_fa": "allocateFinancialCompany",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1446"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1447"
       }
     },
     {
@@ -1480,7 +1493,7 @@
       "type": "Function",
       "label_fa": "ensureFinancialCompany",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1459"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1460"
       }
     },
     {
@@ -1488,7 +1501,7 @@
       "type": "Function",
       "label_fa": "provisionTenantAccess",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1476"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1477"
       }
     },
     {
@@ -1496,7 +1509,7 @@
       "type": "Function",
       "label_fa": "health",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1587"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1588"
       }
     },
     {
@@ -1504,7 +1517,7 @@
       "type": "Function",
       "label_fa": "login",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1591"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1592"
       }
     },
     {
@@ -1512,7 +1525,7 @@
       "type": "Function",
       "label_fa": "logout",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1631"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1632"
       }
     },
     {
@@ -1520,7 +1533,7 @@
       "type": "Function",
       "label_fa": "sessionStatus",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1640"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1641"
       }
     },
     {
@@ -1528,7 +1541,7 @@
       "type": "Function",
       "label_fa": "dashboard",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1661"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1662"
       }
     },
     {
@@ -1536,7 +1549,7 @@
       "type": "Function",
       "label_fa": "nextSalonID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1694"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1695"
       }
     },
     {
@@ -1544,7 +1557,7 @@
       "type": "Function",
       "label_fa": "consumptionMachines",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1703"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1704"
       }
     },
     {
@@ -1552,7 +1565,7 @@
       "type": "Function",
       "label_fa": "lookups",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1712"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1713"
       }
     },
     {
@@ -1560,7 +1573,7 @@
       "type": "Function",
       "label_fa": "nakhVor",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1732"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1733"
       }
     },
     {
@@ -1568,7 +1581,7 @@
       "type": "Function",
       "label_fa": "nakhVorByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1794"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1795"
       }
     },
     {
@@ -1576,7 +1589,7 @@
       "type": "Function",
       "label_fa": "warehouseYarnBalance",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1811"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1812"
       }
     },
     {
@@ -1584,7 +1597,7 @@
       "type": "Function",
       "label_fa": "machineYarnBalance",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1822"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1823"
       }
     },
     {
@@ -1592,7 +1605,7 @@
       "type": "Function",
       "label_fa": "warperYarnAmounts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1834"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1835"
       }
     },
     {
@@ -1600,7 +1613,7 @@
       "type": "Function",
       "label_fa": "chelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1847"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1848"
       }
     },
     {
@@ -1608,7 +1621,7 @@
       "type": "Function",
       "label_fa": "chelleByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1888"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1889"
       }
     },
     {
@@ -1616,7 +1629,7 @@
       "type": "Function",
       "label_fa": "gere",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:1932"
+        "evidence": "operational_cycle_go/cmd/server/main.go:1933"
       }
     },
     {
@@ -1624,7 +1637,7 @@
       "type": "Function",
       "label_fa": "gereByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2016"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2017"
       }
     },
     {
@@ -1632,7 +1645,7 @@
       "type": "Function",
       "label_fa": "nakhSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2041"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2042"
       }
     },
     {
@@ -1640,7 +1653,7 @@
       "type": "Function",
       "label_fa": "nakhSalonByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2153"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2154"
       }
     },
     {
@@ -1648,7 +1661,7 @@
       "type": "Function",
       "label_fa": "nakhKhor",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2185"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2186"
       }
     },
     {
@@ -1656,7 +1669,7 @@
       "type": "Function",
       "label_fa": "nakhKhorByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2249"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2250"
       }
     },
     {
@@ -1664,7 +1677,7 @@
       "type": "Function",
       "label_fa": "emptyBeamOut",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2267"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2268"
       }
     },
     {
@@ -1672,7 +1685,7 @@
       "type": "Function",
       "label_fa": "emptyBeamOutByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2377"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2378"
       }
     },
     {
@@ -1680,7 +1693,7 @@
       "type": "Function",
       "label_fa": "recentMachineChelles",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2395"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2396"
       }
     },
     {
@@ -1688,7 +1701,7 @@
       "type": "Function",
       "label_fa": "isRecentMachineChelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2425"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2426"
       }
     },
     {
@@ -1696,7 +1709,7 @@
       "type": "Function",
       "label_fa": "productionChelleInfo",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2437"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2438"
       }
     },
     {
@@ -1704,7 +1717,7 @@
       "type": "Function",
       "label_fa": "activeChelleInfo",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2494"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2495"
       }
     },
     {
@@ -1712,7 +1725,7 @@
       "type": "Function",
       "label_fa": "resolveChelleFormula",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2528"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2529"
       }
     },
     {
@@ -1720,7 +1733,7 @@
       "type": "Function",
       "label_fa": "saveChelleFormulaTx",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2583"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2584"
       }
     },
     {
@@ -1728,7 +1741,7 @@
       "type": "Function",
       "label_fa": "salonFormula",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2607"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2608"
       }
     },
     {
@@ -1736,7 +1749,7 @@
       "type": "Function",
       "label_fa": "salon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2638"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2639"
       }
     },
     {
@@ -1744,7 +1757,7 @@
       "type": "Function",
       "label_fa": "outInvoice",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2855"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2856"
       }
     },
     {
@@ -1752,7 +1765,7 @@
       "type": "Function",
       "label_fa": "outInvoiceByPath",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:2994"
+        "evidence": "operational_cycle_go/cmd/server/main.go:2995"
       }
     },
     {
@@ -1760,7 +1773,7 @@
       "type": "Function",
       "label_fa": "cleanupExpiredLoadingSessions",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3086"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3087"
       }
     },
     {
@@ -1768,7 +1781,7 @@
       "type": "Function",
       "label_fa": "createLoadingSession",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3092"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3093"
       }
     },
     {
@@ -1776,7 +1789,7 @@
       "type": "Function",
       "label_fa": "cancelLoadingSession",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3194"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3195"
       }
     },
     {
@@ -1784,7 +1797,7 @@
       "type": "Function",
       "label_fa": "loadingSessionByToken",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3234"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3235"
       }
     },
     {
@@ -1792,7 +1805,7 @@
       "type": "Function",
       "label_fa": "loadingSessionIsActive",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3242"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3243"
       }
     },
     {
@@ -1800,7 +1813,7 @@
       "type": "Function",
       "label_fa": "loadingEmployee",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3250"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3251"
       }
     },
     {
@@ -1808,7 +1821,7 @@
       "type": "Function",
       "label_fa": "loadingMobile",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3274"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3275"
       }
     },
     {
@@ -1816,7 +1829,7 @@
       "type": "Function",
       "label_fa": "writeLoadingState",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3315"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3316"
       }
     },
     {
@@ -1824,7 +1837,7 @@
       "type": "Function",
       "label_fa": "loadingSessionItems",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3337"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3338"
       }
     },
     {
@@ -1832,7 +1845,7 @@
       "type": "Function",
       "label_fa": "scanLoadingTaghe",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3356"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3357"
       }
     },
     {
@@ -1840,7 +1853,7 @@
       "type": "Function",
       "label_fa": "confirmLoadingTaghe",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3399"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3400"
       }
     },
     {
@@ -1848,7 +1861,7 @@
       "type": "Function",
       "label_fa": "removeLoadingTaghe",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3476"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3477"
       }
     },
     {
@@ -1856,7 +1869,7 @@
       "type": "Function",
       "label_fa": "findTaghe",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3499"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3500"
       }
     },
     {
@@ -1864,7 +1877,7 @@
       "type": "Function",
       "label_fa": "tagheForUpdate",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3507"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3508"
       }
     },
     {
@@ -1872,7 +1885,7 @@
       "type": "Function",
       "label_fa": "invoiceForTaghe",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3519"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3520"
       }
     },
     {
@@ -1880,7 +1893,7 @@
       "type": "Function",
       "label_fa": "expenses",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3529"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3530"
       }
     },
     {
@@ -1888,7 +1901,7 @@
       "type": "Function",
       "label_fa": "financialAccounts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3604"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3605"
       }
     },
     {
@@ -1896,7 +1909,7 @@
       "type": "Function",
       "label_fa": "loadFinancialAccounts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3627"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3628"
       }
     },
     {
@@ -1904,7 +1917,7 @@
       "type": "Function",
       "label_fa": "expenseByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3697"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3698"
       }
     },
     {
@@ -1912,7 +1925,7 @@
       "type": "Function",
       "label_fa": "productionWaste",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3706"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3707"
       }
     },
     {
@@ -1920,7 +1933,7 @@
       "type": "Function",
       "label_fa": "productionWasteByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3815"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3816"
       }
     },
     {
@@ -1928,7 +1941,7 @@
       "type": "Function",
       "label_fa": "formulaByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3840"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3841"
       }
     },
     {
@@ -1936,7 +1949,7 @@
       "type": "Function",
       "label_fa": "databaseTools",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3869"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3870"
       }
     },
     {
@@ -1944,7 +1957,7 @@
       "type": "Function",
       "label_fa": "writeDatabaseSummary",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3969"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3970"
       }
     },
     {
@@ -1952,7 +1965,7 @@
       "type": "Function",
       "label_fa": "backupDir",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3987"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3988"
       }
     },
     {
@@ -1960,7 +1973,7 @@
       "type": "Function",
       "label_fa": "writeJSONBackup",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:3997"
+        "evidence": "operational_cycle_go/cmd/server/main.go:3998"
       }
     },
     {
@@ -1968,7 +1981,7 @@
       "type": "Function",
       "label_fa": "restoreJSONBackup",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4022"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4023"
       }
     },
     {
@@ -1976,7 +1989,7 @@
       "type": "Function",
       "label_fa": "tableNames",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4078"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4079"
       }
     },
     {
@@ -1984,7 +1997,7 @@
       "type": "Function",
       "label_fa": "exportXLSX",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4099"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4100"
       }
     },
     {
@@ -1992,7 +2005,7 @@
       "type": "Function",
       "label_fa": "readTable",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4144"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4145"
       }
     },
     {
@@ -2000,7 +2013,7 @@
       "type": "Function",
       "label_fa": "importXLSX",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4206"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4207"
       }
     },
     {
@@ -2008,7 +2021,7 @@
       "type": "Function",
       "label_fa": "resetImportedSequences",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4292"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4293"
       }
     },
     {
@@ -2016,7 +2029,7 @@
       "type": "Function",
       "label_fa": "tableExists",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4342"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4343"
       }
     },
     {
@@ -2024,7 +2037,7 @@
       "type": "Function",
       "label_fa": "spareParts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4352"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4353"
       }
     },
     {
@@ -2032,7 +2045,7 @@
       "type": "Function",
       "label_fa": "sparePartByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4423"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4424"
       }
     },
     {
@@ -2040,7 +2053,7 @@
       "type": "Function",
       "label_fa": "machineryServices",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4432"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4433"
       }
     },
     {
@@ -2048,7 +2061,7 @@
       "type": "Function",
       "label_fa": "machineryServiceByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4515"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4516"
       }
     },
     {
@@ -2056,7 +2069,7 @@
       "type": "Function",
       "label_fa": "menus",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4539"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4540"
       }
     },
     {
@@ -2064,7 +2077,7 @@
       "type": "Function",
       "label_fa": "users",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4548"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4549"
       }
     },
     {
@@ -2072,7 +2085,7 @@
       "type": "Function",
       "label_fa": "userByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4609"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4610"
       }
     },
     {
@@ -2080,7 +2093,7 @@
       "type": "Function",
       "label_fa": "userMenuAccess",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4706"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4707"
       }
     },
     {
@@ -2088,7 +2101,7 @@
       "type": "Function",
       "label_fa": "userMenus",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4716"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4717"
       }
     },
     {
@@ -2096,7 +2109,7 @@
       "type": "Function",
       "label_fa": "portalMenus",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4766"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4767"
       }
     },
     {
@@ -2104,7 +2117,7 @@
       "type": "Function",
       "label_fa": "saveUserMenuAccess",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4785"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4786"
       }
     },
     {
@@ -2112,7 +2125,7 @@
       "type": "Function",
       "label_fa": "salonByPath",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4812"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4813"
       }
     },
     {
@@ -2120,7 +2133,7 @@
       "type": "Function",
       "label_fa": "recentMachinePodHambafts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4883"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4884"
       }
     },
     {
@@ -2128,7 +2141,7 @@
       "type": "Function",
       "label_fa": "salonDefaults",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4910"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4911"
       }
     },
     {
@@ -2136,7 +2149,7 @@
       "type": "Function",
       "label_fa": "salonPodOptions",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4933"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4934"
       }
     },
     {
@@ -2144,7 +2157,7 @@
       "type": "Function",
       "label_fa": "recentChelles",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4947"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4948"
       }
     },
     {
@@ -2152,7 +2165,7 @@
       "type": "Function",
       "label_fa": "resetCycle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4974"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4975"
       }
     },
     {
@@ -2160,7 +2173,7 @@
       "type": "Function",
       "label_fa": "rebuildConsumptionTx",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:4998"
+        "evidence": "operational_cycle_go/cmd/server/main.go:4999"
       }
     },
     {
@@ -2168,7 +2181,7 @@
       "type": "Function",
       "label_fa": "rebuildMachineConsumptionTx",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5032"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5033"
       }
     },
     {
@@ -2176,7 +2189,7 @@
       "type": "Function",
       "label_fa": "rebuildMachineConsumption",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5057"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5058"
       }
     },
     {
@@ -2184,7 +2197,7 @@
       "type": "Function",
       "label_fa": "lookup",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5069"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5070"
       }
     },
     {
@@ -2192,7 +2205,7 @@
       "type": "Function",
       "label_fa": "productionSummary",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5084"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5085"
       }
     },
     {
@@ -2200,7 +2213,7 @@
       "type": "Function",
       "label_fa": "productionByMachine",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5092"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5093"
       }
     },
     {
@@ -2208,7 +2221,7 @@
       "type": "Function",
       "label_fa": "stockSummary",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5113"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5114"
       }
     },
     {
@@ -2216,7 +2229,7 @@
       "type": "Function",
       "label_fa": "yarnInventory",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5138"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5139"
       }
     },
     {
@@ -2224,7 +2237,7 @@
       "type": "Function",
       "label_fa": "machineStatus",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5169"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5170"
       }
     },
     {
@@ -2232,7 +2245,7 @@
       "type": "Function",
       "label_fa": "activeMachineStatus",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5177"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5178"
       }
     },
     {
@@ -2240,7 +2253,7 @@
       "type": "Function",
       "label_fa": "latestSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5285"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5286"
       }
     },
     {
@@ -2248,7 +2261,7 @@
       "type": "Function",
       "label_fa": "monthProduction",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5302"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5303"
       }
     },
     {
@@ -2256,7 +2269,7 @@
       "type": "Function",
       "label_fa": "latestNakhKhor",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5323"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5324"
       }
     },
     {
@@ -2264,7 +2277,7 @@
       "type": "Function",
       "label_fa": "warperYarnBalances",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5340"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5341"
       }
     },
     {
@@ -2272,7 +2285,7 @@
       "type": "Function",
       "label_fa": "warperYarnBalance",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5385"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5386"
       }
     },
     {
@@ -2280,7 +2293,7 @@
       "type": "Function",
       "label_fa": "latestOutInvoices",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5393"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5394"
       }
     },
     {
@@ -2288,7 +2301,7 @@
       "type": "Function",
       "label_fa": "financialMismatchReports",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5415"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5416"
       }
     },
     {
@@ -2296,7 +2309,7 @@
       "type": "Function",
       "label_fa": "notifications",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5449"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5450"
       }
     },
     {
@@ -2304,7 +2317,7 @@
       "type": "Function",
       "label_fa": "operationalDataQuality",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5531"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5532"
       }
     },
     {
@@ -2312,7 +2325,7 @@
       "type": "Function",
       "label_fa": "productionWasteRows",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5577"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5578"
       }
     },
     {
@@ -2320,7 +2333,7 @@
       "type": "Function",
       "label_fa": "managementReport",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5595"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5596"
       }
     },
     {
@@ -2328,7 +2341,7 @@
       "type": "Function",
       "label_fa": "tagheInfo",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5622"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5623"
       }
     },
     {
@@ -2336,7 +2349,7 @@
       "type": "Function",
       "label_fa": "writeOutInvoices",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5639"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5640"
       }
     },
     {
@@ -2344,7 +2357,7 @@
       "type": "Function",
       "label_fa": "outInvoiceDetails",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5667"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5668"
       }
     },
     {
@@ -2352,7 +2365,7 @@
       "type": "Function",
       "label_fa": "stockTaghes",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5687"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5688"
       }
     },
     {
@@ -2360,7 +2373,7 @@
       "type": "Function",
       "label_fa": "nextSanadNumber",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5708"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5709"
       }
     },
     {
@@ -2368,7 +2381,7 @@
       "type": "Function",
       "label_fa": "nameByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5730"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5731"
       }
     },
     {
@@ -2376,7 +2389,7 @@
       "type": "Function",
       "label_fa": "normalizeMachineNumbers",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:5808"
+        "evidence": "operational_cycle_go/cmd/server/main.go:5809"
       }
     },
     {
@@ -2384,7 +2397,7 @@
       "type": "Function",
       "label_fa": "execUpdate",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6015"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6016"
       }
     },
     {
@@ -2392,7 +2405,7 @@
       "type": "Function",
       "label_fa": "vKhMoto",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6077"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6078"
       }
     },
     {
@@ -2400,7 +2413,7 @@
       "type": "Function",
       "label_fa": "vKhMotoByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6141"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6142"
       }
     },
     {
@@ -2408,7 +2421,7 @@
       "type": "Function",
       "label_fa": "managementLineage",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6150"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6151"
       }
     },
     {
@@ -2416,7 +2429,7 @@
       "type": "Function",
       "label_fa": "managementOutInvoices",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6165"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6166"
       }
     },
     {
@@ -2424,7 +2437,7 @@
       "type": "Function",
       "label_fa": "managementWarps",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6189"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6190"
       }
     },
     {
@@ -2432,7 +2445,7 @@
       "type": "Function",
       "label_fa": "managementProductionUnits",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6207"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6208"
       }
     },
     {
@@ -2440,7 +2453,7 @@
       "type": "Function",
       "label_fa": "managementOrders",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6225"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6226"
       }
     },
     {
@@ -2448,7 +2461,7 @@
       "type": "Function",
       "label_fa": "mismatchRecordSummary",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6262"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6263"
       }
     },
     {
@@ -2456,7 +2469,7 @@
       "type": "Function",
       "label_fa": "mismatchReports",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6315"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6316"
       }
     },
     {
@@ -2464,7 +2477,7 @@
       "type": "Function",
       "label_fa": "mismatchReportByID",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6360"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6361"
       }
     },
     {
@@ -2472,7 +2485,7 @@
       "type": "Function",
       "label_fa": "resolveMismatchReports",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6382"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6383"
       }
     },
     {
@@ -2480,7 +2493,7 @@
       "type": "Function",
       "label_fa": "count",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/main.go:6406"
+        "evidence": "operational_cycle_go/cmd/server/main.go:6407"
       }
     },
     {
@@ -3008,7 +3021,7 @@
       "type": "Function",
       "label_fa": "supervisorSalonState",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
+        "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
       }
     },
     {
@@ -3016,7 +3029,39 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorSalonSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor.go:239"
+        "evidence": "operational_cycle_go/cmd/server/supervisor.go:244"
+      }
+    },
+    {
+      "id": "function:supervisorEvaluate",
+      "type": "Function",
+      "label_fa": "supervisorEvaluate",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:20"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorChelle",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorChelle",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:157"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorGere",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorGere",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:294"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorNakhSalon",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorNakhSalon",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:434"
       }
     },
     {
@@ -3024,7 +3069,7 @@
       "type": "Function",
       "label_fa": "supervisorPageGuide",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:312"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:316"
       }
     },
     {
@@ -3032,7 +3077,7 @@
       "type": "Function",
       "label_fa": "supervisorCanAccessTab",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:343"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:352"
       }
     },
     {
@@ -3066,7 +3111,7 @@
       "attrs": {
         "name": "mosh_name",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:724",
+        "evidence": "operational_cycle_go/cmd/server/main.go:725",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3078,7 +3123,7 @@
       "attrs": {
         "name": "financial_mismatch_reports",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:725",
+        "evidence": "operational_cycle_go/cmd/server/main.go:726",
         "snapshot": false,
         "tenant_scoped": false
       }
@@ -3090,7 +3135,7 @@
       "attrs": {
         "name": "nakh_name",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:726",
+        "evidence": "operational_cycle_go/cmd/server/main.go:727",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3102,7 +3147,7 @@
       "attrs": {
         "name": "kala_name",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:727",
+        "evidence": "operational_cycle_go/cmd/server/main.go:728",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3114,7 +3159,7 @@
       "attrs": {
         "name": "chellepich",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:728",
+        "evidence": "operational_cycle_go/cmd/server/main.go:729",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3126,7 +3171,7 @@
       "attrs": {
         "name": "kod_navard",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:729",
+        "evidence": "operational_cycle_go/cmd/server/main.go:730",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3138,7 +3183,7 @@
       "attrs": {
         "name": "gerezan",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:730",
+        "evidence": "operational_cycle_go/cmd/server/main.go:731",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3150,7 +3195,7 @@
       "attrs": {
         "name": "nakh_vor",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:731",
+        "evidence": "operational_cycle_go/cmd/server/main.go:732",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3162,7 +3207,7 @@
       "attrs": {
         "name": "nakh_khor",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:732",
+        "evidence": "operational_cycle_go/cmd/server/main.go:733",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3174,7 +3219,7 @@
       "attrs": {
         "name": "empty_beam_out",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:733",
+        "evidence": "operational_cycle_go/cmd/server/main.go:734",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3186,7 +3231,7 @@
       "attrs": {
         "name": "chelle",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:734",
+        "evidence": "operational_cycle_go/cmd/server/main.go:735",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3198,7 +3243,7 @@
       "attrs": {
         "name": "gere",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:735",
+        "evidence": "operational_cycle_go/cmd/server/main.go:736",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3210,7 +3255,7 @@
       "attrs": {
         "name": "nakh_salon",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:736",
+        "evidence": "operational_cycle_go/cmd/server/main.go:737",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3222,7 +3267,7 @@
       "attrs": {
         "name": "salon",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:737",
+        "evidence": "operational_cycle_go/cmd/server/main.go:738",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3234,7 +3279,7 @@
       "attrs": {
         "name": "machine_consumption",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:738",
+        "evidence": "operational_cycle_go/cmd/server/main.go:739",
         "snapshot": true,
         "tenant_scoped": true
       }
@@ -3246,7 +3291,7 @@
       "attrs": {
         "name": "machine_formul",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:739",
+        "evidence": "operational_cycle_go/cmd/server/main.go:740",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3258,7 +3303,7 @@
       "attrs": {
         "name": "chelle_formul",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:740",
+        "evidence": "operational_cycle_go/cmd/server/main.go:741",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3270,7 +3315,7 @@
       "attrs": {
         "name": "machine_formul_archive",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:742",
+        "evidence": "operational_cycle_go/cmd/server/main.go:743",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3282,7 +3327,7 @@
       "attrs": {
         "name": "machine_number_normalization_audit",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:743",
+        "evidence": "operational_cycle_go/cmd/server/main.go:744",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3294,7 +3339,7 @@
       "attrs": {
         "name": "production_waste",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:744",
+        "evidence": "operational_cycle_go/cmd/server/main.go:745",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3306,7 +3351,7 @@
       "attrs": {
         "name": "f_khor",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:745",
+        "evidence": "operational_cycle_go/cmd/server/main.go:746",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3318,7 +3363,7 @@
       "attrs": {
         "name": "hazine",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:746",
+        "evidence": "operational_cycle_go/cmd/server/main.go:747",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3330,7 +3375,7 @@
       "attrs": {
         "name": "operator_name",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:747",
+        "evidence": "operational_cycle_go/cmd/server/main.go:748",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3342,7 +3387,7 @@
       "attrs": {
         "name": "driver_name",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:748",
+        "evidence": "operational_cycle_go/cmd/server/main.go:749",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3354,7 +3399,7 @@
       "attrs": {
         "name": "weaver_name",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:749",
+        "evidence": "operational_cycle_go/cmd/server/main.go:750",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3366,7 +3411,7 @@
       "attrs": {
         "name": "h_rozmare",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:750",
+        "evidence": "operational_cycle_go/cmd/server/main.go:751",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3378,7 +3423,7 @@
       "attrs": {
         "name": "service_type",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:751",
+        "evidence": "operational_cycle_go/cmd/server/main.go:752",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3390,7 +3435,7 @@
       "attrs": {
         "name": "spare_part",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:752",
+        "evidence": "operational_cycle_go/cmd/server/main.go:753",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3402,7 +3447,7 @@
       "attrs": {
         "name": "spare_parts_inventory",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:753",
+        "evidence": "operational_cycle_go/cmd/server/main.go:754",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3414,7 +3459,7 @@
       "attrs": {
         "name": "machinery_service",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:754",
+        "evidence": "operational_cycle_go/cmd/server/main.go:755",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3426,7 +3471,7 @@
       "attrs": {
         "name": "v_kh_moto",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:755",
+        "evidence": "operational_cycle_go/cmd/server/main.go:756",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3438,7 +3483,7 @@
       "attrs": {
         "name": "users",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:756",
+        "evidence": "operational_cycle_go/cmd/server/main.go:757",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3450,7 +3495,7 @@
       "attrs": {
         "name": "menu_items",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:757",
+        "evidence": "operational_cycle_go/cmd/server/main.go:758",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3462,7 +3507,7 @@
       "attrs": {
         "name": "user_menu_access",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:758",
+        "evidence": "operational_cycle_go/cmd/server/main.go:759",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3474,7 +3519,7 @@
       "attrs": {
         "name": "loading_sessions",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:759",
+        "evidence": "operational_cycle_go/cmd/server/main.go:760",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3486,7 +3531,7 @@
       "attrs": {
         "name": "loading_session_items",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:760",
+        "evidence": "operational_cycle_go/cmd/server/main.go:761",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3498,7 +3543,7 @@
       "attrs": {
         "name": "loading_reservations",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:761",
+        "evidence": "operational_cycle_go/cmd/server/main.go:762",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3510,7 +3555,7 @@
       "attrs": {
         "name": "app_settings",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:764",
+        "evidence": "operational_cycle_go/cmd/server/main.go:765",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3522,7 +3567,7 @@
       "attrs": {
         "name": "label_header_name",
         "store": "operational_server",
-        "evidence": "operational_cycle_go/cmd/server/main.go:765",
+        "evidence": "operational_cycle_go/cmd/server/main.go:766",
         "snapshot": false,
         "tenant_scoped": true
       }
@@ -3799,7 +3844,7 @@
         "kind": "write",
         "summary_fa": "ثبت/ویرایش/حذف ورود نخ با کنترل عدم منفی‌شدن موازنه.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1732, operational_cycle_go/cmd/server/main.go:1794"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1733, operational_cycle_go/cmd/server/main.go:1795"
       }
     },
     {
@@ -3812,7 +3857,7 @@
         "kind": "write",
         "summary_fa": "خروج به چله‌پیچ یا مقصد دیگر؛ کاهش موازنه انبار و کنترل مانده چله‌پیچ.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2185, operational_cycle_go/cmd/server/main.go:2249"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2186, operational_cycle_go/cmd/server/main.go:2250"
       }
     },
     {
@@ -3825,7 +3870,7 @@
         "kind": "read",
         "summary_fa": "موجودی و مانده نزد چله‌پیچ از اسناد محاسبه می‌شود؛ سند مستقل موجودی نیست.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:5385"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:5386"
       }
     },
     {
@@ -3838,7 +3883,7 @@
         "kind": "write",
         "summary_fa": "خروج نورد آماری/فیزیکی است؛ برگشت از وجود چله مشتق می‌شود.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2267, operational_cycle_go/cmd/server/main.go:2377"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2268, operational_cycle_go/cmd/server/main.go:2378"
       }
     },
     {
@@ -3851,7 +3896,7 @@
         "kind": "write",
         "summary_fa": "ثبت شناسنامه چله با یک شماره یکتا، خروج باز نورد و نخ ارسالی کافی؛ machin_chelle خالی تا گره.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1847, operational_cycle_go/cmd/server/main.go:1888, operational_cycle_go/cmd/server/chelle_return.go:29"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1848, operational_cycle_go/cmd/server/main.go:1889, operational_cycle_go/cmd/server/chelle_return.go:29"
       }
     },
     {
@@ -3864,7 +3909,7 @@
         "kind": "read",
         "summary_fa": "قابل گره = machin_chelle خالی و نبود رکورد gere تاریخی؛ تأیید کیفیت نیست.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1932"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1933"
       }
     },
     {
@@ -3877,7 +3922,7 @@
         "kind": "write",
         "summary_fa": "اتصال چله به ماشین و فعال‌سازی چله؛ تاریخچه و حالت مشتق.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1932, operational_cycle_go/cmd/server/main.go:2016"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1933, operational_cycle_go/cmd/server/main.go:2017"
       }
     },
     {
@@ -3890,7 +3935,7 @@
         "kind": "write",
         "summary_fa": "ورود نخ پود مثبت؛ چله باید روی ماشین فعال باشد؛ مالک متفاوت تأیید صریح می‌خواهد.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2041"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2042"
       }
     },
     {
@@ -3903,7 +3948,7 @@
         "kind": "write",
         "summary_fa": "ردیف منفی nakh_salon؛ نمی‌تواند از مانده/قفل آفلاین بیشتر باشد.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2153"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2154"
       }
     },
     {
@@ -3929,7 +3974,7 @@
         "kind": "write",
         "summary_fa": "کد یکتا، چله واجد شرایط، فرمول معتبر/تأییدشده، موجودی کافی؛ مصرف و snapshot بازسازی می‌شود.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2638, operational_cycle_go/cmd/server/main.go:4812"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2639, operational_cycle_go/cmd/server/main.go:4813"
       }
     },
     {
@@ -3942,7 +3987,7 @@
         "kind": "write",
         "summary_fa": "ضایعات تار/پود/پارچه/کناره/سایر؛ نوع و وزن و علت و مانع رزرو آفلاین.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:3706, operational_cycle_go/cmd/server/main.go:3815"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:3707, operational_cycle_go/cmd/server/main.go:3816"
       }
     },
     {
@@ -3955,7 +4000,7 @@
         "kind": "write",
         "summary_fa": "جمع 100٪؛ snapshot هر ترکیب؛ اعمال دسته‌ای فقط با scope صریح و بررسی قفل آفلاین.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/machine_formula.go:31, operational_cycle_go/cmd/server/main.go:3840, operational_cycle_go/cmd/server/main.go:2607"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/machine_formula.go:31, operational_cycle_go/cmd/server/main.go:3841, operational_cycle_go/cmd/server/main.go:2608"
       }
     },
     {
@@ -4007,7 +4052,7 @@
         "kind": "write",
         "summary_fa": "جلسه active→completed/cancelled/expired؛ طاقه هم‌کالا و آزاد؛ خروج محصول موجودی تار/پود/نخ را کم نمی‌کند.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2855, operational_cycle_go/cmd/server/main.go:2994, operational_cycle_go/cmd/server/main.go:3092"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:2856, operational_cycle_go/cmd/server/main.go:2995, operational_cycle_go/cmd/server/main.go:3093"
       }
     },
     {
@@ -4020,7 +4065,7 @@
         "kind": "write",
         "summary_fa": "مرز مالی: h_rozmare در GET فضای مالی به projection/core مالی همگام می‌شود؛ در ماژول عملیاتی خودش نوشتن مالی ندارد.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:3529, operational_cycle_go/cmd/server/main.go:3697, operational_cycle_go/cmd/server/main.go:3604"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:3530, operational_cycle_go/cmd/server/main.go:3698, operational_cycle_go/cmd/server/main.go:3605"
       }
     },
     {
@@ -4033,7 +4078,7 @@
         "kind": "write",
         "summary_fa": "افزودن/ویرایش نام/غیرفعال‌سازی؛ rename با مراجع متنی cascade می‌شود؛ حذف نرم است.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/basic.go:12, operational_cycle_go/cmd/server/main.go:1712"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/basic.go:12, operational_cycle_go/cmd/server/main.go:1713"
       }
     },
     {
@@ -4046,7 +4091,7 @@
         "kind": "write",
         "summary_fa": "ورود/خروج/انتقال/تعمیرگاه؛ سند مستقل و بدون اثر بر موازنه وزنی نخ/پارچه.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:6077, operational_cycle_go/cmd/server/main.go:6141"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:6078, operational_cycle_go/cmd/server/main.go:6142"
       }
     },
     {
@@ -4059,7 +4104,7 @@
         "kind": "write",
         "summary_fa": "شرح سرویس، قطعه و تعداد؛ پس از ذخیره فهرست قطعات تازه می‌شود.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:4432, operational_cycle_go/cmd/server/main.go:4515"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:4433, operational_cycle_go/cmd/server/main.go:4516"
       }
     },
     {
@@ -4072,7 +4117,7 @@
         "kind": "write",
         "summary_fa": "مقدار/وضعیت/تأمین‌کننده؛ مصرف از سوابق خدمات خوانده می‌شود.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:4352, operational_cycle_go/cmd/server/main.go:4423"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:4353, operational_cycle_go/cmd/server/main.go:4424"
       }
     },
     {
@@ -4085,7 +4130,7 @@
         "kind": "write",
         "summary_fa": "نقش/فعال‌بودن/دسترسی منو؛ تغییر دسترسی فوری است و admin محافظت می‌شود.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:4548, operational_cycle_go/cmd/server/main.go:4609, operational_cycle_go/cmd/server/main.go:4539"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:4549, operational_cycle_go/cmd/server/main.go:4610, operational_cycle_go/cmd/server/main.go:4540"
       }
     },
     {
@@ -4098,7 +4143,7 @@
         "kind": "write",
         "summary_fa": "ابزار پرخطر مدیریت پایگاه‌داده؛ دامنه فایل/جدول می‌تواند پویا باشد و در گراف به‌صورت صریح باز است.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:3869, operational_cycle_go/cmd/server/main.go:3997, operational_cycle_go/cmd/server/main.go:4022"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:3870, operational_cycle_go/cmd/server/main.go:3998, operational_cycle_go/cmd/server/main.go:4023"
       }
     },
     {
@@ -4111,7 +4156,7 @@
         "kind": "read",
         "summary_fa": "تولید/موجودی/کیفیت/هشدار؛ گزارش خواندنی است و منبع حقیقت را تغییر نمی‌دهد.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1661, operational_cycle_go/cmd/server/main.go:5595, operational_cycle_go/cmd/server/main.go:6150"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:1662, operational_cycle_go/cmd/server/main.go:5596, operational_cycle_go/cmd/server/main.go:6151"
       }
     },
     {
@@ -4124,7 +4169,7 @@
         "kind": "write",
         "summary_fa": "اعلان مغایرت مالی/عملیاتی؛ banner سراسری App؛ رفع به معنی اصلاح منبع نیست.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:6315, operational_cycle_go/cmd/server/main.go:6360, operational_cycle_go/cmd/server/main.go:6382"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:6316, operational_cycle_go/cmd/server/main.go:6361, operational_cycle_go/cmd/server/main.go:6383"
       }
     },
     {
@@ -4137,7 +4182,7 @@
         "kind": "admin-write",
         "summary_fa": "عملیات پرخطر admin با تأیید متنی؛ بخشی از جداول را پاک می‌کند و نه همه؛ از مسیر روزمره جداست.",
         "business_approval": "REVIEW_REQUIRED",
-        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:4974"
+        "evidence": "MASTER-WORKFLOW-MAP.fa.md + current source; operational_cycle_go/cmd/server/main.go:4975"
       }
     },
     {
@@ -4478,17 +4523,6 @@
       }
     },
     {
-      "id": "evaluator:salon-state",
-      "type": "Evaluator",
-      "label_fa": "ارزیابی زنده پایوت سالن",
-      "attrs": {
-        "endpoint": "/api/operational-supervisor/salon-state",
-        "mode": "GUIDE",
-        "rule_set_version": "jojo-guide-pilot-0.1.0",
-        "read_only": true
-      }
-    },
-    {
       "id": "rule:G-003",
       "type": "Rule",
       "label_fa": "G-003",
@@ -4695,7 +4729,7 @@
         "decision_design": "BACKEND 409",
         "guidance_fa": "«ابتدا خروج نورد خالیِ همین نورد و چله‌پیچ را ثبت کن.»",
         "evidence": "`chelle_return.go:23-27,100-117`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4709,7 +4743,7 @@
         "decision_design": "BACKEND 400",
         "guidance_fa": "«خروج نخ این چله‌پیچ/مالک/هم‌بافت/نخ را کامل کن یا وزن چله را با مانده تطبیق بده.»",
         "evidence": "`main.go:1871-1879`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4723,7 +4757,7 @@
         "decision_design": "BACKEND 400",
         "guidance_fa": "«این شمارهٔ چله قبلاً ثبت شده؛ شمارهٔ یکتا انتخاب کن.»",
         "evidence": "`main.go:1865-1870`؛ `chelle_return.go:64-72`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4793,7 +4827,7 @@
         "decision_design": "BACKEND 400",
         "guidance_fa": "«این چله قبلاً روی ماشین X گره خورده یا فعال است؛ روی این ماشین مجاز نیست.»",
         "evidence": "`gere_assignment.go:45-93`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4807,7 +4841,7 @@
         "decision_design": "BACKEND 400",
         "guidance_fa": "«ابتدا تکلیف گره/چله روی ماشین فعلی را روشن کن.»",
         "evidence": "`gere_assignment.go:57-59`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4821,7 +4855,7 @@
         "decision_design": "WARN و پیشنهاد ویرایش رکورد موجود؛ فعلاً Backend مانع نیست",
         "guidance_fa": "«برای این ماشین و چله از قبل رکورد گره وجود دارد؛ اگر تاریخچه می‌خواهی، ثبت مجدد را با مدیر بررسی کن.»",
         "evidence": "`gere_assignment.go:61-91` (رکوردها با ماشین برابر skip می‌شوند)؛ فقدان UNIQUE",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4863,7 +4897,7 @@
         "decision_design": "BACKEND 400",
         "guidance_fa": "«ابتدا چله را با گره روی این ماشین فعال کن؛ چله‌های فعال را از تب نخ سالن انتخاب کن.»",
         "evidence": "`main.go:2077-2090`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4877,7 +4911,7 @@
         "decision_design": "BACKEND 409؛ UI بعد از تأیید صریح flag می‌فرستد",
         "guidance_fa": "WARN: «مالک نخ با مالک چله متفاوت است. اگر با آگاهی تأیید می‌کنی، تأیید صریح را ثبت کن.»",
         "evidence": "`main.go:2087-2090`؛ `App.jsx:1144-1165`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4891,7 +4925,7 @@
         "decision_design": "BACKEND 400/409",
         "guidance_fa": "«مانده قابل تخصیص/مرجوعی این هم‌بافت: X کیلوگرم. `ورود` فقط تا موجودی انبار و `خروج` فقط تا ماندهٔ همین نخ روی ماشین.»",
         "evidence": "`main.go:2100-2116`؛ `salon_material_stock.go:124-174`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4905,7 +4939,7 @@
         "decision_design": "BACKEND 409",
         "guidance_fa": "«بخشی از مانده برای طاقه‌های آفلاین قفل است؛ نخ بیشتری تخصیص بده یا منتظر تسویهٔ همان دستگاه بمان.»",
         "evidence": "`salon_weft_stock.go:127-178`؛ `offline_salon_weft_reservations.go`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4961,7 +4995,7 @@
         "decision_design": "BACKEND 400",
         "guidance_fa": "«نوع نخ/مالک را از اطلاعات اولیه و چلهٔ فعال را از ماشین انتخاب کن.»",
         "evidence": "`main.go:2073-2098`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5455,15 +5489,139 @@
       }
     },
     {
+      "id": "evaluator:salon-state",
+      "type": "Evaluator",
+      "label_fa": "ارزیاب زنده پایلوت سالن",
+      "attrs": {
+        "surface": "salon",
+        "workflow_id": "W-E01",
+        "endpoint": "/api/operational-supervisor/salon-state",
+        "mode": "guide",
+        "rule_set_version": "jojo-guide-pilot-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-chel",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده چله",
+      "attrs": {
+        "surface": "chelle",
+        "workflow_id": "W-B02",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-gere",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده گره",
+      "attrs": {
+        "surface": "gere",
+        "workflow_id": "W-C01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-weft",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده نخ سالن",
+      "attrs": {
+        "surface": "nakh-salon",
+        "workflow_id": "W-D01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
       "id": "evaluator:page-guide",
       "type": "Evaluator",
       "label_fa": "راهنمای ثابت صفحه‌ها",
       "attrs": {
         "endpoint": "/api/operational-supervisor/page-guide",
-        "mode": "GUIDE",
+        "mode": "guide",
         "rule_set_version": "jojo-page-guide-0.1.0",
         "read_only": true
       }
+    },
+    {
+      "id": "reason:OPEN_BEAM_MISSING",
+      "type": "ReasonCode",
+      "label_fa": "OPEN_BEAM_MISSING",
+      "attrs": {}
+    },
+    {
+      "id": "reason:YARN_NOT_SENT",
+      "type": "ReasonCode",
+      "label_fa": "YARN_NOT_SENT",
+      "attrs": {}
+    },
+    {
+      "id": "reason:YARN_BALANCE_SHORTAGE",
+      "type": "ReasonCode",
+      "label_fa": "YARN_BALANCE_SHORTAGE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:DUPLICATE_CHELLE",
+      "type": "ReasonCode",
+      "label_fa": "DUPLICATE_CHELLE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:CHELLE_HISTORICAL_OTHER_MACHINE",
+      "type": "ReasonCode",
+      "label_fa": "CHELLE_HISTORICAL_OTHER_MACHINE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:CHELLE_ACTIVE_ON_ANOTHER_MACHINE",
+      "type": "ReasonCode",
+      "label_fa": "CHELLE_ACTIVE_ON_ANOTHER_MACHINE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:DUPLICATE_SAME_MACHINE",
+      "type": "ReasonCode",
+      "label_fa": "DUPLICATE_SAME_MACHINE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:CHELLE_NOT_ACTIVE",
+      "type": "ReasonCode",
+      "label_fa": "CHELLE_NOT_ACTIVE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:OWNER_MISMATCH_CONFIRM_REQUIRED",
+      "type": "ReasonCode",
+      "label_fa": "OWNER_MISMATCH_CONFIRM_REQUIRED",
+      "attrs": {}
+    },
+    {
+      "id": "reason:WAREHOUSE_SHORTAGE",
+      "type": "ReasonCode",
+      "label_fa": "WAREHOUSE_SHORTAGE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:MACHINE_WEFT_SHORTAGE",
+      "type": "ReasonCode",
+      "label_fa": "MACHINE_WEFT_SHORTAGE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_OWNER_OR_YARN",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_OWNER_OR_YARN",
+      "attrs": {}
     },
     {
       "id": "reason:CHELLE_NOT_ELIGIBLE",
@@ -5499,6 +5657,18 @@
       "id": "reason:INVALID_PRODUCT",
       "type": "ReasonCode",
       "label_fa": "INVALID_PRODUCT",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_GEREZAN",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_GEREZAN",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_CHELLE",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_CHELLE",
       "attrs": {}
     },
     {
@@ -5591,6 +5761,136 @@
         "step_key": "ready",
         "order": 5,
         "workflow": "W-E01"
+      }
+    },
+    {
+      "id": "step:chelle:draft_fields",
+      "type": "Step",
+      "label_fa": "اطلاعات چله کامل",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-B02"
+      }
+    },
+    {
+      "id": "step:chelle:open_beam",
+      "type": "Step",
+      "label_fa": "خروج باز نورد همان نورد/چله‌پیچ",
+      "attrs": {
+        "step_key": "open_beam",
+        "order": 2,
+        "workflow": "W-B02"
+      }
+    },
+    {
+      "id": "step:chelle:yarn_balance",
+      "type": "Step",
+      "label_fa": "نخ ارسالی کافی نزد چله‌پیچ",
+      "attrs": {
+        "step_key": "yarn_balance",
+        "order": 3,
+        "workflow": "W-B02"
+      }
+    },
+    {
+      "id": "step:chelle:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-B02"
+      }
+    },
+    {
+      "id": "step:gere:draft_fields",
+      "type": "Step",
+      "label_fa": "گره‌زن، چله و شماره ماشین",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-C01"
+      }
+    },
+    {
+      "id": "step:gere:assignment_valid",
+      "type": "Step",
+      "label_fa": "چله آزاد و سازگار با ماشین",
+      "attrs": {
+        "step_key": "assignment_valid",
+        "order": 2,
+        "workflow": "W-C01"
+      }
+    },
+    {
+      "id": "step:gere:duplicate_warning",
+      "type": "Step",
+      "label_fa": "سابقهٔ گره همین چله روی همین ماشین",
+      "attrs": {
+        "step_key": "duplicate_warning",
+        "order": 3,
+        "workflow": "W-C01"
+      }
+    },
+    {
+      "id": "step:gere:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-C01"
+      }
+    },
+    {
+      "id": "step:nakh-salon:draft_fields",
+      "type": "Step",
+      "label_fa": "اطلاعات نخ سالن کامل",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-D01"
+      }
+    },
+    {
+      "id": "step:nakh-salon:chelle_active",
+      "type": "Step",
+      "label_fa": "چله فعال روی ماشین",
+      "attrs": {
+        "step_key": "chelle_active",
+        "order": 2,
+        "workflow": "W-D01"
+      }
+    },
+    {
+      "id": "step:nakh-salon:owner_acceptance",
+      "type": "Step",
+      "label_fa": "تأیید مالک در صورت مغایرت",
+      "attrs": {
+        "step_key": "owner_acceptance",
+        "order": 3,
+        "workflow": "W-D01"
+      }
+    },
+    {
+      "id": "step:nakh-salon:stock",
+      "type": "Step",
+      "label_fa": "موجودی یا مانده قابل برگشت کافی",
+      "attrs": {
+        "step_key": "stock",
+        "order": 4,
+        "workflow": "W-D01"
+      }
+    },
+    {
+      "id": "step:nakh-salon:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 5,
+        "workflow": "W-D01"
       }
     },
     {
@@ -6002,8 +6302,8 @@
       "label_fa": "R-07",
       "attrs": {
         "risk_id": "R-07",
-        "summary_fa": "راهنمای صفحه برای ۲۰ صفحه زنده نیست",
-        "note_fa": "فقط W-E01 در حالت ثبت طاقه جدید ارزیابی زنده دارد؛ بقیه راهنمای ثابت‌اند.",
+        "summary_fa": "ارزیابی زنده فقط چهار سطح چله/گره/نخ سالن/سالن را پوشش می‌دهد",
+        "note_fa": "بقیهٔ ۱۷ تب و ویرایش همان چهار سطح راهنمای ثابت/UNKNOWN دارند؛ پوشش زنده را کامل‌شده جا نزن.",
         "review": "REVIEW_REQUIRED"
       }
     },
@@ -6039,7 +6339,7 @@
       "type": "handled_by",
       "to": "function:health",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1587"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1588"
     },
     {
       "from": "module:operational",
@@ -6060,7 +6360,7 @@
       "type": "handled_by",
       "to": "function:portalProvision",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1274"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1275"
     },
     {
       "from": "module:operational",
@@ -6081,7 +6381,7 @@
       "type": "handled_by",
       "to": "function:portalDeprovision",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1325"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1326"
     },
     {
       "from": "module:operational",
@@ -6102,7 +6402,7 @@
       "type": "handled_by",
       "to": "function:portalSession",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1196"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1197"
     },
     {
       "from": "module:operational",
@@ -6123,7 +6423,7 @@
       "type": "handled_by",
       "to": "function:login",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1591"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1592"
     },
     {
       "from": "module:operational",
@@ -6144,7 +6444,7 @@
       "type": "handled_by",
       "to": "function:logout",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1631"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1632"
     },
     {
       "from": "module:operational",
@@ -6165,7 +6465,7 @@
       "type": "handled_by",
       "to": "function:sessionStatus",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1640"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1641"
     },
     {
       "from": "module:operational",
@@ -6186,84 +6486,105 @@
       "type": "handled_by",
       "to": "function:supervisorSalonState",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "module:operational",
+      "type": "exposes_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/main.go:517"
+    },
+    {
+      "from": "route:/api/operational-supervisor/evaluate",
+      "type": "requires_permission",
+      "to": "permission:session",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/main.go:517"
+    },
+    {
+      "from": "route:/api/operational-supervisor/evaluate",
+      "type": "handled_by",
+      "to": "function:supervisorEvaluate",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:20"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/operational-supervisor/page-guide",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:517"
+      "evidence": "operational_cycle_go/cmd/server/main.go:518"
     },
     {
       "from": "route:/api/operational-supervisor/page-guide",
       "type": "requires_permission",
       "to": "permission:session",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:517"
+      "evidence": "operational_cycle_go/cmd/server/main.go:518"
     },
     {
       "from": "route:/api/operational-supervisor/page-guide",
       "type": "handled_by",
       "to": "function:supervisorPageGuide",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:312"
+      "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:316"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/dashboard",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:518"
+      "evidence": "operational_cycle_go/cmd/server/main.go:519"
     },
     {
       "from": "route:/api/dashboard",
       "type": "requires_permission",
       "to": "permission:menu:dashboard",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:518"
+      "evidence": "operational_cycle_go/cmd/server/main.go:519"
     },
     {
       "from": "route:/api/dashboard",
       "type": "handled_by",
       "to": "function:dashboard",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1661"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1662"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/lookups",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:519"
+      "evidence": "operational_cycle_go/cmd/server/main.go:520"
     },
     {
       "from": "route:/api/lookups",
       "type": "requires_permission",
       "to": "permission:session",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:519"
+      "evidence": "operational_cycle_go/cmd/server/main.go:520"
     },
     {
       "from": "route:/api/lookups",
       "type": "handled_by",
       "to": "function:lookups",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1712"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1713"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/basic/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:520"
+      "evidence": "operational_cycle_go/cmd/server/main.go:521"
     },
     {
       "from": "route:/api/basic/",
       "type": "requires_permission",
       "to": "permission:menu:initial",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:520"
+      "evidence": "operational_cycle_go/cmd/server/main.go:521"
     },
     {
       "from": "route:/api/basic/",
@@ -6277,98 +6598,98 @@
       "type": "exposes_route",
       "to": "route:/api/nakh-vor",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:521"
+      "evidence": "operational_cycle_go/cmd/server/main.go:522"
     },
     {
       "from": "route:/api/nakh-vor",
       "type": "requires_permission",
       "to": "permission:menu:nakh-vor",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:521"
+      "evidence": "operational_cycle_go/cmd/server/main.go:522"
     },
     {
       "from": "route:/api/nakh-vor",
       "type": "handled_by",
       "to": "function:nakhVor",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1732"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1733"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/nakh-vor/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:522"
+      "evidence": "operational_cycle_go/cmd/server/main.go:523"
     },
     {
       "from": "route:/api/nakh-vor/",
       "type": "requires_permission",
       "to": "permission:menu:nakh-vor",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:522"
+      "evidence": "operational_cycle_go/cmd/server/main.go:523"
     },
     {
       "from": "route:/api/nakh-vor/",
       "type": "handled_by",
       "to": "function:nakhVorByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1794"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1795"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/chelle",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:523"
+      "evidence": "operational_cycle_go/cmd/server/main.go:524"
     },
     {
       "from": "route:/api/chelle",
       "type": "requires_permission",
       "to": "permission:menu:chelle",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:523"
+      "evidence": "operational_cycle_go/cmd/server/main.go:524"
     },
     {
       "from": "route:/api/chelle",
       "type": "handled_by",
       "to": "function:chelle",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1847"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1848"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/chelle/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:524"
+      "evidence": "operational_cycle_go/cmd/server/main.go:525"
     },
     {
       "from": "route:/api/chelle/",
       "type": "requires_permission",
       "to": "permission:menu:chelle",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:524"
+      "evidence": "operational_cycle_go/cmd/server/main.go:525"
     },
     {
       "from": "route:/api/chelle/",
       "type": "handled_by",
       "to": "function:chelleByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1888"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1889"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/chelle/returnable-beams",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:525"
+      "evidence": "operational_cycle_go/cmd/server/main.go:526"
     },
     {
       "from": "route:/api/chelle/returnable-beams",
       "type": "requires_permission",
       "to": "permission:menu:chelle",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:525"
+      "evidence": "operational_cycle_go/cmd/server/main.go:526"
     },
     {
       "from": "route:/api/chelle/returnable-beams",
@@ -6382,413 +6703,413 @@
       "type": "exposes_route",
       "to": "route:/api/gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:526"
+      "evidence": "operational_cycle_go/cmd/server/main.go:527"
     },
     {
       "from": "route:/api/gere",
       "type": "requires_permission",
       "to": "permission:menu:gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:526"
+      "evidence": "operational_cycle_go/cmd/server/main.go:527"
     },
     {
       "from": "route:/api/gere",
       "type": "handled_by",
       "to": "function:gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1932"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1933"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/gere/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:527"
+      "evidence": "operational_cycle_go/cmd/server/main.go:528"
     },
     {
       "from": "route:/api/gere/",
       "type": "requires_permission",
       "to": "permission:menu:gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:527"
+      "evidence": "operational_cycle_go/cmd/server/main.go:528"
     },
     {
       "from": "route:/api/gere/",
       "type": "handled_by",
       "to": "function:gereByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2016"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2017"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/nakh-salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:528"
+      "evidence": "operational_cycle_go/cmd/server/main.go:529"
     },
     {
       "from": "route:/api/nakh-salon",
       "type": "requires_permission",
       "to": "permission:menu:nakh-salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:528"
+      "evidence": "operational_cycle_go/cmd/server/main.go:529"
     },
     {
       "from": "route:/api/nakh-salon",
       "type": "handled_by",
       "to": "function:nakhSalon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2041"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2042"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/nakh-salon/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:529"
+      "evidence": "operational_cycle_go/cmd/server/main.go:530"
     },
     {
       "from": "route:/api/nakh-salon/",
       "type": "requires_permission",
       "to": "permission:menu:nakh-salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:529"
+      "evidence": "operational_cycle_go/cmd/server/main.go:530"
     },
     {
       "from": "route:/api/nakh-salon/",
       "type": "handled_by",
       "to": "function:nakhSalonByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2153"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2154"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/nakh-khor",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:530"
+      "evidence": "operational_cycle_go/cmd/server/main.go:531"
     },
     {
       "from": "route:/api/nakh-khor",
       "type": "requires_permission",
       "to": "permission:menu:yarn-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:530"
+      "evidence": "operational_cycle_go/cmd/server/main.go:531"
     },
     {
       "from": "route:/api/nakh-khor",
       "type": "handled_by",
       "to": "function:nakhKhor",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2185"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2186"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/nakh-khor/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:531"
+      "evidence": "operational_cycle_go/cmd/server/main.go:532"
     },
     {
       "from": "route:/api/nakh-khor/",
       "type": "requires_permission",
       "to": "permission:menu:yarn-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:531"
+      "evidence": "operational_cycle_go/cmd/server/main.go:532"
     },
     {
       "from": "route:/api/nakh-khor/",
       "type": "handled_by",
       "to": "function:nakhKhorByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2249"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2250"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/warper-yarn-balance",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:532"
+      "evidence": "operational_cycle_go/cmd/server/main.go:533"
     },
     {
       "from": "route:/api/warper-yarn-balance",
       "type": "requires_permission",
       "to": "permission:menu:yarn-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:532"
+      "evidence": "operational_cycle_go/cmd/server/main.go:533"
     },
     {
       "from": "route:/api/warper-yarn-balance",
       "type": "handled_by",
       "to": "function:warperYarnBalance",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:5385"
+      "evidence": "operational_cycle_go/cmd/server/main.go:5386"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/v-kh-moto",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:533"
+      "evidence": "operational_cycle_go/cmd/server/main.go:534"
     },
     {
       "from": "route:/api/v-kh-moto",
       "type": "requires_permission",
       "to": "permission:menu:v-kh-moto",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:533"
+      "evidence": "operational_cycle_go/cmd/server/main.go:534"
     },
     {
       "from": "route:/api/v-kh-moto",
       "type": "handled_by",
       "to": "function:vKhMoto",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:6077"
+      "evidence": "operational_cycle_go/cmd/server/main.go:6078"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/v-kh-moto/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:534"
+      "evidence": "operational_cycle_go/cmd/server/main.go:535"
     },
     {
       "from": "route:/api/v-kh-moto/",
       "type": "requires_permission",
       "to": "permission:menu:v-kh-moto",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:534"
+      "evidence": "operational_cycle_go/cmd/server/main.go:535"
     },
     {
       "from": "route:/api/v-kh-moto/",
       "type": "handled_by",
       "to": "function:vKhMotoByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:6141"
+      "evidence": "operational_cycle_go/cmd/server/main.go:6142"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/empty-beam-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:535"
+      "evidence": "operational_cycle_go/cmd/server/main.go:536"
     },
     {
       "from": "route:/api/empty-beam-out",
       "type": "requires_permission",
       "to": "permission:menu:empty-beam-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:535"
+      "evidence": "operational_cycle_go/cmd/server/main.go:536"
     },
     {
       "from": "route:/api/empty-beam-out",
       "type": "handled_by",
       "to": "function:emptyBeamOut",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2267"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2268"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/empty-beam-out/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:536"
+      "evidence": "operational_cycle_go/cmd/server/main.go:537"
     },
     {
       "from": "route:/api/empty-beam-out/",
       "type": "requires_permission",
       "to": "permission:menu:empty-beam-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:536"
+      "evidence": "operational_cycle_go/cmd/server/main.go:537"
     },
     {
       "from": "route:/api/empty-beam-out/",
       "type": "handled_by",
       "to": "function:emptyBeamOutByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2377"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2378"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:537"
+      "evidence": "operational_cycle_go/cmd/server/main.go:538"
     },
     {
       "from": "route:/api/salon",
       "type": "requires_permission",
       "to": "permission:menu:salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:537"
+      "evidence": "operational_cycle_go/cmd/server/main.go:538"
     },
     {
       "from": "route:/api/salon",
       "type": "handled_by",
       "to": "function:salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2638"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2639"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/salon/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:538"
+      "evidence": "operational_cycle_go/cmd/server/main.go:539"
     },
     {
       "from": "route:/api/salon/",
       "type": "requires_permission",
       "to": "permission:menu:salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:538"
+      "evidence": "operational_cycle_go/cmd/server/main.go:539"
     },
     {
       "from": "route:/api/salon/",
       "type": "handled_by",
       "to": "function:salonByPath",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4812"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4813"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/out-invoice",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:539"
+      "evidence": "operational_cycle_go/cmd/server/main.go:540"
     },
     {
       "from": "route:/api/out-invoice",
       "type": "requires_permission",
       "to": "permission:menu:out-invoice",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:539"
+      "evidence": "operational_cycle_go/cmd/server/main.go:540"
     },
     {
       "from": "route:/api/out-invoice",
       "type": "handled_by",
       "to": "function:outInvoice",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2855"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2856"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/out-invoice/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:540"
+      "evidence": "operational_cycle_go/cmd/server/main.go:541"
     },
     {
       "from": "route:/api/out-invoice/",
       "type": "requires_permission",
       "to": "permission:menu:out-invoice",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:540"
+      "evidence": "operational_cycle_go/cmd/server/main.go:541"
     },
     {
       "from": "route:/api/out-invoice/",
       "type": "handled_by",
       "to": "function:outInvoiceByPath",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:2994"
+      "evidence": "operational_cycle_go/cmd/server/main.go:2995"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/loading/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:541"
+      "evidence": "operational_cycle_go/cmd/server/main.go:542"
     },
     {
       "from": "route:/api/loading/",
       "type": "requires_permission",
       "to": "permission:token-employee-menu",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:541"
+      "evidence": "operational_cycle_go/cmd/server/main.go:542"
     },
     {
       "from": "route:/api/loading/",
       "type": "handled_by",
       "to": "function:loadingMobile",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:3274"
+      "evidence": "operational_cycle_go/cmd/server/main.go:3275"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/expenses",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:542"
+      "evidence": "operational_cycle_go/cmd/server/main.go:543"
     },
     {
       "from": "route:/api/expenses",
       "type": "requires_permission",
       "to": "permission:menu:reports",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:542"
+      "evidence": "operational_cycle_go/cmd/server/main.go:543"
     },
     {
       "from": "route:/api/expenses",
       "type": "handled_by",
       "to": "function:expenses",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:3529"
+      "evidence": "operational_cycle_go/cmd/server/main.go:3530"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/expenses/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:543"
+      "evidence": "operational_cycle_go/cmd/server/main.go:544"
     },
     {
       "from": "route:/api/expenses/",
       "type": "requires_permission",
       "to": "permission:menu:reports",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:543"
+      "evidence": "operational_cycle_go/cmd/server/main.go:544"
     },
     {
       "from": "route:/api/expenses/",
       "type": "handled_by",
       "to": "function:expenseByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:3697"
+      "evidence": "operational_cycle_go/cmd/server/main.go:3698"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/financial-accounts",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:544"
+      "evidence": "operational_cycle_go/cmd/server/main.go:545"
     },
     {
       "from": "route:/api/financial-accounts",
       "type": "requires_permission",
       "to": "permission:menu:reports",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:544"
+      "evidence": "operational_cycle_go/cmd/server/main.go:545"
     },
     {
       "from": "route:/api/financial-accounts",
       "type": "handled_by",
       "to": "function:financialAccounts",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:3604"
+      "evidence": "operational_cycle_go/cmd/server/main.go:3605"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/formulas",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:545"
+      "evidence": "operational_cycle_go/cmd/server/main.go:546"
     },
     {
       "from": "route:/api/formulas",
       "type": "requires_permission",
       "to": "permission:menu:formulas",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:545"
+      "evidence": "operational_cycle_go/cmd/server/main.go:546"
     },
     {
       "from": "route:/api/formulas",
@@ -6802,224 +7123,224 @@
       "type": "exposes_route",
       "to": "route:/api/formulas/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:546"
+      "evidence": "operational_cycle_go/cmd/server/main.go:547"
     },
     {
       "from": "route:/api/formulas/",
       "type": "requires_permission",
       "to": "permission:menu:formulas",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:546"
+      "evidence": "operational_cycle_go/cmd/server/main.go:547"
     },
     {
       "from": "route:/api/formulas/",
       "type": "handled_by",
       "to": "function:formulaByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:3840"
+      "evidence": "operational_cycle_go/cmd/server/main.go:3841"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/database/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:547"
+      "evidence": "operational_cycle_go/cmd/server/main.go:548"
     },
     {
       "from": "route:/api/database/",
       "type": "requires_permission",
       "to": "permission:menu:database",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:547"
+      "evidence": "operational_cycle_go/cmd/server/main.go:548"
     },
     {
       "from": "route:/api/database/",
       "type": "handled_by",
       "to": "function:databaseTools",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:3869"
+      "evidence": "operational_cycle_go/cmd/server/main.go:3870"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/spare-parts",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:548"
+      "evidence": "operational_cycle_go/cmd/server/main.go:549"
     },
     {
       "from": "route:/api/spare-parts",
       "type": "requires_permission",
       "to": "permission:menu:spare-parts",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:548"
+      "evidence": "operational_cycle_go/cmd/server/main.go:549"
     },
     {
       "from": "route:/api/spare-parts",
       "type": "handled_by",
       "to": "function:spareParts",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4352"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4353"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/spare-parts/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:549"
+      "evidence": "operational_cycle_go/cmd/server/main.go:550"
     },
     {
       "from": "route:/api/spare-parts/",
       "type": "requires_permission",
       "to": "permission:menu:spare-parts",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:549"
+      "evidence": "operational_cycle_go/cmd/server/main.go:550"
     },
     {
       "from": "route:/api/spare-parts/",
       "type": "handled_by",
       "to": "function:sparePartByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4423"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4424"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/machinery-services",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:550"
+      "evidence": "operational_cycle_go/cmd/server/main.go:551"
     },
     {
       "from": "route:/api/machinery-services",
       "type": "requires_permission",
       "to": "permission:menu:machinery-services",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:550"
+      "evidence": "operational_cycle_go/cmd/server/main.go:551"
     },
     {
       "from": "route:/api/machinery-services",
       "type": "handled_by",
       "to": "function:machineryServices",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4432"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4433"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/machinery-services/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:551"
+      "evidence": "operational_cycle_go/cmd/server/main.go:552"
     },
     {
       "from": "route:/api/machinery-services/",
       "type": "requires_permission",
       "to": "permission:menu:machinery-services",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:551"
+      "evidence": "operational_cycle_go/cmd/server/main.go:552"
     },
     {
       "from": "route:/api/machinery-services/",
       "type": "handled_by",
       "to": "function:machineryServiceByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4515"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4516"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/menus",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:552"
+      "evidence": "operational_cycle_go/cmd/server/main.go:553"
     },
     {
       "from": "route:/api/menus",
       "type": "requires_permission",
       "to": "permission:menu:users",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:552"
+      "evidence": "operational_cycle_go/cmd/server/main.go:553"
     },
     {
       "from": "route:/api/menus",
       "type": "handled_by",
       "to": "function:menus",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4539"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4540"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/users",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:553"
+      "evidence": "operational_cycle_go/cmd/server/main.go:554"
     },
     {
       "from": "route:/api/users",
       "type": "requires_permission",
       "to": "permission:menu:users",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:553"
+      "evidence": "operational_cycle_go/cmd/server/main.go:554"
     },
     {
       "from": "route:/api/users",
       "type": "handled_by",
       "to": "function:users",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4548"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4549"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/users/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:554"
+      "evidence": "operational_cycle_go/cmd/server/main.go:555"
     },
     {
       "from": "route:/api/users/",
       "type": "requires_permission",
       "to": "permission:menu:users",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:554"
+      "evidence": "operational_cycle_go/cmd/server/main.go:555"
     },
     {
       "from": "route:/api/users/",
       "type": "handled_by",
       "to": "function:userByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4609"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4610"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/next-salon-id",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:555"
+      "evidence": "operational_cycle_go/cmd/server/main.go:556"
     },
     {
       "from": "route:/api/next-salon-id",
       "type": "requires_permission",
       "to": "permission:menu:salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:555"
+      "evidence": "operational_cycle_go/cmd/server/main.go:556"
     },
     {
       "from": "route:/api/next-salon-id",
       "type": "handled_by",
       "to": "function:nextSalonID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1694"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1695"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/label-settings",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:556"
+      "evidence": "operational_cycle_go/cmd/server/main.go:557"
     },
     {
       "from": "route:/api/label-settings",
       "type": "requires_permission",
       "to": "permission:menu:salon",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:556"
+      "evidence": "operational_cycle_go/cmd/server/main.go:557"
     },
     {
       "from": "route:/api/label-settings",
@@ -7033,203 +7354,203 @@
       "type": "exposes_route",
       "to": "route:/api/consumption/machines",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:557"
+      "evidence": "operational_cycle_go/cmd/server/main.go:558"
     },
     {
       "from": "route:/api/consumption/machines",
       "type": "requires_permission",
       "to": "permission:menu:consumption",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:557"
+      "evidence": "operational_cycle_go/cmd/server/main.go:558"
     },
     {
       "from": "route:/api/consumption/machines",
       "type": "handled_by",
       "to": "function:consumptionMachines",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:1703"
+      "evidence": "operational_cycle_go/cmd/server/main.go:1704"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/production-waste",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:558"
+      "evidence": "operational_cycle_go/cmd/server/main.go:559"
     },
     {
       "from": "route:/api/production-waste",
       "type": "requires_permission",
       "to": "permission:menu:consumption",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:558"
+      "evidence": "operational_cycle_go/cmd/server/main.go:559"
     },
     {
       "from": "route:/api/production-waste",
       "type": "handled_by",
       "to": "function:productionWaste",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:3706"
+      "evidence": "operational_cycle_go/cmd/server/main.go:3707"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/production-waste/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:559"
+      "evidence": "operational_cycle_go/cmd/server/main.go:560"
     },
     {
       "from": "route:/api/production-waste/",
       "type": "requires_permission",
       "to": "permission:menu:consumption",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:559"
+      "evidence": "operational_cycle_go/cmd/server/main.go:560"
     },
     {
       "from": "route:/api/production-waste/",
       "type": "handled_by",
       "to": "function:productionWasteByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:3815"
+      "evidence": "operational_cycle_go/cmd/server/main.go:3816"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/advisor",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:560"
+      "evidence": "operational_cycle_go/cmd/server/main.go:561"
     },
     {
       "from": "route:/api/advisor",
       "type": "requires_permission",
       "to": "permission:menu:advisor",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:560"
+      "evidence": "operational_cycle_go/cmd/server/main.go:561"
     },
     {
       "from": "route:/api/advisor",
       "type": "handled_by",
       "to": "function:managementReport",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:5595"
+      "evidence": "operational_cycle_go/cmd/server/main.go:5596"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/management-report",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:561"
+      "evidence": "operational_cycle_go/cmd/server/main.go:562"
     },
     {
       "from": "route:/api/management-report",
       "type": "requires_permission",
       "to": "permission:menu:reports",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:561"
+      "evidence": "operational_cycle_go/cmd/server/main.go:562"
     },
     {
       "from": "route:/api/management-report",
       "type": "handled_by",
       "to": "function:managementReport",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:5595"
+      "evidence": "operational_cycle_go/cmd/server/main.go:5596"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/management-lineage",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:562"
+      "evidence": "operational_cycle_go/cmd/server/main.go:563"
     },
     {
       "from": "route:/api/management-lineage",
       "type": "requires_permission",
       "to": "permission:menu:reports",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:562"
+      "evidence": "operational_cycle_go/cmd/server/main.go:563"
     },
     {
       "from": "route:/api/management-lineage",
       "type": "handled_by",
       "to": "function:managementLineage",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:6150"
+      "evidence": "operational_cycle_go/cmd/server/main.go:6151"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/reset-cycle",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:563"
+      "evidence": "operational_cycle_go/cmd/server/main.go:564"
     },
     {
       "from": "route:/api/reset-cycle",
       "type": "requires_permission",
       "to": "permission:admin",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:563"
+      "evidence": "operational_cycle_go/cmd/server/main.go:564"
     },
     {
       "from": "route:/api/reset-cycle",
       "type": "handled_by",
       "to": "function:resetCycle",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:4974"
+      "evidence": "operational_cycle_go/cmd/server/main.go:4975"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/mismatch-reports",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:564"
+      "evidence": "operational_cycle_go/cmd/server/main.go:565"
     },
     {
       "from": "route:/api/mismatch-reports",
       "type": "requires_permission",
       "to": "permission:session",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:564"
+      "evidence": "operational_cycle_go/cmd/server/main.go:565"
     },
     {
       "from": "route:/api/mismatch-reports",
       "type": "handled_by",
       "to": "function:mismatchReports",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:6315"
+      "evidence": "operational_cycle_go/cmd/server/main.go:6316"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/api/mismatch-reports/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:565"
+      "evidence": "operational_cycle_go/cmd/server/main.go:566"
     },
     {
       "from": "route:/api/mismatch-reports/",
       "type": "requires_permission",
       "to": "permission:session",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:565"
+      "evidence": "operational_cycle_go/cmd/server/main.go:566"
     },
     {
       "from": "route:/api/mismatch-reports/",
       "type": "handled_by",
       "to": "function:mismatchReportByID",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:6360"
+      "evidence": "operational_cycle_go/cmd/server/main.go:6361"
     },
     {
       "from": "module:operational",
       "type": "exposes_route",
       "to": "route:/",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:566"
+      "evidence": "operational_cycle_go/cmd/server/main.go:567"
     },
     {
       "from": "route:/",
       "type": "requires_permission",
       "to": "permission:static",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/main.go:566"
+      "evidence": "operational_cycle_go/cmd/server/main.go:567"
     },
     {
       "from": "module:operational",
@@ -10822,13 +11143,6 @@
       "certainty": "HIGH"
     },
     {
-      "from": "rule:G-002",
-      "type": "active_in_pilot",
-      "to": "evaluator:salon-state",
-      "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
-    },
-    {
       "from": "module:operational",
       "type": "has_rule_candidate",
       "to": "rule:G-003",
@@ -11261,13 +11575,6 @@
       "certainty": "HIGH"
     },
     {
-      "from": "rule:E-001",
-      "type": "active_in_pilot",
-      "to": "evaluator:salon-state",
-      "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
-    },
-    {
       "from": "module:operational",
       "type": "has_rule_candidate",
       "to": "rule:E-002",
@@ -11278,13 +11585,6 @@
       "type": "applies_to_domain",
       "to": "domain:production",
       "certainty": "HIGH"
-    },
-    {
-      "from": "rule:E-002",
-      "type": "active_in_pilot",
-      "to": "evaluator:salon-state",
-      "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
     },
     {
       "from": "module:operational",
@@ -11299,13 +11599,6 @@
       "certainty": "HIGH"
     },
     {
-      "from": "rule:E-003",
-      "type": "active_in_pilot",
-      "to": "evaluator:salon-state",
-      "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
-    },
-    {
       "from": "module:operational",
       "type": "has_rule_candidate",
       "to": "rule:E-004",
@@ -11316,13 +11609,6 @@
       "type": "applies_to_domain",
       "to": "domain:production",
       "certainty": "HIGH"
-    },
-    {
-      "from": "rule:E-004",
-      "type": "active_in_pilot",
-      "to": "evaluator:salon-state",
-      "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
     },
     {
       "from": "module:operational",
@@ -11337,13 +11623,6 @@
       "certainty": "HIGH"
     },
     {
-      "from": "rule:E-005",
-      "type": "active_in_pilot",
-      "to": "evaluator:salon-state",
-      "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
-    },
-    {
       "from": "module:operational",
       "type": "has_rule_candidate",
       "to": "rule:E-006",
@@ -11354,13 +11633,6 @@
       "type": "applies_to_domain",
       "to": "domain:production",
       "certainty": "HIGH"
-    },
-    {
-      "from": "rule:E-006",
-      "type": "active_in_pilot",
-      "to": "evaluator:salon-state",
-      "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:225"
     },
     {
       "from": "module:operational",
@@ -11699,18 +11971,6 @@
       "certainty": "HIGH"
     },
     {
-      "from": "rule:PILOT-EDIT-001",
-      "type": "active_in_pilot",
-      "to": "evaluator:salon-state",
-      "certainty": "HIGH"
-    },
-    {
-      "from": "evaluator:page-guide",
-      "type": "uses_route",
-      "to": "route:/api/operational-supervisor/page-guide",
-      "certainty": "HIGH"
-    },
-    {
       "from": "evaluator:salon-state",
       "type": "uses_route",
       "to": "route:/api/operational-supervisor/salon-state",
@@ -11720,6 +11980,268 @@
       "from": "evaluator:salon-state",
       "type": "evaluates_workflow",
       "to": "workflow:W-E01",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:salon",
+      "type": "offered_by",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-003",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-004",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-005",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-006",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-chel",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-chel",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-B02",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:chelle",
+      "type": "offered_by",
+      "to": "evaluator:coach-chel",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-chel",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:B-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-chel",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:B-003",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-chel",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-chel",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-chel",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-chel",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-gere",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-gere",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-C01",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:gere",
+      "type": "offered_by",
+      "to": "evaluator:coach-gere",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-008",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-gere",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:C-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-gere",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:C-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-gere",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-gere",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-gere",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-gere",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-weft",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-weft",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-D01",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:nakh-salon",
+      "type": "offered_by",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:D-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:D-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:D-003",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:D-004",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:D-008",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-weft",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:page-guide",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/page-guide",
       "certainty": "HIGH"
     },
     {
@@ -11849,6 +12371,78 @@
       "certainty": "HIGH"
     },
     {
+      "from": "rule:B-001",
+      "type": "emits_reason",
+      "to": "reason:OPEN_BEAM_MISSING",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-002",
+      "type": "emits_reason",
+      "to": "reason:YARN_NOT_SENT",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-002",
+      "type": "emits_reason",
+      "to": "reason:YARN_BALANCE_SHORTAGE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-003",
+      "type": "emits_reason",
+      "to": "reason:DUPLICATE_CHELLE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-008",
+      "type": "emits_reason",
+      "to": "reason:CHELLE_HISTORICAL_OTHER_MACHINE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:C-001",
+      "type": "emits_reason",
+      "to": "reason:CHELLE_ACTIVE_ON_ANOTHER_MACHINE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:C-002",
+      "type": "emits_reason",
+      "to": "reason:DUPLICATE_SAME_MACHINE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:D-001",
+      "type": "emits_reason",
+      "to": "reason:CHELLE_NOT_ACTIVE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:D-002",
+      "type": "emits_reason",
+      "to": "reason:OWNER_MISMATCH_CONFIRM_REQUIRED",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:D-003",
+      "type": "emits_reason",
+      "to": "reason:WAREHOUSE_SHORTAGE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:D-003",
+      "type": "emits_reason",
+      "to": "reason:MACHINE_WEFT_SHORTAGE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:D-008",
+      "type": "emits_reason",
+      "to": "reason:INVALID_OWNER_OR_YARN",
+      "certainty": "HIGH"
+    },
+    {
       "from": "rule:E-001",
       "type": "emits_reason",
       "to": "reason:CHELLE_NOT_ELIGIBLE",
@@ -11882,6 +12476,18 @@
       "from": "rule:E-002",
       "type": "emits_reason",
       "to": "reason:INVALID_PRODUCT",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_GEREZAN",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_CHELLE",
       "certainty": "HIGH"
     },
     {
@@ -11954,6 +12560,84 @@
       "from": "workflow:W-E01",
       "type": "has_step",
       "to": "step:salon:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-B02",
+      "type": "has_step",
+      "to": "step:chelle:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-B02",
+      "type": "has_step",
+      "to": "step:chelle:open_beam",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-B02",
+      "type": "has_step",
+      "to": "step:chelle:yarn_balance",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-B02",
+      "type": "has_step",
+      "to": "step:chelle:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-C01",
+      "type": "has_step",
+      "to": "step:gere:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-C01",
+      "type": "has_step",
+      "to": "step:gere:assignment_valid",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-C01",
+      "type": "has_step",
+      "to": "step:gere:duplicate_warning",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-C01",
+      "type": "has_step",
+      "to": "step:gere:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-D01",
+      "type": "has_step",
+      "to": "step:nakh-salon:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-D01",
+      "type": "has_step",
+      "to": "step:nakh-salon:chelle_active",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-D01",
+      "type": "has_step",
+      "to": "step:nakh-salon:owner_acceptance",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-D01",
+      "type": "has_step",
+      "to": "step:nakh-salon:stock",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-D01",
+      "type": "has_step",
+      "to": "step:nakh-salon:ready",
       "certainty": "HIGH"
     },
     {
@@ -12690,6 +13374,17 @@
     "all_server_and_local_tables_indexed": true,
     "rule_catalog_parsed": 70,
     "implemented_rule_ids": [
+      "B-001",
+      "B-002",
+      "B-003",
+      "B-008",
+      "C-001",
+      "C-002",
+      "D-001",
+      "D-002",
+      "D-003",
+      "D-004",
+      "D-008",
       "E-001",
       "E-002",
       "E-003",
@@ -12709,7 +13404,9 @@
       "E-002": [
         "DRAFT_INCOMPLETE",
         "INVALID_MACHINE",
-        "INVALID_PRODUCT"
+        "INVALID_PRODUCT",
+        "INVALID_GEREZAN",
+        "INVALID_CHELLE"
       ],
       "E-001": [
         "CHELLE_NOT_ELIGIBLE",
@@ -12728,6 +13425,38 @@
       ],
       "E-006": [
         "WEFT_SHORTAGE"
+      ],
+      "B-003": [
+        "DUPLICATE_CHELLE"
+      ],
+      "B-001": [
+        "OPEN_BEAM_MISSING"
+      ],
+      "B-002": [
+        "YARN_NOT_SENT",
+        "YARN_BALANCE_SHORTAGE"
+      ],
+      "C-001": [
+        "CHELLE_ACTIVE_ON_ANOTHER_MACHINE"
+      ],
+      "B-008": [
+        "CHELLE_HISTORICAL_OTHER_MACHINE"
+      ],
+      "C-002": [
+        "DUPLICATE_SAME_MACHINE"
+      ],
+      "D-001": [
+        "CHELLE_NOT_ACTIVE"
+      ],
+      "D-002": [
+        "OWNER_MISMATCH_CONFIRM_REQUIRED"
+      ],
+      "D-008": [
+        "INVALID_OWNER_OR_YARN"
+      ],
+      "D-003": [
+        "WAREHOUSE_SHORTAGE",
+        "MACHINE_WEFT_SHORTAGE"
       ]
     }
   },

@@ -4,11 +4,13 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"textile-operational-cycle/internal/supervisorgraph"
 )
 
 // JoJo page guides are static, source-backed orientation for the real menu
-// pages. Only the salon page has a live precondition evaluation; this file must
-// never imply that it has queried or changed a record.
+// pages. Live preconditions are evaluated separately for a graph-defined set
+// of surfaces; this file must never imply that it has changed a record.
 var supervisorPageGuides = map[string]supervisorPageGuide{
 	"dashboard": {
 		Tab: "dashboard", Title: "داشبورد",
@@ -72,7 +74,7 @@ var supervisorPageGuides = map[string]supervisorPageGuide{
 			"اگر چله را ویرایش می‌کنی، وابستگی‌های نخ/تولید/گره را در نظر بگیر.",
 		},
 		Prerequisites: []string{"خروج باز نورد برای همان نورد و چله‌پیچ.", "نخ ارسالی کافی نزد همان چله‌پیچ/مالک/هم‌بافت/نخ.", "شماره چلهٔ تکراری نباشد."},
-		Tips:          []string{"ثبت چله هم‌زمان برگشت نخ تبدیل‌شده و شناسنامهٔ تار است؛ نیازی به ورود دوبارهٔ نخ به انبار نیست."},
+		Tips:          []string{"ثبت چله هم‌زمان برگشت نخ تبدیل‌شده و شناسنامهٔ تار است؛ نیازی به ورود دوبارهٔ نخ به انبار نیست.", "جوجو پیش‌نویس ثبت چلهٔ جدید را زنده بررسی می‌کند: اطلاعات پایه، شماره یکتا، خروج باز نورد و مانده نخ نزد چله‌پیچ؛ ویرایش را UNKNOWN می‌دهد."},
 		Warnings:      []string{"برگشت نورد جداگانه ثبت نمی‌شود؛ از وجود چلهٔ برگشتی مشتق می‌شود."},
 		NextAction:    &supervisorNext{Tab: "gere", Label: "رفتن به ثبت گره"},
 		Sources:       []string{"App.jsx:1049-1084; chelle_return.go; empty_beam_return.go", "main.go:521-523,1845-1928"},
@@ -86,7 +88,7 @@ var supervisorPageGuides = map[string]supervisorPageGuide{
 			"پس از ثبت، وضعیت چلهٔ فعال روی ماشین را در تب‌های نخ سالن/سالن تولید بررسی کن.",
 		},
 		Prerequisites: []string{"چله وجود داشته باشد.", "چله روی ماشین دیگری فعال نباشد و سابقهٔ گره به ماشین متفاوت نداشته باشد.", "گره‌زن در اطلاعات اولیه باشد."},
-		Tips:          []string{"فهرست گره فقط تعریف همان فهرست است: چلهٔ با ماشین خالی و بدون سابقهٔ گره. این به‌معنای تأیید کامل کیفی نیست."},
+		Tips:          []string{"فهرست گره فقط تعریف همان فهرست است: چلهٔ با ماشین خالی و بدون سابقهٔ گره. این به‌معنای تأیید کامل کیفی نیست.", "جوجو پیش‌نویس ثبت گرهٔ جدید را زنده بررسی می‌کند: گره‌زن، چله، ماشین، سابقه روی ماشین دیگر و تکرار همان ماشین؛ ویرایش را UNKNOWN می‌دهد."},
 		Warnings:      []string{"ثبت دوباره روی همان چله/ماشین در کد فعلی جداگانه مسدود نشده؛ اگر تاریخچهٔ گره می‌خواهی، با مدیر بررسی کن."},
 		NextAction:    &supervisorNext{Tab: "nakh-salon", Label: "ورود نخ سالن"},
 		Sources:       []string{"App.jsx:1086-1127; gere_assignment.go", "main.go:524-525,1930-2037"},
@@ -100,7 +102,7 @@ var supervisorPageGuides = map[string]supervisorPageGuide{
 			"ذخیره کن و در صورت نیاز در جدول، ردیف را اصلاح کن.",
 		},
 		Prerequisites: []string{"چله باید روی همان ماشین فعال باشد.", "برای ورود: موجودی انبار در ابعاد مالک/هم‌بافت/نخ کافی باشد.", "برای خروج: ماندهٔ همان پود روی ماشین/چله کافی باشد."},
-		Tips:          []string{"هم‌بافت پود مستقل از هم‌بافت تار است؛ لازم نیست برابر هم‌بافت چله باشد.", "اختلاف مالک نخ با مالک چله فقط پس از تأیید صریح مجاز است."},
+		Tips:          []string{"هم‌بافت پود مستقل از هم‌بافت تار است؛ لازم نیست برابر هم‌بافت چله باشد.", "اختلاف مالک نخ با مالک چله فقط پس از تأیید صریح مجاز است.", "جوجو پیش‌نویس ثبت جدید را زنده بررسی می‌کند: چلهٔ فعال، تأیید مغایرت مالک، موجودی انبار/مرجوعی و قفل رزرو آفلاین؛ ویرایش را UNKNOWN می‌دهد."},
 		Warnings:      []string{"این صفحه تخصیص پود است، نه تار؛ تار از ثبت چله و گره می‌آید.", "بخشی از پود ممکن است برای طاقه‌های آفلاین قفل باشد."},
 		Sources:       []string{"App.jsx:1129-1267", "main.go:526-527,2039-2181; salon_weft_stock.go"},
 	},
@@ -307,6 +309,8 @@ type supervisorPageGuideEnvelope struct {
 	RuleSetVersion string              `json:"rule_set_version"`
 	Mode           string              `json:"mode"`
 	AsOf           string              `json:"as_of"`
+	GraphVersion   string              `json:"graph_version,omitempty"`
+	WorkflowIDs    []string            `json:"workflow_ids,omitempty"`
 }
 
 func (a *app) supervisorPageGuide(w http.ResponseWriter, r *http.Request) {
@@ -334,10 +338,15 @@ func (a *app) supervisorPageGuide(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "شما به راهنمای این صفحه دسترسی ندارید.")
 		return
 	}
-	writeJSON(w, supervisorPageGuideEnvelope{
+	envelope := supervisorPageGuideEnvelope{
 		Success: true, Guide: guide, RuleSetVersion: "jojo-page-guide-0.1.0",
 		Mode: "guide", AsOf: time.Now().UTC().Format(time.RFC3339),
-	})
+	}
+	if graph, err := supervisorgraph.Load(); err == nil {
+		envelope.GraphVersion = graph.GraphVersion
+		envelope.WorkflowIDs = graph.WorkflowIDsForPage(tab)
+	}
+	writeJSON(w, envelope)
 }
 
 func (a *app) supervisorCanAccessTab(session sessionInfo, tab string) (bool, error) {
