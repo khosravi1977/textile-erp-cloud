@@ -9,7 +9,7 @@ function LedgerGroup({ group, roll }) {
   const label = [levels[group.level], group.owner, group.yarn, group.warper,
     group.machine && 'ماشین ' + group.machine, group.beam && 'شناسه چله ' + group.beam,
     group.batch && (group.level === 'waste' ? group.batch : 'هم‌بافت ' + group.batch)].filter(Boolean).join(' · ');
-  return <details style={{ paddingBlock: '0.6rem', borderBottom: '1px solid #cbd5e1', overflowWrap: 'anywhere' }}>
+  return <details className="recon-group">
     <summary style={{ cursor: 'pointer' }}>
       <strong>{label}</strong> | {group.level === 'waste' ? 'جمع حرکت' : 'مانده'}: <bdi>{weight(group.balance)}</bdi>
       {group.uncertain && ' · نیازمند بررسی سند'}
@@ -59,9 +59,9 @@ export default function SalonReconciliation({ api }) {
   }
 
   const roll = input.trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
-  return <section aria-label="تطبیق اسناد و موجودی" dir="rtl">
+  return <section className="recon-section" aria-label="تطبیق اسناد و موجودی" dir="rtl">
     <h3>تطبیق اسناد و موجودی</h3>
-    <form onSubmit={event => { event.preventDefault(); if (!busy && /^[1-9][0-9]*$/.test(roll)) read(roll); }}>
+    <form className="recon-form" onSubmit={event => { event.preventDefault(); if (!busy && /^[1-9][0-9]*$/.test(roll)) read(roll); }}>
       <button type="button" disabled={busy} onClick={() => read('')}>بررسی همهٔ مغایرت‌ها</button>
       <label> شماره طاقه <input inputMode="numeric" dir="ltr" value={input} onChange={event => setInput(event.target.value)} /></label>
       <button disabled={busy || !/^[1-9][0-9]*$/.test(roll)}>ردیابی تار و پود</button>
@@ -72,7 +72,7 @@ export default function SalonReconciliation({ api }) {
       <p role="status">{result.roll ? 'گردش مرتبط با طاقه ' + format.format(result.roll) : 'گروه‌های بررسی‌شده: ' + format.format(result.checked) + ' · مانده منفی: ' + format.format(result.negative) + ' · نیازمند بررسی سند: ' + format.format(result.uncertain)}</p>
       <p>مانده‌ها بر اساس اسناد ثبت‌شده تا زمان گزارش هستند. ترتیب اسناد یک روز مشخص نیست. ضایعات پود و مشترک جداگانه بررسی می‌شوند. این مانده‌ها برای تخصیص نخ کافی نیستند.</p>
       {!result.groups.length && <p>{result.roll ? 'طاقه در تولید ثبت‌شده یافت نشد.' : result.checked ? 'در اسناد بررسی‌شده مغایرتی دیده نشد.' : 'سندی برای بررسی وجود ندارد.'}</p>}
-      {result.groups.map((group, index) => <LedgerGroup key={index} group={group} roll={result.roll} />)}
+      <div className="recon-groups">{result.groups.map((group, index) => <LedgerGroup key={index} group={group} roll={result.roll} />)}</div>
     </>}
   </section>;
 }

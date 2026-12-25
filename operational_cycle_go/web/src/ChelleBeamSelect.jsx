@@ -25,7 +25,10 @@ export default function ChelleBeamSelect({ api, form, set }) {
         : !options.length ? 'نوردی در انتظار برگشت نیست' : 'انتخاب کنید';
 
   return <label className="lookup-field">
-    <span>کد نورد</span>
+    <span className="lookup-head">
+      <span title="کد نورد">کد نورد</span>
+      {warperID && current && <button type="button" className="lookup-mini" title="بروزرسانی فهرست نوردها" onClick={() => setRevision(count => count + 1)}>بروزرسانی</button>}
+    </span>
     <select value={value} disabled={!saved && !options.length} onChange={event => {
       const selected = event.target.value;
       const item = options.find(row => String(row.exit_id) === selected);
@@ -38,6 +41,5 @@ export default function ChelleBeamSelect({ api, form, set }) {
         {[item.beam, item.date && `خروج ${item.date}`, item.description].filter(Boolean).join(' — ')}
       </option>)}
     </select>
-    {warperID && current && <button type="button" className="ghost" onClick={() => setRevision(count => count + 1)}>بروزرسانی فهرست نوردها</button>}
   </label>;
 }

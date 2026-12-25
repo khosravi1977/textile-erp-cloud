@@ -505,11 +505,9 @@ function App() {
       </aside>
 
       <main className="workspace">
-        <p>واحد تمام مبالغ و قیمت‌ها: ریال (IRR)</p>
-
         <header className="topbar">
 
-          <div><strong>وضعیت ارتباط</strong><span>{status.message}</span></div>
+          <div><strong>وضعیت ارتباط</strong><span>{status.message}</span><span className="topbar-currency">واحد تمام مبالغ و قیمت‌ها: ریال (IRR)</span></div>
 
           <div className="connection-lights">
 
@@ -528,15 +526,15 @@ function App() {
         {toast && <div className="toast">{toast}</div>}
 
         {mismatchReports.length > 0 && (
-          <div style={{ border: '1px solid #f59e0b', background: '#fffbeb', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>
-            <div style={{ fontWeight: 700, color: '#92400e', marginBottom: 6 }}>اعلان مغایرت از بخش مالی ({mismatchReports.filter(x => x.status === 'open').length} باز)</div>
+          <div className="mismatch-banner">
+            <div className="mismatch-banner-title">اعلان مغایرت از بخش مالی ({mismatchReports.filter(x => x.status === 'open').length} باز)</div>
             {mismatchReports.map(row => (
-              <div key={row.id} style={{ borderTop: '1px dashed #fcd34d', padding: '6px 0' }}>
-                <div style={{ fontWeight: 700, color: '#92400e' }}>{row.title}{row.status === 'open' ? '' : ' — اصلاح شد'}</div>
-                <div style={{ fontSize: 13, color: '#1f2937', fontWeight: 700, marginTop: 2 }}>رکورد موردنظر: {row.record_summary || ('شناسه ' + row.source_id)}</div>
-                <div style={{ fontSize: 13, color: '#57534e' }}>{row.message}</div>
-                <div style={{ fontSize: 12, color: '#78716c', marginTop: 4 }}>ثبت: {row.reported_at || '-'} · نوع: {mismatchTabMap[row.source_type] ? mismatchTabMap[row.source_type][1] : row.source_type}</div>
-                <div style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div key={row.id} className="mismatch-banner-row">
+                <strong>{row.title}{row.status === 'open' ? '' : ' — اصلاح شد'}</strong>
+                <span className="mismatch-banner-summary">رکورد موردنظر: {row.record_summary || ('شناسه ' + row.source_id)}</span>
+                <span className="mismatch-banner-message">{row.message}</span>
+                <small>ثبت: {row.reported_at || '-'} · نوع: {mismatchTabMap[row.source_type] ? mismatchTabMap[row.source_type][1] : row.source_type}</small>
+                <div className="mismatch-banner-actions">
                   {mismatchTabMap[row.source_type] && <button onClick={() => setTab(mismatchTabMap[row.source_type][0])}>رفتن به «{mismatchTabMap[row.source_type][1]}»</button>}
                   {row.status === 'open' && <button onClick={() => resolveMismatchReport(row)}>اعلان را رفع کن (رکورد اصلاح شد)</button>}
                 </div>
@@ -726,7 +724,7 @@ function Dashboard() {
 
   return <Page title="داشبورد سیکل تولید">
 
-    <div className="metrics">{cards.map(([t, v, u]) => <div className="metric" key={t}><span>{t}</span><b>{v ?? 0}</b><small>{'ورود با نام کاربری و رمز ثبت‌شده انجام می‌شود.'}</small></div>)}</div>
+    <div className="metrics">{cards.map(([t, v, u]) => <div className="metric" key={t}><span>{t}</span><b>{v ?? 0}</b><small>{u}</small></div>)}</div>
 
     <section className="panel"><h2>مسیر تست</h2><p>ورود نخ، ورود چله، گره، ورود نخ سالن و سالن تولید اکنون چرخه اصلی تست هستند. تب‌های بعدی ایجاد شده‌اند تا مرحله به مرحله تکمیل و عیب‌یابی شوند.</p></section>
 
@@ -766,7 +764,7 @@ function DashboardPro() {
 
   return <Page title="داشبورد عملیاتی">
 
-    <div className="metrics">{cards.map(([t, v, u]) => <div className="metric" key={t}><span>{t}</span><b>{v ?? 0}</b><small>{'ورود با نام کاربری و رمز ثبت‌شده انجام می‌شود.'}</small></div>)}</div>
+    <div className="metrics">{cards.map(([t, v, u]) => <div className="metric" key={t}><span>{t}</span><b>{v ?? 0}</b><small>{u}</small></div>)}</div>
 
     <div className="grid two">
 
@@ -854,17 +852,17 @@ function DashboardMother() {
 
     <div className="metrics">
 
-      <div className="metric"><span>تعداد طاقه تولید</span><b>{fmt(data.salon_count)}</b><small>{'ورود با نام کاربری و رمز ثبت‌شده انجام می‌شود.'}</small></div>
+      <div className="metric"><span>تعداد طاقه تولید</span><b>{fmt(data.salon_count)}</b><small>طاقه</small></div>
 
-      <div className="metric"><span>متراژ تولید</span><b>{fmt(data.salon_metr)}</b><small>{'ورود با نام کاربری و رمز ثبت‌شده انجام می‌شود.'}</small></div>
+      <div className="metric"><span>متراژ تولید</span><b>{fmt(data.salon_metr)}</b><small>متر</small></div>
 
-      <div className="metric"><span>وزن تولید</span><b>{fmt(data.salon_weight)}</b><small>{'ورود با نام کاربری و رمز ثبت‌شده انجام می‌شود.'}</small></div>
+      <div className="metric"><span>وزن تولید</span><b>{fmt(data.salon_weight)}</b><small>کیلوگرم</small></div>
 
-      <div className="metric"><span>فاکتور خروج</span><b>{fmt(data.out_invoice_count)}</b><small>{'ورود با نام کاربری و رمز ثبت‌شده انجام می‌شود.'}</small></div>
+      <div className="metric"><span>فاکتور خروج</span><b>{fmt(data.out_invoice_count)}</b><small>فاکتور</small></div>
 
-      <div className="metric"><span>هزینه‌ها</span><b>{fmt(data.expense_total)}</b><small>{'ورود با نام کاربری و رمز ثبت‌شده انجام می‌شود.'}</small></div>
+      <div className="metric"><span>هزینه‌ها</span><b>{fmt(data.expense_total)}</b><small>ریال</small></div>
 
-      <div className="metric"><span>موجودی طاقه</span><b>{fmt(data.stock?.total_taghe)}</b><small>{'ورود با نام کاربری و رمز ثبت‌شده انجام می‌شود.'}</small></div>
+      <div className="metric"><span>موجودی طاقه</span><b>{fmt(data.stock?.total_taghe)}</b><small>طاقه</small></div>
 
     </div>
 
@@ -2318,7 +2316,7 @@ function Expenses({ lookups, notify, refreshLookups }) {
 
       <Input label="توضیحات" value={form.description} onChange={v => set('description', v)} />
 
-      <div className="lookup-field" style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 12, opacity: 0.75 }}>با انتخاب حساب پرداخت‌کننده و تاریخ، هزینه دقیقاً با همین مشخصات در بخش مالی (هزینه‌ها + گردش بانک/صندوق) ثبت می‌شود و نیازی به ثبت مجدد در مالی نیست.</span></div>
+      <div className="form-help">با انتخاب حساب پرداخت‌کننده و تاریخ، هزینه دقیقاً با همین مشخصات در بخش مالی (هزینه‌ها + گردش بانک/صندوق) ثبت می‌شود و نیازی به ثبت مجدد در مالی نیست.</div>
 
     </>}
 
@@ -4236,19 +4234,27 @@ function Filters({ filters, values, setValues, onPrint, onExcel, rows = [] }) {
 
   return <div className="filters">
 
-    {filters.map(([key, label]) => <label key={key}><span>{label}</span><select value={values[key] || ''} onChange={e => setValues(s => ({ ...s, [key]: e.target.value }))}>
+    <div className="filters-fields">
 
-      <option value="">همه</option>
+      {filters.map(([key, label]) => <label className="lookup-field" key={key}><span className="lookup-head"><span title={label}>{label}</span></span><select value={values[key] || ''} onChange={e => setValues(s => ({ ...s, [key]: e.target.value }))}>
 
-      {filterOptions(rows, key).map(x => <option key={x} value={x}>{display(x)}</option>)}
+        <option value="">همه</option>
 
-    </select></label>)}
+        {filterOptions(rows, key).map(x => <option key={x} value={x}>{display(x)}</option>)}
 
-    <button onClick={() => setValues({})}>پاک کردن فیلتر</button>
+      </select></label>)}
 
-    <button onClick={onPrint}>چاپ گزارش</button>
+    </div>
 
-    {onExcel && <button onClick={onExcel}>خروجی اکسل</button>}
+    <div className="filters-actions">
+
+      <button onClick={() => setValues({})}>پاک کردن فیلتر</button>
+
+      <button onClick={onPrint}>چاپ گزارش</button>
+
+      {onExcel && <button onClick={onExcel}>خروجی اکسل</button>}
+
+    </div>
 
   </div>;
 
