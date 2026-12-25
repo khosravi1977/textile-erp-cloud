@@ -20,7 +20,7 @@ export default function SalonDiscrepancies({ api }) {
     setError('');
     try {
       const result = await api('/offline-salon/discrepancies');
-      if (result?.version !== 1 || !Array.isArray(result.rejected_receipts) || !Array.isArray(result.queue_blocked_devices)) {
+      if (result?.version !== 1 || !Array.isArray(result.rejected_receipts) || !Array.isArray(result.queue_blocked_devices) || !Array.isArray(result.stock_discrepancies)) {
         throw new Error('گزارش مغایرت‌ها کامل دریافت نشد.');
       }
       if (current === request.current) setData(result);
@@ -41,7 +41,7 @@ export default function SalonDiscrepancies({ api }) {
     {loading && !data && <p role="status">در حال دریافت رکوردهای نیازمند پیگیری…</p>}
     {error && <p role="alert">{error}</p>}
     {data && <>
-      <p>کد/رکورد ردشده: <strong>{format(data.rejected_count)}</strong> · دستگاه با صف حل‌نشده: <strong>{format(data.queue_blocked_device_count)}</strong></p>
+      <p>کد/رکورد ردشده: <strong>{format(data.rejected_count)}</strong> · دستگاه با صف حل‌نشده: <strong>{format(data.queue_blocked_device_count)}</strong> · موجودی نیازمند بررسی: <strong>{format(data.stock_discrepancy_count)}</strong></p>
       {data.rejected_count === 0
         ? <p>رکورد ردشده‌ای در سوابق ثبت نشده است.</p>
         : <div className="table-wrap"><table>
@@ -61,6 +61,19 @@ export default function SalonDiscrepancies({ api }) {
           {' '}{format(Number(row.queue_pending || 0) + Number(row.queue_sending || 0))} در صف ·
           {' '}{format(row.queue_rejected)} ردشده
         </li>)}</ul>
+      </>}
+      {data.stock_discrepancy_count > 0 && <>
+        <h4>موجودی نخ ماشین‌های نیازمند بررسی</h4>
+        <div className="table-wrap"><table>
+          <thead><tr><th>ماشین</th><th>چله</th><th>مانده تار</th><th>مانده پود</th><th>کسری پود</th><th>وضعیت</th></tr></thead>
+          <tbody>{data.stock_discrepancies.map(item => <tr key={`${item.machine}:${item.chelle_id}:${item.shom_chelle}`}>
+            <td>{item.machine || 'نامشخص'}</td><td>{item.shom_chelle || item.chelle_id}</td>
+            <td>{item.warp_balance == null ? 'نامشخص' : format(item.warp_balance)}</td>
+            <td>{item.weft_balance == null ? 'نامشخص' : format(item.weft_balance)}</td>
+            <td>{item.weft_shortage == null ? 'نامشخص' : format(item.weft_shortage)}</td>
+            <td>{item.issue || 'موجودی یا رزرو نیازمند بررسی است'}</td>
+          </tr>)}</tbody>
+        </table></div>
       </>}
     </>}
   </section>;

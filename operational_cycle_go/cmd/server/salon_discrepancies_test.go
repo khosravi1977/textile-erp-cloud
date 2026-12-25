@@ -87,3 +87,15 @@ func TestSalonDiscrepanciesListsRejectedAndBlockedDevices(t *testing.T) {
 		t.Fatalf("blocked device missing from discrepancy report: %s", response.Body.String())
 	}
 }
+
+func TestFilterSalonStockDiscrepancies(t *testing.T) {
+	stock := []record{
+		{"machine": "5", "balanced": true},
+		{"machine": "6", "balanced": false, "weft_shortage": 2.5},
+		{"machine": "7", "issue": "چله تخصیص‌یافته پیدا نشد"},
+	}
+	issues := filterSalonStockDiscrepancies(stock)
+	if len(issues) != 2 || issues[0]["machine"] != "6" || issues[1]["machine"] != "7" {
+		t.Fatalf("unexpected stock discrepancy filter: %#v", issues)
+	}
+}
