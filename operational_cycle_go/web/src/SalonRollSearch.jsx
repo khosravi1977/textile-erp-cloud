@@ -17,13 +17,17 @@ export default function SalonRollSearch({ api, refreshKey, renderRows, children 
 
   const current = result?.search === search && result.refreshKey === refreshKey ? result : null;
   return <>
-    <form className="filters" onSubmit={event => {
+    <form className="filters filters-search" onSubmit={event => {
       event.preventDefault();
       if (code.trim()) setSearch({ code: code.trim() });
     }}>
-      <label><span>کد طاقه (جست‌وجو در همه ثبت‌ها)</span><input inputMode="numeric" value={code} onChange={event => setCode(event.target.value)} placeholder="مثلاً ۱۶۰" /></label>
-      <button type="submit" disabled={!code.trim()}>جست‌وجوی طاقه</button>
-      {search && <button type="button" onClick={() => { setCode(''); setSearch(null); }}>بازگشت به فهرست اخیر</button>}
+      <div className="filters-fields">
+        <label className="lookup-field"><span className="lookup-head"><span title="کد طاقه (جست‌وجو در همه ثبت‌ها)">کد طاقه (جست‌وجو در همه ثبت‌ها)</span></span><input inputMode="numeric" value={code} onChange={event => setCode(event.target.value)} placeholder="مثلاً ۱۶۰" /></label>
+      </div>
+      <div className="filters-actions">
+        <button type="submit" disabled={!code.trim()}>جست‌وجوی طاقه</button>
+        {search && <button type="button" onClick={() => { setCode(''); setSearch(null); }}>بازگشت به فهرست اخیر</button>}
+      </div>
     </form>
     {!search ? children
       : !current ? <div className="empty" role="status">در حال جست‌وجوی طاقه {search.code}...</div>

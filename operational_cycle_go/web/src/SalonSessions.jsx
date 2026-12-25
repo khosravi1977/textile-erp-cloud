@@ -102,10 +102,14 @@ export default function SalonSessions({ api, install = false }) {
   const queueText = entry => entry.queue_blocked
     ? `${format(Number(entry.queue_pending || 0) + Number(entry.queue_sending || 0))} در صف · ${format(entry.queue_rejected || 0)} ردشده`
     : 'بدون صف باز';
-  return <section className="panel" aria-label="مدیریت اپ‌های آفلاین سالن">
-    <h3>مدیریت اپ‌های آفلاین سالن</h3>
-    {install && <button type="button" disabled={busy} onClick={() => window.location.assign(`${prefix}/offline-salon/?install=1`)}>باز کردن یا نصب اپ آفلاین سالن</button>}
-    <button type="button" disabled={busy} onClick={refresh}>تازه‌سازی نشست‌ها</button>
+  return <section className="panel salon-sessions" aria-label="مدیریت اپ‌های آفلاین سالن">
+    <div className="salon-sessions-head">
+      <h3>مدیریت اپ‌های آفلاین سالن</h3>
+      <div className="salon-sessions-tools">
+        {install && <button type="button" className="primary" disabled={busy} onClick={() => window.location.assign(`${prefix}/offline-salon/?install=1`)}>باز کردن یا نصب اپ آفلاین سالن</button>}
+        <button type="button" disabled={busy} onClick={refresh}>تازه‌سازی نشست‌ها</button>
+      </div>
+    </div>
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p>در حال دریافت وضعیت دستگاه‌ها…</p>}
@@ -144,10 +148,12 @@ export default function SalonSessions({ api, install = false }) {
         </table></div>
         {data.manager && <button type="button" disabled={busy} onClick={closeStale}>بستن نشست‌های قطع‌شده</button>}
       </details>}
-      {data.sessions.filter(entry => !entry.stale && !entry.stopping).length > 0 && <button type="button" disabled={busy} onClick={() => pause(null)}>
-        {data.manager ? 'توقف همه نشست‌های شرکت' : 'توقف همه نشست‌های من'}
-      </button>}
-      <button type="button" disabled={busy || data.queue_blocked_device_count > 0} onClick={closeAll}>بستن نشست‌ها با پایان شیفت</button>
+      <div className="salon-sessions-actions">
+        {data.sessions.filter(entry => !entry.stale && !entry.stopping).length > 0 && <button type="button" disabled={busy} onClick={() => pause(null)}>
+          {data.manager ? 'توقف همه نشست‌های شرکت' : 'توقف همه نشست‌های من'}
+        </button>}
+        <button type="button" disabled={busy || data.queue_blocked_device_count > 0} onClick={closeAll}>بستن نشست‌ها با پایان شیفت</button>
+      </div>
     </>}
   </section>;
 }

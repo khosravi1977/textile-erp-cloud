@@ -52,7 +52,7 @@ export default function SalonCoordinator({ api }) {
       <SalonSessions api={api} />
       <SalonDiscrepancies api={api} />
       <p>کد رزروشده، تولید قطعی نیست. کدهای هنوز دریافت‌نشده تا تعیین تکلیف شعبه به دستگاه دیگری واگذار نمی‌شوند.</p>
-      <button type="button" onClick={refresh} disabled={loading}>{loading ? 'در حال بررسی...' : 'بررسی دوباره'}</button>
+      <button type="button" className="coordinator-refresh" onClick={refresh} disabled={loading}>{loading ? 'در حال بررسی...' : 'بررسی دوباره'}</button>
       {error && <p role="alert">{error}</p>}
       {data && <>
         <SalonReconciliation api={api} />
