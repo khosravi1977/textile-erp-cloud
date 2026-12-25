@@ -5,6 +5,7 @@ import { financialPageIds } from '../src/audit/financialIntegrity.js';
 // isolation is covered separately by tests/integration/supervisor_persistence.
 async function fixture(page, permissions = financialPageIds) {
   let revision = 1;
+  let lastJojoQuestion = '';
   let state = { accounts: [{ id: 'test-bank', name: 'بانک آزمایشی', opening: 1000, type: 'بانک' }], incomingInvoices: [], expenses: [], movements: [], invoices: [], receivableDocs: [], payableDocs: [], ownedInventory: [] };
   const requests = [];
   await page.addInitScript(({ permissions }) => {
@@ -24,9 +25,20 @@ async function fixture(page, permissions = financialPageIds) {
     if (url.pathname === '/api/supervisor/report') data = { revision, checkedAt: new Date().toISOString(), complete: true, findings: [], checked: 1, coverage: ['آزمون نمایشی'], backgroundCheckedAt: new Date().toISOString() };
     if (url.pathname === '/api/supervisor/preview') data = { revision, approval: 'fixture-approval', lines: [{ accountName: 'موجودی نخ', party: '', debit: 200, credit: 0 }, { accountName: 'بدهی فروشنده', party: 'فروشنده آزمایشی', debit: 0, credit: 200 }], findings: [] };
     if (url.pathname === '/api/supervisor/commit') { state = request.postDataJSON().state; revision++; data = { state, revision }; }
+    if (url.pathname === '/api/jojo-finance/ask') {
+      lastJojoQuestion = request.postDataJSON().question || '';
+      data = {
+        success: true, mode: 'local', model: 'fixture-finance-team', answer_fa: 'پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.',
+        key_findings_fa: ['نکته آزمایشی شواهد'], warnings_fa: ['هشدار آزمایشی بررسی'], needs_more_data_fa: ['داده آزمایشی تکمیلی'],
+        suggested_questions_fa: ['سؤال بعدی آزمایشی'], confidence: 'medium', revision, as_of: new Date().toISOString(),
+        trusted_facts_fa: ['شاهد قطعی آزمایشی سرور'],
+        findings: [{ id: 'fixture:1', severity: 'warning', category: 'آزمون', title: 'تذکر آزمایشی حسابرس داخلی', detail: 'شرح آزمایشی', page: 'dashboard', reference: 'fixture' }],
+        team: [{ id: 'chief_accountant', role_fa: 'مدیر حسابداری', scope_fa: 'آزمون' }],
+      };
+    }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
   });
-  return { requests, state: () => state };
+  return { requests, state: () => state, lastJojoQuestion: () => lastJojoQuestion };
 }
 
 test('every permitted finance tab renders without a JavaScript crash', async ({ page }) => {
@@ -152,7 +164,7 @@ test('JoJo finance guide appears on every permitted tab and opens the current pa
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'فاکتور مالی', exact: true })).toBeVisible();
-  await expect(dialog).toContainText('هیچ مانده، سند یا وضعیت زندهٔ حسابداری را نمی‌خواند');
+  await expect(dialog).toContainText('هیچ رکوردی را ثبت، حذف یا اصلاح نمی‌کند');
   await page.getByRole('button', { name: 'بستن راهنمای جوجو' }).click();
   await expect(dialog).toHaveCount(0);
   expect(mock.requests.some(request => request.path.includes('jojo'))).toBe(false);
@@ -163,4 +175,19 @@ test('JoJo finance guide stays hidden when the current page is not permitted', a
   await page.goto('/?page=dashboard');
   await expect(page.getByRole('button', { name: /جوجو، راهنمای مالی/ })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('finance JoJo asks the read-only team endpoint and shows grounded findings', async ({ page }) => {
+  const mock = await fixture(page);
+  await page.goto('/?page=dashboard');
+  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس').fill('وضعیت نقدینگی چطور است؟');
+  await dialog.getByRole('button', { name: 'بپرس', exact: true }).click();
+  await expect(dialog.getByText('پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.')).toBeVisible();
+  await expect(dialog).toContainText('شاهد قطعی آزمایشی سرور');
+  await expect(dialog).toContainText('تذکر آزمایشی حسابرس داخلی');
+  await expect(dialog).toContainText('نسخهٔ دفتر: 1');
+  expect(mock.lastJojoQuestion()).toContain('نقدینگی');
+  expect(mock.requests).toContainEqual({ path: '/api/jojo-finance/ask', method: 'POST' });
 });

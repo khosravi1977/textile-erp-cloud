@@ -150,6 +150,22 @@ func resolveIdentity(r *http.Request) (resolvedIdentity, bool) {
 }
 
 func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
+	// The finance JoJo Q&A is a pure computation, but carries the question in a
+	// POST body. Allow only this exact path for a portal-authenticated viewer
+	// with an existing finance read permission; keep the non-portal bypass and
+	// every other non-GET path governed by the normal policy below.
+	if r.URL.Path == "/api/jojo-finance/ask" {
+		if r.Method != http.MethodPost {
+			return false
+		}
+		if !identity.portal {
+			return false
+		}
+		if allowed, exists := identity.claims["allow_financial"].(bool); exists && !allowed {
+			return false
+		}
+		return hasAnyFinanceReadPermission(identity.permissions)
+	}
 	if strings.EqualFold(identity.role, HesabyarLookupRole) {
 		return allowHesabyarLookup(r, identity)
 	}
@@ -181,8 +197,25 @@ func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
 	return false
 }
 
+var financeJojoReadPermissions = []string{
+	"dashboard", "financialHealth", "financialSupervisor", "accounting", "reports",
+	"advisor", "costs", "invoices", "incomingInvoices", "yarnOutInvoices", "inventory",
+	"bankCash", "receivableDocs", "payableDocs", "initialData", "operational",
+}
+
+func hasAnyFinanceReadPermission(permissions []string) bool {
+	for _, permission := range financeJojoReadPermissions {
+		if containsPermission(permissions, permission) {
+			return true
+		}
+	}
+	return false
+}
+
 func requiredPermissions(path string) []string {
 	switch {
+	case path == "/api/jojo-finance/ask":
+		return financeJojoReadPermissions
 	case path == "/api/supervisor/report":
 		return []string{"financialSupervisor", "financialHealth", "advisor"}
 	case path == "/api/supervisor/preview" || path == "/api/supervisor/commit":
