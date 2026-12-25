@@ -1711,6 +1711,7 @@ export default function App() {
           ))}
         </nav>
         <button className="mt-8 w-full rounded-md bg-slate-800 p-3 text-sm text-slate-200" onClick={handleLogout}>خروج و ورود کاربر دیگر</button>
+        <div id="viora-pwa-install-slot" />
       </aside>
 
       <main className="mr-64 p-7">

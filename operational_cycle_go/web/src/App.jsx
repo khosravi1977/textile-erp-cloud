@@ -506,6 +506,8 @@ function App() {
 
         <button className="ghost" onClick={logout}>خروج و ورود کاربر دیگر</button>
 
+        <div id="viora-pwa-install-slot" />
+
       </aside>
 
       <main className="workspace">

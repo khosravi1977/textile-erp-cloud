@@ -103,10 +103,19 @@ GET /api/operational-supervisor/page-guide?tab=<sidebar-tab-id>
 - حذف سریع UI: برداشتن `<JoJoPilot ...>` از App؛ endpointهای خواندنی باقی می‌مانند و هیچ side effect ندارند.
 - حذف/تغییر تصویر آواتار فقط ظاهر را عوض می‌کند و روی هیچ سند/محاسبه‌ای اثر ندارد.
 
-## 9. اصلاح دیده‌نشدن آواتار در Production (۲۵ دسامبر ۲۰۲۶)
+## 9. بررسی گزارش دیده‌نشدن آواتار در Production (۲۵ دسامبر ۲۰۲۶)
 
 - گزارش کاربر: «آواتار جوجو را نمی‌بینم».
 - بررسی زندهٔ پنجرهٔ Chrome کاربر (صفحهٔ `textileerp.ir/operational/`) نشان داد دکمهٔ جوجو در DOM وجود دارد؛ با فعال‌کردن دکمه از طریق accessibility، پنل مرکزی و راهنمای زندهٔ سالن درست باز شد. پس کد و asset جدید بارگذاری شده بود.
-- علت: ناحیهٔ «نصب این بخش روی دستگاه» خود مرورگر Chrome در پایین-چپ صفحه، همان محدودهٔ آواتار را می‌پوشاند. z-index صفحه نمی‌تواند روی UI مرورگر بیاید؛ بنابراین جای آواتار تغییر کرد.
-- اصلاح: در `style.css`، `bottom` دکمهٔ `.jojo-fab` از `max(18px, env(safe-area-inset-bottom))` به `calc(96px + env(safe-area-inset-bottom))` تغییر کرد. باقی منطق، متن، آواتار و APIها دست‌نخورده‌اند.
-- این یک تغییر ظاهری/جای‌گذاری است؛ هیچ نوشتن، migration، سند یا داده‌ای دخیل نیست.
+- در برخورد اول موقتاً `bottom` دکمهٔ `.jojo-fab` به `calc(96px + env(safe-area-inset-bottom))` تغییر کرد تا از دکمهٔ «نصب این بخش روی دستگاه» فاصله بگیرد؛ ولی این راه‌حل ریشه‌ای نبود.
+- بررسی بعدی نشان داد آن دکمه **خودِ برنامه** است، نه UI مرورگر: اسکریپت `portal_server/pwa.go` (`/pwa/install.js`) دکمه‌ای با `position:fixed`، `left:18px;bottom:18px` و `z-index:2147483647` تزریق می‌کرد. پس با بالابردن z-index نمی‌شد رویش آمد؛ باید محل دکمه در خود برنامه اصلاح می‌شد.
+
+## 10. انتقال دکمهٔ نصب به انتهای سایدبار (۲۵ دسامبر ۲۰۲۶)
+
+- در `operational_cycle_go/web/src/App.jsx` و `financial/web/src/App.jsx` یک جایگاه پایدار `id="viora-pwa-install-slot"` به‌عنوان آخرین فرزند `<aside>` اضافه شد.
+- `modulePWAInstallScript` دیگر دکمه را با `position:fixed` روی محتوا نمی‌گذارد؛ آن را فقط داخل این جایگاه با عرض ۱۰۰٪ و استایل هم‌خوان با سایدبار mount می‌کند. `MutationObserver` منتظر ساخته‌شدن جایگاه React (و جایگزینی سایدبار پس از logout/login) می‌ماند.
+- در صفحاتی که سایدبار ندارند (مثل `/module-login`) دکمه دیگر به‌صورت شناور تزریق نمی‌شود؛ خود مرورگر همچنان امکان نصب PWA را دارد. با `appinstalled` دکمه و observer حذف می‌شوند.
+- چون تداخل پایین-چپ از بین رفته، استثنای `bottom: calc(96px + env(safe-area-inset-bottom))` از `.jojo-fab` هم حذف شد و آواتار به جای عادی خود (`bottom: max(18px, env(safe-area-inset-bottom))`) برگشت.
+- تست `TestModulePWAInstallScriptProvidesPersianInstallAction` نبودن `position:fixed` و وجود جایگاه سایدبار را بررسی می‌کند؛ تست جدید `TestModuleAppsExposeInstallSlotInsideSidebar` وجود جایگاه در هر دو برنامهٔ عملیاتی و مالی را می‌سنجد.
+- این تغییر هنوز Controller/نوشتن/داده‌ای اضافه نکرده است؛ فقط دکمهٔ نصب PWA و جای‌گذاری آواتار تغییر کرده‌اند.
+- اعتبارسنجی محلی: `go test ./...` و `go vet ./...` در `portal_server` PASS؛ استخراج اسکریپت با `node --check` معتبر؛ build عملیاتی (517 modules) و build مالی (120 modules + 54 تست) موفق؛ `bash fw.sh verify` با exit 0.
