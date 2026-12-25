@@ -54,9 +54,33 @@ func (a *app) salonDiscrepancies(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "خواندن صف دستگاه‌های حل‌نشده انجام نشد")
 		return
 	}
+	tx, err := a.db.Begin()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "بررسی موجودی ماشین‌ها انجام نشد")
+		return
+	}
+	stock, err := a.offlineCoordinationStock(tx)
+	_ = tx.Rollback()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "بررسی موجودی ماشین‌ها کامل نشد")
+		return
+	}
+	stockDiscrepancies := filterSalonStockDiscrepancies(stock)
 	writeJSON(w, record{
 		"version": 1, "generated_at": offlineNow(),
 		"rejected_receipts": rejected, "rejected_count": len(rejected),
 		"queue_blocked_devices": blockedDevices, "queue_blocked_device_count": len(blockedDevices),
+		"stock_discrepancies": stockDiscrepancies, "stock_discrepancy_count": len(stockDiscrepancies),
 	})
+}
+
+func filterSalonStockDiscrepancies(stock []record) []record {
+	result := []record{}
+	for _, item := range stock {
+		balanced, ok := item["balanced"].(bool)
+		if !ok || !balanced {
+			result = append(result, item)
+		}
+	}
+	return result
 }
