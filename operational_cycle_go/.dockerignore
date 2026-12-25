@@ -1,3 +1,5 @@
 web/node_modules
 web/dist
+offline_salon_web/node_modules
+offline_salon_web/dist
 *.log

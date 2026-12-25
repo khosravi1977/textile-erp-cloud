@@ -2,13 +2,13 @@ FROM node:20-alpine AS web-builder
 
 WORKDIR /web
 COPY web/package*.json ./
-RUN npm install
+RUN npm ci
 COPY web ./
 RUN npm run build
 
 WORKDIR /offline-salon
-COPY offline_salon_web/package.json ./
-RUN npm install
+COPY offline_salon_web/package*.json ./
+RUN npm ci
 COPY offline_salon_web ./
 RUN npm run build
 
