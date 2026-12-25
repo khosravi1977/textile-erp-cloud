@@ -313,6 +313,50 @@ func TestOfflineSyncConsumesOwnReservationAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestOfflineSyncReplayOneHundredTimesIsIdempotent(t *testing.T) {
+	application, cookie := newOfflineWeftTestApp(t)
+	const deviceID = "device-replay-0100"
+	const clientUUID = "record-replay-0100"
+	bootstrapWeftSnapshot(t, application, cookie, deviceID)
+	leaseID, startCode := issueWeftLease(t, application, cookie, deviceID, 3)
+
+	first := syncOfflineRoll(t, application, cookie, deviceID, clientUUID, leaseID, startCode, 16)
+	if first.Status != "synced" {
+		t.Fatalf("first offline roll was not synced: %#v", first)
+	}
+	var rolls, receipts int
+	if err := application.queryRow(`SELECT COUNT(*) FROM salon WHERE machin_salon='5'`).Scan(&rolls); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.queryRow(`SELECT COUNT(*) FROM offline_sync_receipts WHERE client_uuid=?`, clientUUID).Scan(&receipts); err != nil {
+		t.Fatal(err)
+	}
+	locked := lockedWeftFor(t, application, deviceID, "W1")
+	if rolls != 1 || receipts != 1 || math.Abs(locked-12) > salonWeftEpsilon {
+		t.Fatalf("unexpected first state rolls=%d receipts=%d locked=%.3f", rolls, receipts, locked)
+	}
+
+	for attempt := 0; attempt < 100; attempt++ {
+		replay := syncOfflineRoll(t, application, cookie, deviceID, clientUUID, leaseID, startCode, 16)
+		if replay.Status != "synced" || !replay.Idempotent {
+			t.Fatalf("replay %d was not idempotent: %#v", attempt+1, replay)
+		}
+	}
+	var rollsAfter, receiptsAfter int
+	if err := application.queryRow(`SELECT COUNT(*) FROM salon WHERE machin_salon='5'`).Scan(&rollsAfter); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.queryRow(`SELECT COUNT(*) FROM offline_sync_receipts WHERE client_uuid=?`, clientUUID).Scan(&receiptsAfter); err != nil {
+		t.Fatal(err)
+	}
+	if rollsAfter != rolls || receiptsAfter != receipts {
+		t.Fatalf("replays duplicated records: rolls %d->%d receipts %d->%d", rolls, rollsAfter, receipts, receiptsAfter)
+	}
+	if after := lockedWeftFor(t, application, deviceID, "W1"); math.Abs(after-locked) > salonWeftEpsilon {
+		t.Fatalf("replays changed weft reservation %.3f->%.3f", locked, after)
+	}
+}
+
 func TestOfflineWeftReservationsRespectOtherDevicesAndRefresh(t *testing.T) {
 	application, cookie := newOfflineWeftTestApp(t)
 	const deviceA = "device-aaaa-0003"
