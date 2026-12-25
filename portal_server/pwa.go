@@ -87,27 +87,51 @@ self.addEventListener("fetch", () => {});
 const modulePWAInstallScript = `(function () {
   "use strict";
   var promptEvent = null;
+  var installButton = null;
+  var installObserver = null;
   var standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
   if (standalone) return;
 
+  var sidebarStyles = "display:block;position:static;width:100%;margin-top:16px;border:1px solid #93c5fd;border-radius:10px;padding:11px 16px;background:#1d4ed8;color:#fff;font:700 13px Tahoma,Arial;box-shadow:none;cursor:pointer";
+
+  function placeButton() {
+    if (!installButton) return;
+    var slot = document.getElementById("viora-pwa-install-slot");
+    if (!slot) return;
+    installButton.style.cssText = sidebarStyles;
+    if (installButton.parentNode !== slot) slot.appendChild(installButton);
+  }
+
+  function watchSidebarSlot() {
+    if (installObserver || typeof window.MutationObserver !== "function") return;
+    installObserver = new window.MutationObserver(placeButton);
+    installObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
   function createButton() {
-    if (document.getElementById("viora-pwa-install")) return;
-    var button = document.createElement("button");
-    button.id = "viora-pwa-install";
-    button.type = "button";
-    button.textContent = "نصب این بخش روی دستگاه";
-    button.setAttribute("aria-label", "نصب میانبر امن این بخش روی دستگاه");
-    button.style.cssText = "position:fixed;left:18px;bottom:18px;z-index:2147483647;border:1px solid #93c5fd;border-radius:999px;padding:11px 16px;background:#1d4ed8;color:#fff;font:700 13px Tahoma,Arial;box-shadow:0 8px 28px #0006;cursor:pointer";
-    button.addEventListener("click", async function () {
-      if (promptEvent) {
-        promptEvent.prompt();
-        await promptEvent.userChoice;
-        promptEvent = null;
-        return;
-      }
-      window.alert("از منوی مرورگر، گزینه «نصب برنامه» یا «افزودن به صفحه اصلی» را انتخاب کنید. در آیفون ابتدا دکمه اشتراک‌گذاری و سپس «افزودن به صفحه اصلی» را بزنید.");
-    });
-    document.body.appendChild(button);
+    if (installButton && document.documentElement.contains(installButton)) {
+      placeButton();
+      return;
+    }
+    installButton = document.getElementById("viora-pwa-install");
+    if (!installButton) {
+      installButton = document.createElement("button");
+      installButton.id = "viora-pwa-install";
+      installButton.type = "button";
+      installButton.textContent = "نصب این بخش روی دستگاه";
+      installButton.setAttribute("aria-label", "نصب میانبر امن این بخش روی دستگاه");
+      installButton.addEventListener("click", async function () {
+        if (promptEvent) {
+          promptEvent.prompt();
+          await promptEvent.userChoice;
+          promptEvent = null;
+          return;
+        }
+        window.alert("از منوی مرورگر، گزینه «نصب برنامه» یا «افزودن به صفحه اصلی» را انتخاب کنید. در آیفون ابتدا دکمه اشتراک‌گذاری و سپس «افزودن به صفحه اصلی» را بزنید.");
+      });
+    }
+    placeButton();
+    watchSidebarSlot();
   }
 
   window.addEventListener("beforeinstallprompt", function (event) {
@@ -116,8 +140,10 @@ const modulePWAInstallScript = `(function () {
     createButton();
   });
   window.addEventListener("appinstalled", function () {
-    var button = document.getElementById("viora-pwa-install");
-    if (button) button.remove();
+    if (installButton) installButton.remove();
+    installButton = null;
+    if (installObserver) installObserver.disconnect();
+    installObserver = null;
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", createButton);
   else createButton();

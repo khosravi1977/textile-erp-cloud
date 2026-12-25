@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -60,9 +61,35 @@ func TestModulePWAInstallScriptProvidesPersianInstallAction(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
-	for _, expected := range []string{"beforeinstallprompt", "نصب این بخش روی دستگاه", "/pwa/sw.js"} {
+	for _, expected := range []string{"beforeinstallprompt", "نصب این بخش روی دستگاه", "/pwa/sw.js", "viora-pwa-install-slot", "position:static;width:100%"} {
 		if !strings.Contains(rec.Body.String(), expected) {
 			t.Fatalf("install helper is missing %q", expected)
+		}
+	}
+	if strings.Contains(rec.Body.String(), "position:fixed") {
+		t.Fatal("install helper must not cover module content with a fixed button")
+	}
+}
+
+func TestModuleAppsExposeInstallSlotInsideSidebar(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{
+		"../operational_cycle_go/web/src/App.jsx",
+		"../financial/web/src/App.jsx",
+	} {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		source := string(body)
+		asideStart := strings.LastIndex(source, "<aside")
+		if asideStart < 0 {
+			t.Fatalf("%s has no sidebar aside", path)
+		}
+		relativeSlot := strings.Index(source[asideStart:], `id="viora-pwa-install-slot"`)
+		relativeClose := strings.Index(source[asideStart:], "</aside>")
+		if relativeSlot < 0 || relativeClose < 0 || relativeSlot > relativeClose {
+			t.Fatalf("%s has no install slot inside its sidebar", path)
 		}
 	}
 }
