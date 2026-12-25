@@ -2,8 +2,10 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -89,8 +91,34 @@ func (a *app) offlineSalonSessions(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Action    string `json:"action"`
 			SessionID string `json:"session_id"`
+			DeviceID  string `json:"device_id"`
+			Note      string `json:"note"`
 		}
 		if !decode(w, r, &input) {
+			return
+		}
+		if input.Action == "resolve_queue" {
+			if !manager {
+				fail(w, http.StatusForbidden, "ثبت بررسی صف دستگاه فقط توسط مدیر مجاز است")
+				return
+			}
+			deviceID := strings.TrimSpace(input.DeviceID)
+			note := strings.TrimSpace(input.Note)
+			if !offlineValidDeviceID(deviceID) || len(note) < 3 || len(note) > 500 {
+				fail(w, http.StatusBadRequest, "شناسه دستگاه و توضیح بررسی معتبر نیست")
+				return
+			}
+			pending, sending, rejected, err := a.offlineSalonResolveDeviceQueue(deviceID, session.Username, note)
+			if errors.Is(err, errOfflineQueueNotResolvable) {
+				fail(w, http.StatusNotFound, "برای این دستگاه صف حل‌نشده‌ای ثبت نشده است")
+				return
+			}
+			if err != nil {
+				fail(w, http.StatusInternalServerError, "ثبت بررسی صف دستگاه انجام نشد")
+				return
+			}
+			writeJSON(w, record{"success": true, "device_id": deviceID, "resolved": true,
+				"pending": pending, "sending": sending, "rejected": rejected})
 			return
 		}
 		if input.Action == "close_all" && input.SessionID == "" {

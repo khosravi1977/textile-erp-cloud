@@ -2,10 +2,13 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
 const offlineQueueReportMaxCount = 1000000
+
+var errOfflineQueueNotResolvable = errors.New("no unresolved queue for device")
 
 func validOfflineQueueCount(value *int) bool {
 	return value == nil || (*value >= 0 && *value <= offlineQueueReportMaxCount)
@@ -88,4 +91,41 @@ func (a *app) offlineSalonBlockedQueueDevices(username string, allUsers bool) ([
 		})
 	}
 	return result, rows.Err()
+}
+
+// offlineSalonResolveDeviceQueue records a manager's explicit review of a
+// lost/stale device's reported queue in an append-only exception ledger, then
+// clears only the live blocking warning. It never deletes the device's local
+// queue and never edits production salon rows.
+func (a *app) offlineSalonResolveDeviceQueue(deviceID, resolvedBy, note string) (pending, sending, rejected int, err error) {
+	tx, err := a.db.Begin()
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	defer tx.Rollback()
+	var sessionID, username string
+	err = txQueryRow(a.dialect, tx, `SELECT session_id,username,pending,sending,rejected
+		FROM offline_salon_device_queue_reports WHERE device_id=?`, deviceID).
+		Scan(&sessionID, &username, &pending, &sending, &rejected)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !offlineSalonQueueUnresolved(pending, sending, rejected) {
+		return 0, 0, 0, errOfflineQueueNotResolvable
+	}
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	now := offlineNow()
+	if _, err := txExec(a.dialect, tx, `INSERT INTO offline_salon_queue_exceptions
+		(device_id,session_id,username,pending,sending,rejected,resolved_by,resolved_at,note)
+		VALUES (?,?,?,?,?,?,?,?,?)`,
+		deviceID, sessionID, username, pending, sending, rejected, resolvedBy, now, note); err != nil {
+		return 0, 0, 0, err
+	}
+	if _, err := txExec(a.dialect, tx, `UPDATE offline_salon_device_queue_reports
+		SET pending=0,sending=0,rejected=0,reported_at=? WHERE device_id=?`, now, deviceID); err != nil {
+		return 0, 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, 0, err
+	}
+	return pending, sending, rejected, nil
 }
