@@ -60,17 +60,24 @@ func (a *app) salonDiscrepancies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stock, err := a.offlineCoordinationStock(tx)
+	leases, leasesErr := a.offlineCoordinationLeases(tx)
 	_ = tx.Rollback()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "بررسی موجودی ماشین‌ها کامل نشد")
 		return
 	}
+	if leasesErr != nil {
+		fail(w, http.StatusInternalServerError, "بررسی رزروهای کد کامل نشد")
+		return
+	}
 	stockDiscrepancies := filterSalonStockDiscrepancies(stock)
+	revokedLeases := filterSalonRevokedLeaseDiscrepancies(leases)
 	writeJSON(w, record{
 		"version": 1, "generated_at": offlineNow(),
 		"rejected_receipts": rejected, "rejected_count": len(rejected),
 		"queue_blocked_devices": blockedDevices, "queue_blocked_device_count": len(blockedDevices),
 		"stock_discrepancies": stockDiscrepancies, "stock_discrepancy_count": len(stockDiscrepancies),
+		"revoked_lease_discrepancies": revokedLeases, "revoked_lease_discrepancy_count": len(revokedLeases),
 	})
 }
 
@@ -79,6 +86,18 @@ func filterSalonStockDiscrepancies(stock []record) []record {
 	for _, item := range stock {
 		balanced, ok := item["balanced"].(bool)
 		if !ok || !balanced {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
+func filterSalonRevokedLeaseDiscrepancies(leases []record) []record {
+	result := []record{}
+	for _, item := range leases {
+		status, _ := item["status"].(string)
+		missing, _ := item["without_current_roll"].(int64)
+		if status == "revoked" && missing > 0 {
 			result = append(result, item)
 		}
 	}
