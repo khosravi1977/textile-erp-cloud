@@ -35,6 +35,7 @@ type Edge struct {
 type Evaluator struct {
 	ID             string
 	Surface        string
+	PageID         string
 	WorkflowID     string
 	RuleSetVersion string
 	Mode           string
@@ -130,6 +131,7 @@ func Load() (*Graph, error) {
 				ev := Evaluator{
 					ID:             n.ID,
 					Surface:        surface,
+					PageID:         stringAttr(n.Attrs, "page_id"),
 					WorkflowID:     stringAttr(n.Attrs, "workflow_id"),
 					RuleSetVersion: stringAttr(n.Attrs, "rule_set_version"),
 					Mode:           stringAttr(n.Attrs, "mode"),
@@ -205,7 +207,11 @@ func (g *Graph) ExplainPath(evaluatorID, ruleID string) []string {
 	if !ok {
 		return nil
 	}
-	return []string{"page:" + ev.Surface, evaluatorID,
+	pageID := ev.PageID
+	if pageID == "" {
+		pageID = "page:" + ev.Surface
+	}
+	return []string{pageID, evaluatorID,
 		"workflow:" + ev.WorkflowID, "rule:" + ruleID}
 }
 

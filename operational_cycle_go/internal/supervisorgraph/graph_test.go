@@ -11,7 +11,7 @@ func TestEmbeddedGraphIsCurrentReviewedArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if graph.GraphVersion != "0.2.0" {
+	if graph.GraphVersion != "0.3.0" {
 		t.Fatalf("graph version = %q", graph.GraphVersion)
 	}
 	if len(graph.Baseline) != 40 {
@@ -65,6 +65,13 @@ func TestCoachEvaluatorsAndStepsComeFromGraph(t *testing.T) {
 		if path := graph.ExplainPath(tc.evaluator, "E-002"); path[1] != tc.evaluator {
 			t.Fatalf("evaluator id was prefixed twice: %v", path)
 		}
+	}
+	waste, ok := graph.EvaluatorForSurface("waste")
+	if !ok || waste.PageID != "page:consumption" {
+		t.Fatalf("waste surface page mapping missing: %+v", waste)
+	}
+	if path := graph.ExplainPath(waste.ID, "E-011"); len(path) != 4 || path[0] != "page:consumption" {
+		t.Fatalf("waste explain path wrong: %v", path)
 	}
 	if !graph.HasActiveRule("evaluator:coach-chel", "B-001") || graph.HasActiveRule("evaluator:coach-chel", "E-001") {
 		t.Fatal("active-rule graph lookup is wrong")

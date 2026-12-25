@@ -1,12 +1,12 @@
 {
-  "graph_version": "0.2.0",
+  "graph_version": "0.3.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
   "baseline": {
     "repository": "khosravi1977/textile-erp-cloud",
     "commit": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-    "branch_at_generation": "feat/jojo-graph-coach"
+    "branch_at_generation": "feat/jojo-complete-coach"
   },
   "scope": [
     "operational_cycle_go (Go server, React web, offline salon PWA)",
@@ -69,21 +69,21 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 616,
-    "edges": 1122,
+    "nodes": 650,
+    "edges": 1173,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 238,
+      "Function": 244,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
-      "Evaluator": 5,
-      "ReasonCode": 27,
-      "Step": 18,
+      "Evaluator": 8,
+      "ReasonCode": 39,
+      "Step": 31,
       "State": 25,
       "Gap": 5,
       "Risk": 8
@@ -97,7 +97,7 @@
     "workflows_total": 27,
     "workflows_core": 18,
     "rule_catalog": 70,
-    "implemented_rule_ids": 19,
+    "implemented_rule_ids": 25,
     "gaps": 5,
     "risks": 8
   },
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.2.0",
+        "graph_version": "0.3.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3045,7 +3045,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorChelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:157"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:182"
       }
     },
     {
@@ -3053,7 +3053,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorGere",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:294"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:319"
       }
     },
     {
@@ -3061,7 +3061,31 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorNakhSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:434"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:459"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorFormula",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorFormula",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:55"
+      }
+    },
+    {
+      "id": "function:supervisorFormulaApplyProbe",
+      "type": "Function",
+      "label_fa": "supervisorFormulaApplyProbe",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:158"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorOutInvoice",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorOutInvoice",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_outbound_coach.go:115"
       }
     },
     {
@@ -3078,6 +3102,30 @@
       "label_fa": "supervisorCanAccessTab",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:352"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorWaste",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorWaste",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:43"
+      }
+    },
+    {
+      "id": "function:resolveWasteChelleForMachine",
+      "type": "Function",
+      "label_fa": "resolveWasteChelleForMachine",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:280"
+      }
+    },
+    {
+      "id": "function:readWasteWovenWeights",
+      "type": "Function",
+      "label_fa": "readWasteWovenWeights",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:296"
       }
     },
     {
@@ -5121,7 +5169,7 @@
         "decision_design": "BACKEND نیاز به scope صریح؛ اعمال با تغییر رزروآفلاین 409",
         "guidance_fa": "WARN: «تغییر فرمول می‌تواند مصرف گذشته را عوض کند؛ فقط بعد از بازبینی و با دامنهٔ مشخص تأیید کن.»",
         "evidence": "`machine_formula.go:31-144,187-241`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5163,7 +5211,7 @@
         "decision_design": "BACKEND 400/409",
         "guidance_fa": "«نوع/وزن/علت را کامل کن؛ وزن نباید از ماندهٔ تار/پود بزرگ‌تر باشد.»",
         "evidence": "`main.go:3709-3807`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5191,7 +5239,7 @@
         "decision_design": "BACKEND 400/404",
         "guidance_fa": "«کد طاقه در اسناد تولید پیدا نشد؛ ابتدا ثبت طاقه/آفلاین را بررسی کن.»",
         "evidence": "`main.go:2925-2930,3362-3365`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5205,7 +5253,7 @@
         "decision_design": "BACKEND 409",
         "guidance_fa": "«کالای این طاقه با فاکتور/بارگیری یکی نیست؛ فاکتور یا طاقهٔ درست را انتخاب کن.»",
         "evidence": "`main.go:2931-2934,3154-3157,3420-3424`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5219,7 +5267,7 @@
         "decision_design": "BACKEND 409",
         "guidance_fa": "«این طاقه قبلاً در فاکتور X/جلسهٔ دیگر رزرو شده است.»",
         "evidence": "`main.go:2935-2956,3371-3384`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5233,7 +5281,7 @@
         "decision_design": "BACKEND 400/404/410",
         "guidance_fa": "«این جلسهٔ بارگیری معتبر نیست؛ جلسهٔ جدید بساز/باز کن.»",
         "evidence": "`main.go:2890-2895,3240-3246,3284-3297`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5494,6 +5542,7 @@
       "label_fa": "ارزیاب زنده پایلوت سالن",
       "attrs": {
         "surface": "salon",
+        "page_id": "page:salon",
         "workflow_id": "W-E01",
         "endpoint": "/api/operational-supervisor/salon-state",
         "mode": "guide",
@@ -5507,6 +5556,7 @@
       "label_fa": "مربی زنده چله",
       "attrs": {
         "surface": "chelle",
+        "page_id": "page:chelle",
         "workflow_id": "W-B02",
         "endpoint": "/api/operational-supervisor/evaluate",
         "mode": "coach-readonly",
@@ -5520,6 +5570,7 @@
       "label_fa": "مربی زنده گره",
       "attrs": {
         "surface": "gere",
+        "page_id": "page:gere",
         "workflow_id": "W-C01",
         "endpoint": "/api/operational-supervisor/evaluate",
         "mode": "coach-readonly",
@@ -5533,7 +5584,50 @@
       "label_fa": "مربی زنده نخ سالن",
       "attrs": {
         "surface": "nakh-salon",
+        "page_id": "page:nakh-salon",
         "workflow_id": "W-D01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-waste",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده ضایعات",
+      "attrs": {
+        "surface": "waste",
+        "page_id": "page:consumption",
+        "workflow_id": "W-E02",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-formula",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده فرمول",
+      "attrs": {
+        "surface": "formulas",
+        "page_id": "page:formulas",
+        "workflow_id": "W-E03",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-outbound",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده فاکتور خروج",
+      "attrs": {
+        "surface": "out-invoice",
+        "page_id": "page:out-invoice",
+        "workflow_id": "W-I01",
         "endpoint": "/api/operational-supervisor/evaluate",
         "mode": "coach-readonly",
         "rule_set_version": "jojo-coach-0.1.0",
@@ -5702,9 +5796,81 @@
       "attrs": {}
     },
     {
+      "id": "reason:INVALID_APPLY_SCOPE",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_APPLY_SCOPE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:APPLY_EXISTING_REWRITES_HISTORY",
+      "type": "ReasonCode",
+      "label_fa": "APPLY_EXISTING_REWRITES_HISTORY",
+      "attrs": {}
+    },
+    {
+      "id": "reason:CHELLE_MACHINE_MISMATCH",
+      "type": "ReasonCode",
+      "label_fa": "CHELLE_MACHINE_MISMATCH",
+      "attrs": {}
+    },
+    {
+      "id": "reason:OFFLINE_RESERVATION_CONFLICT",
+      "type": "ReasonCode",
+      "label_fa": "OFFLINE_RESERVATION_CONFLICT",
+      "attrs": {}
+    },
+    {
       "id": "reason:FACTS_UNAVAILABLE",
       "type": "ReasonCode",
       "label_fa": "FACTS_UNAVAILABLE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:TAGHE_NOT_FOUND",
+      "type": "ReasonCode",
+      "label_fa": "TAGHE_NOT_FOUND",
+      "attrs": {}
+    },
+    {
+      "id": "reason:KALA_MISMATCH",
+      "type": "ReasonCode",
+      "label_fa": "KALA_MISMATCH",
+      "attrs": {}
+    },
+    {
+      "id": "reason:TAGHE_ALREADY_INVOICED",
+      "type": "ReasonCode",
+      "label_fa": "TAGHE_ALREADY_INVOICED",
+      "attrs": {}
+    },
+    {
+      "id": "reason:TAGHE_RESERVED_IN_LOADING",
+      "type": "ReasonCode",
+      "label_fa": "TAGHE_RESERVED_IN_LOADING",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_LOADING_TOKEN",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_LOADING_TOKEN",
+      "attrs": {}
+    },
+    {
+      "id": "reason:LOADING_SESSION_INACTIVE",
+      "type": "ReasonCode",
+      "label_fa": "LOADING_SESSION_INACTIVE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:LOADING_SESSION_MISMATCH",
+      "type": "ReasonCode",
+      "label_fa": "LOADING_SESSION_MISMATCH",
+      "attrs": {}
+    },
+    {
+      "id": "reason:LOADING_SESSION_REQUIRED",
+      "type": "ReasonCode",
+      "label_fa": "LOADING_SESSION_REQUIRED",
       "attrs": {}
     },
     {
@@ -5891,6 +6057,136 @@
         "step_key": "ready",
         "order": 5,
         "workflow": "W-D01"
+      }
+    },
+    {
+      "id": "step:waste:draft_fields",
+      "type": "Step",
+      "label_fa": "اطلاعات ضایعات کامل",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-E02"
+      }
+    },
+    {
+      "id": "step:waste:machine_chelle",
+      "type": "Step",
+      "label_fa": "ماشین و چله با سابقه",
+      "attrs": {
+        "step_key": "machine_chelle",
+        "order": 2,
+        "workflow": "W-E02"
+      }
+    },
+    {
+      "id": "step:waste:stock",
+      "type": "Step",
+      "label_fa": "مانده کافی و بدون تعارض رزرو",
+      "attrs": {
+        "step_key": "stock",
+        "order": 3,
+        "workflow": "W-E02"
+      }
+    },
+    {
+      "id": "step:waste:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-E02"
+      }
+    },
+    {
+      "id": "step:formulas:draft_fields",
+      "type": "Step",
+      "label_fa": "ماشین و درصدهای تار و پود",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-E03"
+      }
+    },
+    {
+      "id": "step:formulas:percent_total",
+      "type": "Step",
+      "label_fa": "جمع درصدها ۱۰۰ است",
+      "attrs": {
+        "step_key": "percent_total",
+        "order": 2,
+        "workflow": "W-E03"
+      }
+    },
+    {
+      "id": "step:formulas:scope",
+      "type": "Step",
+      "label_fa": "دامنهٔ اعمال روی سوابق",
+      "attrs": {
+        "step_key": "scope",
+        "order": 3,
+        "workflow": "W-E03"
+      }
+    },
+    {
+      "id": "step:formulas:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-E03"
+      }
+    },
+    {
+      "id": "step:out-invoice:draft_fields",
+      "type": "Step",
+      "label_fa": "شماره فاکتور، مشتری، کالا و طاقه‌ها",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-I01"
+      }
+    },
+    {
+      "id": "step:out-invoice:taghe_available",
+      "type": "Step",
+      "label_fa": "طاقه‌ها موجود و هم‌کالا",
+      "attrs": {
+        "step_key": "taghe_available",
+        "order": 2,
+        "workflow": "W-I01"
+      }
+    },
+    {
+      "id": "step:out-invoice:taghe_free",
+      "type": "Step",
+      "label_fa": "طاقه‌ها در فاکتور/رزرو دیگر نیستند",
+      "attrs": {
+        "step_key": "taghe_free",
+        "order": 3,
+        "workflow": "W-I01"
+      }
+    },
+    {
+      "id": "step:out-invoice:loading_session",
+      "type": "Step",
+      "label_fa": "جلسهٔ بارگیری فعال",
+      "attrs": {
+        "step_key": "loading_session",
+        "order": 4,
+        "workflow": "W-I01"
+      }
+    },
+    {
+      "id": "step:out-invoice:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 5,
+        "workflow": "W-I01"
       }
     },
     {
@@ -6302,8 +6598,8 @@
       "label_fa": "R-07",
       "attrs": {
         "risk_id": "R-07",
-        "summary_fa": "ارزیابی زنده فقط چهار سطح چله/گره/نخ سالن/سالن را پوشش می‌دهد",
-        "note_fa": "بقیهٔ ۱۷ تب و ویرایش همان چهار سطح راهنمای ثابت/UNKNOWN دارند؛ پوشش زنده را کامل‌شده جا نزن.",
+        "summary_fa": "ارزیابی زنده هفت سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج را پوشش می‌دهد",
+        "note_fa": "۱۴ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
         "review": "REVIEW_REQUIRED"
       }
     },
@@ -12239,6 +12535,172 @@
       "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
     },
     {
+      "from": "evaluator:coach-waste",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-waste",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-E02",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:consumption",
+      "type": "offered_by",
+      "to": "evaluator:coach-waste",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:D-004",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-waste",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-waste",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-011",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-waste",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-waste",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-waste",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-formula",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-formula",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-E03",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:formulas",
+      "type": "offered_by",
+      "to": "evaluator:coach-formula",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-formula",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-003",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-formula",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-008",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-formula",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-formula",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-outbound",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-outbound",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-I01",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:out-invoice",
+      "type": "offered_by",
+      "to": "evaluator:coach-outbound",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-outbound",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-outbound",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:I-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-outbound",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:I-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-outbound",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:I-003",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-outbound",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:I-004",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-outbound",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-outbound",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
       "from": "evaluator:page-guide",
       "type": "uses_route",
       "to": "route:/api/operational-supervisor/page-guide",
@@ -12521,9 +12983,87 @@
       "certainty": "HIGH"
     },
     {
+      "from": "rule:E-008",
+      "type": "emits_reason",
+      "to": "reason:INVALID_APPLY_SCOPE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-008",
+      "type": "emits_reason",
+      "to": "reason:APPLY_EXISTING_REWRITES_HISTORY",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-011",
+      "type": "emits_reason",
+      "to": "reason:CHELLE_MACHINE_MISMATCH",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-011",
+      "type": "emits_reason",
+      "to": "reason:CHELLE_NUMBER_MISMATCH",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-011",
+      "type": "emits_reason",
+      "to": "reason:OFFLINE_RESERVATION_CONFLICT",
+      "certainty": "HIGH"
+    },
+    {
       "from": "rule:G-002",
       "type": "emits_reason",
       "to": "reason:FACTS_UNAVAILABLE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:I-001",
+      "type": "emits_reason",
+      "to": "reason:TAGHE_NOT_FOUND",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:I-002",
+      "type": "emits_reason",
+      "to": "reason:KALA_MISMATCH",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:I-003",
+      "type": "emits_reason",
+      "to": "reason:TAGHE_ALREADY_INVOICED",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:I-003",
+      "type": "emits_reason",
+      "to": "reason:TAGHE_RESERVED_IN_LOADING",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:I-004",
+      "type": "emits_reason",
+      "to": "reason:INVALID_LOADING_TOKEN",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:I-004",
+      "type": "emits_reason",
+      "to": "reason:LOADING_SESSION_INACTIVE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:I-004",
+      "type": "emits_reason",
+      "to": "reason:LOADING_SESSION_MISMATCH",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:I-004",
+      "type": "emits_reason",
+      "to": "reason:LOADING_SESSION_REQUIRED",
       "certainty": "HIGH"
     },
     {
@@ -12638,6 +13178,84 @@
       "from": "workflow:W-D01",
       "type": "has_step",
       "to": "step:nakh-salon:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-E02",
+      "type": "has_step",
+      "to": "step:waste:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-E02",
+      "type": "has_step",
+      "to": "step:waste:machine_chelle",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-E02",
+      "type": "has_step",
+      "to": "step:waste:stock",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-E02",
+      "type": "has_step",
+      "to": "step:waste:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-E03",
+      "type": "has_step",
+      "to": "step:formulas:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-E03",
+      "type": "has_step",
+      "to": "step:formulas:percent_total",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-E03",
+      "type": "has_step",
+      "to": "step:formulas:scope",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-E03",
+      "type": "has_step",
+      "to": "step:formulas:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-I01",
+      "type": "has_step",
+      "to": "step:out-invoice:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-I01",
+      "type": "has_step",
+      "to": "step:out-invoice:taghe_available",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-I01",
+      "type": "has_step",
+      "to": "step:out-invoice:taghe_free",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-I01",
+      "type": "has_step",
+      "to": "step:out-invoice:loading_session",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-I01",
+      "type": "has_step",
+      "to": "step:out-invoice:ready",
       "certainty": "HIGH"
     },
     {
@@ -13391,7 +14009,13 @@
       "E-004",
       "E-005",
       "E-006",
+      "E-008",
+      "E-011",
       "G-002",
+      "I-001",
+      "I-002",
+      "I-003",
+      "I-004",
       "PILOT-EDIT-001"
     ],
     "implemented_reason_codes": {
@@ -13457,6 +14081,31 @@
       "D-003": [
         "WAREHOUSE_SHORTAGE",
         "MACHINE_WEFT_SHORTAGE"
+      ],
+      "E-008": [
+        "INVALID_APPLY_SCOPE",
+        "APPLY_EXISTING_REWRITES_HISTORY"
+      ],
+      "I-001": [
+        "TAGHE_NOT_FOUND"
+      ],
+      "I-002": [
+        "KALA_MISMATCH"
+      ],
+      "I-003": [
+        "TAGHE_ALREADY_INVOICED",
+        "TAGHE_RESERVED_IN_LOADING"
+      ],
+      "I-004": [
+        "INVALID_LOADING_TOKEN",
+        "LOADING_SESSION_INACTIVE",
+        "LOADING_SESSION_MISMATCH",
+        "LOADING_SESSION_REQUIRED"
+      ],
+      "E-011": [
+        "CHELLE_MACHINE_MISMATCH",
+        "CHELLE_NUMBER_MISMATCH",
+        "OFFLINE_RESERVATION_CONFLICT"
       ]
     }
   },

@@ -1,6 +1,6 @@
 # گراف دانش بخش عملیاتی — راهنمای ساختار و پرس‌وجو
 
-> **نسخه:** `0.2.0`؛ **baseline ممیزی:** `2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ **شاخهٔ اجرا:** `feat/jojo-graph-coach` بر پایهٔ `cbfcbede9aae036e5829f851b05380bc6b726bbe`
+> **نسخه:** `0.3.0`؛ **baseline ممیزی:** `2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ **شاخهٔ اجرا:** `feat/jojo-complete-coach` بر پایهٔ `824ec8af6cfb5251d71e51f73a002777ff1d65e2`
 > **فایل ماشین‌خوان:** [OPERATIONAL-KNOWLEDGE-GRAPH.json](OPERATIONAL-KNOWLEDGE-GRAPH.json)
 > **سازنده:** [graph/build_knowledge_graph.py](graph/build_knowledge_graph.py) — **اعتبارسنج:** [graph/validate_knowledge_graph.py](graph/validate_knowledge_graph.py)
 
@@ -14,18 +14,18 @@
 | `Domain` | ۹ | `domain:offline`، `domain:finance-boundary` |
 | `Page` | ۲۴ | ۲۱ تب + `page:login`، `page:loading-mobile`، `page:offline-pwa` |
 | `Workflow` | ۲۷ | `workflow:W-E01`، `workflow:W-O02` |
-| `Step` | ۱۸ | ۵ گام سالن + ۴ گام چله + ۴ گام گره + ۵ گام نخ سالن |
+| `Step` | ۳۱ | گام‌های سالن، چله، گره، نخ سالن، ضایعات، فرمول و فاکتور خروج (۵+۴+۴+۵+۴+۴+۵) |
 | `State` | ۲۵ | ۱۶ ذخیره‌شده/تغییرپذیر + ۹ وضعیت مشتق |
 | `Route` | ۶۸ | `route:/api/salon`، `route:/api/operational-supervisor/evaluate` |
-| `Function` | ۲۳۸ | `function:salon`، `function:supervisorEvaluate` |
+| `Function` | ۲۴۴ | `function:salon`، `function:supervisorEvaluate` |
 | `Permission` | ۲۶ | ۱۹ منوی واقعی + ۷ دسترسی غیرمنویی |
 | `Table` | ۶۴ | ۵۰ جدول سرور + ۱۴ جدول SQLite مرورگر |
 | `Rule` | ۷۱ | ۷۰ قاعدهٔ کاتالوگ + `PILOT-EDIT-001` |
-| `Evaluator` | ۵ | `evaluator:salon-state`، `evaluator:coach-chel`، `evaluator:coach-gere`، `evaluator:coach-weft`، `evaluator:page-guide` |
-| `ReasonCode` | ۲۷ | `FACTS_UNAVAILABLE`، `WARP_SHORTAGE`، `OPEN_BEAM_MISSING`، `OWNER_MISMATCH_CONFIRM_REQUIRED` |
+| `Evaluator` | ۸ | ۷ ارزیاب زنده + `evaluator:page-guide`؛ افزوده: `evaluator:coach-waste`، `evaluator:coach-formula`، `evaluator:coach-outbound` |
+| `ReasonCode` | ۳۹ | `FACTS_UNAVAILABLE`، `WARP_SHORTAGE`، `OPEN_BEAM_MISSING`، `INVALID_WASTE_TYPE` |
 | `Gap` | ۵ | `gap:N-01` تا `gap:N-05` |
 | `Risk` | ۸ | `risk:R-01` تا `risk:R-08` |
-| **کل** | **۶۱۶** | **۱٬۱۲۲ یال** |
+| **کل** | **۶۵۰** | **۱٬۱۷۳ یال** |
 
 ضبط روایت‌محور و توضیح هر دامنه/ریسک/شکاف در [OPERATIONAL-360-VIEW.fa.md](OPERATIONAL-360-VIEW.fa.md) است.
 
@@ -63,8 +63,9 @@
 - `edge.type` باید در `edge_types` تعریف شده باشد؛ از `requires_permission` و `uses_route` تا `reads_table`، `writes_table`، `transitions_to`، `emits_reason` و `affects_table`.
 - `certainty` فقط سطح شاهد این رابطه است، نه مجوز کسب‌وکار. رابطه‌های استخراج‌شده از نقشهٔ فاز صفر ممکن است `HIGH` باشند ولی هنوز تصویب مدیر نداشته باشند.
 - ارزیاب زندهٔ سالن: `evaluator:salon-state` با `rule_set_version = jojo-guide-pilot-0.1.0` و `surface = salon`؛ راهنمای صفحات: `evaluator:page-guide` با `jojo-page-guide-0.1.0`.
-- سه مربی زندهٔ جدید: `evaluator:coach-chel` (surface `chelle`, workflow `W-B02`)، `evaluator:coach-gere` (`gere`, `W-C01`)، `evaluator:coach-weft` (`nakh-salon`, `W-D01`)؛ همه با `rule_set_version = jojo-coach-0.1.0` و `mode = coach-readonly`. هر سه از یک endpoint `POST /api/operational-supervisor/evaluate` استفاده می‌کنند. سالن هم از همین endpoint قابل ارزیابی است.
-- ۱۹ شناسهٔ قاعدهٔ فعال در مجموع چهار ارزیاب: ۸ قاعدهٔ پایلوت سالن (`E-001..E-006`, `G-002`, `PILOT-EDIT-001`) + `B-001..B-003`, `B-008`, `C-001`, `C-002`, `D-001..D-004`, `D-008` (با هم‌پوشانی `E-002`, `G-002`, `PILOT-EDIT-001`). ۲۸ یال `active_in_pilot` وضعیت فعال‌بودن هر قاعده را به تفکیک ارزیاب ثبت می‌کند. سایر قواعد **فقط کاتالوگ/پیشنهاد**اند.
+- شش مربی زندهٔ `jojo-coach-0.1.0` با `mode = coach-readonly` (همه روی یک `POST /api/operational-supervisor/evaluate`):
+  `coach-chel` (`chelle`, `W-B02`)، `coach-gere` (`gere`, `W-C01`)، `coach-weft` (`nakh-salon`, `W-D01`)، `coach-waste` (`waste`, `W-E02`, صفحهٔ `consumption`)، `coach-formula` (`formulas`, `W-E03`) و `coach-outbound` (`out-invoice`, `W-I01`). سالن (`salon`, `W-E01`) با `evaluator:salon-state` و نسخهٔ `jojo-guide-pilot-0.1.0` هم از همین endpoint ارزیابی می‌شود.
+- ۲۵ شناسهٔ قاعدهٔ فعال در مجموع هفت ارزیاب: ۸ قاعدهٔ پایلوت سالن (`E-001..E-006`, `G-002`, `PILOT-EDIT-001`) + `B-001..B-003`, `B-008`, `C-001`, `C-002`, `D-001..D-004`, `D-008`, `E-008`, `E-011`, `I-001..I-004` (با هم‌پوشانی‌ها). ۴۴ یال `active_in_pilot` وضعیت فعال‌بودن هر قاعده را به تفکیک ارزیاب ثبت می‌کند. سایر قواعد **فقط کاتالوگ/پیشنهاد**اند.
 - `gap:N-*`ها عمداً در گراف می‌مانند تا ناظر در جای نامعلوم «نمی‌دانم» بگوید.
 
 ## 3. هفت پرس‌وجوی نمونه
@@ -86,9 +87,12 @@ page:chelle --offered_by--> evaluator:coach-chel --evaluates_workflow--> workflo
 page:gere --offered_by--> evaluator:coach-gere --evaluates_workflow--> workflow:W-C01
 page:nakh-salon --offered_by--> evaluator:coach-weft --evaluates_workflow--> workflow:W-D01
 page:salon --offered_by--> evaluator:salon-state --evaluates_workflow--> workflow:W-E01
+page:consumption --offered_by--> evaluator:coach-waste --evaluates_workflow--> workflow:W-E02
+page:formulas --offered_by--> evaluator:coach-formula --evaluates_workflow--> workflow:W-E03
+page:out-invoice --offered_by--> evaluator:coach-outbound --evaluates_workflow--> workflow:W-I01
 ```
 
-نتیجه: چهار سطح/چهار ارزیاب/۱۸ گام در گراف؛ هر ارزیاب فقط قاعده‌های `active_in_pilot` خودش را اجرا می‌کند. `PILOT-EDIT-001` صریحاً حالت ویرایش هر چهار سطح را `UNKNOWN` می‌کند. بقیهٔ ۱۷ تب از `evaluator:page-guide` توضیح ثابت می‌گیرند؛ هنوز ادعای زنده برای آن‌ها نمی‌شود.
+نتیجه: هفت سطح/هفت ارزیاب زنده (+۱ راهنمای صفحه)/۳۱ گام در گراف؛ هر ارزیاب فقط قاعده‌های `active_in_pilot` خودش را اجرا می‌کند. شش سطح (همه به‌جز فرمول) در حالت ویرایش با `PILOT-EDIT-001` صریحاً `UNKNOWN` می‌دهند؛ فرمول ویرایش را با همان قاعده‌های درصد/scope بررسی می‌کند. ۱۴ تب دیگر از `evaluator:page-guide` توضیح ثابت می‌گیرند.
 
 ### ۳.۳ «برای ثبت طاقه چه چیزهایی باید هم‌زمان درست باشند؟»
 
@@ -144,12 +148,12 @@ module:operational --has_gap--> gap:N-01 | gap:N-03 | gap:N-04
 
 - یکتا بودن `id` گره‌ها و `(from,type,to)` یال‌ها؛
 - نبود یال آویزان و نبود نوع یال خارج از legend؛
-- تطابق تعداد گره‌ها با `counts` و با ترکیب انتظاری (۲۱ تب، ۶۸ route، ۶۴ جدول، ۲۷ گردش، ۷۱ قاعده، ۲۵ وضعیت، ۱۸ گام، ۵ ارزیاب، ۵ شکاف، ۸ ریسک)؛
+- تطابق تعداد گره‌ها با `counts` و با ترکیب انتظاری (۲۱ تب، ۶۸ route، ۶۴ جدول، ۲۷ گردش، ۷۱ قاعده، ۲۵ وضعیت، ۳۱ گام، ۸ ارزیاب، ۵ شکاف، ۸ ریسک)؛
 - پوشش راهنمای صفحه برای هر ۲۱ تب؛ وجود route برای هر صفحه؛ تعریف مجوز برای هر route؛ دامنه برای هر قاعده؛
-- وجود حداقل یک edge شاهد برای هر گردش؛ اتصال ruleهای پیاده‌شده به ارزیاب‌های متناظر؛ ارائهٔ هر چهار ارزیاب زنده از صفحهٔ مربوط؛
-- صحت ۱۰۹ ردیف manifest: وجود فایل، SHA-256 و تعداد خطوط.
+- وجود حداقل یک edge شاهد برای هر گردش؛ اتصال ruleهای پیاده‌شده به ارزیاب‌های متناظر؛ ارائهٔ هر هفت ارزیاب زنده از صفحهٔ مربوط؛
+- صحت ۱۱۲ ردیف manifest: وجود فایل، SHA-256 و تعداد خطوط.
 
-اجرای فعلی: **PASS** روی ۶۱۶ گره، ۱٬۱۲۲ یال و ۳۴٬۳۳۵ خط متن در ۱۰۹ فایل.
+اجرای فعلی: **PASS** روی ۶۵۰ گره، ۱٬۱۷۳ یال و ۳۵٬۲۷۴ خط متن در ۱۱۲ فایل.
 
 ## 5. آنچه گراف نیست
 
