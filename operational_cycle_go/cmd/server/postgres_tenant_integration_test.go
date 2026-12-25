@@ -170,4 +170,59 @@ func TestPostgresOperationalTenantIsolation(t *testing.T) {
 	if returnedAt == "" || returnedChelle != "CH-TEST" {
 		t.Fatalf("empty beam return was not linked: returned_at=%q chelle=%q", returnedAt, returnedChelle)
 	}
+
+	// The manager discrepancy endpoint must only read rejected receipts from the
+	// active tenant schema. Insert one marker row into tenant one and ensure it
+	// never appears when the same manager request is served for tenant two.
+	const markerUUID = "tenant-isolation-rejected-0001"
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := application.exec(`INSERT INTO offline_sync_receipts
+		(client_uuid,entity_type,device_id,username,status,server_id,error_code,error_message,payload_hash,created_at,updated_at)
+		VALUES (?,?,?,?,?,NULL,?,?,?,?,?)`,
+		markerUUID, offlineEntityProductionRoll, "tenant-isolation-device", "tenant-one-user", "rejected",
+		"TENANT_TEST", "tenant isolation fixture", "tenant-isolation-hash", now, now); err != nil {
+		t.Fatal(err)
+	}
+	sessionFor := func(name, schema string) *http.Cookie {
+		recorder := httptest.NewRecorder()
+		if err := application.createSession(recorder, httptest.NewRequest(http.MethodPost, "/", nil),
+			sessionInfo{UserID: 1, Username: name, Role: "manager", Schema: schema}); err != nil {
+			t.Fatal(err)
+		}
+		return recorder.Result().Cookies()[0]
+	}
+	rejectedMarkers := func(name string, cookie *http.Cookie) (int, bool) {
+		response := reservationCall(t, application.salonDiscrepancies, cookie,
+			http.MethodGet, "/api/offline-salon/discrepancies", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("discrepancy report for %s: %d %s", name, response.Code, response.Body.String())
+		}
+		var report struct {
+			Rejected []struct {
+				ClientUUID string `json:"client_uuid"`
+			} `json:"rejected_receipts"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range report.Rejected {
+			if row.ClientUUID == markerUUID {
+				return len(report.Rejected), true
+			}
+		}
+		return len(report.Rejected), false
+	}
+	cookieOne := sessionFor("tenant-one-manager", schemaOne)
+	_, markerVisibleInOne := rejectedMarkers("tenant one", cookieOne)
+	if !markerVisibleInOne {
+		t.Fatal("tenant one manager did not see its own rejected receipt marker")
+	}
+	cookieTwo := sessionFor("tenant-two-manager", schemaTwo)
+	if err := application.setSearchPath(schemaTwo); err != nil {
+		t.Fatal(err)
+	}
+	_, markerVisibleInTwo := rejectedMarkers("tenant two", cookieTwo)
+	if markerVisibleInTwo {
+		t.Fatal("rejected receipt leaked across the tenant boundary")
+	}
 }
