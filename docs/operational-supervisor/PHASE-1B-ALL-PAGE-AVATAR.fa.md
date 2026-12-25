@@ -67,8 +67,10 @@ GET /api/operational-supervisor/page-guide?tab=<sidebar-tab-id>
 | `operational_cycle_go/cmd/server/supervisor_pages_test.go` | جدید: ۴ تست کاتالوگ/دسترسی/محتوا/Portal |
 | `operational_cycle_go/cmd/server/main.go` | یک route جدید `page-guide` با `requireAuth` (بعد از مجوز صفحه در handler) |
 | `operational_cycle_go/web/src/JoJoPilot.jsx` | بازنویسی: آواتار تصویری، همهٔ صفحات، پنل مرکزی، انیمیشن و راهنمای صفحه |
+| `operational_cycle_go/web/src/JoJoHost.jsx` | جدید: پل کوچک بین App و JoJoPilot برای `onNavigate`/`visibleTabs` |
+| `operational_cycle_go/web/src/jojoBridge.js` | جدید: hookهای state/context/draft و `salonEmpty` برای کاهش حجم `App.jsx` |
 | `operational_cycle_go/web/src/assets/jojo-avatar.png` | جدید: تصویر دقیق ارسالی کاربر |
-| `operational_cycle_go/web/src/App.jsx` | فقط `tab={tab}` به JoJoPilot اضافه شد؛ draft/context قبلی حفظ شد |
+| `operational_cycle_go/web/src/App.jsx` | اتصال state/context/draft و `JoJoHost`؛ منطق hooks به `jojoBridge.js` منتقل شد |
 | `operational_cycle_go/web/src/style.css` | استایل پنل مرکزی، انیمیشن‌ها، آواتار و responsive/reduced-motion |
 | `docs/operational-supervisor/PHASE-1B-ALL-PAGE-AVATAR.fa.md` | همین مستند |
 | `docs/operational-supervisor/PROJECT-STATUS.fa.md` | وضعیت ادامه به‌روزرسانی شد |
@@ -80,10 +82,11 @@ GET /api/operational-supervisor/page-guide?tab=<sidebar-tab-id>
 - `go test ./cmd/server -run '^TestSupervisor' -count=1`: **PASS**، ۱۰ تست (۶ زندهٔ سالن + ۴ راهنمای صفحه/دسترسی).
 - `go test ./... -count=1` در `operational_cycle_go`: **PASS (exit 0)**؛ `cmd/legacysync` 1.458s، `cmd/server` 45.155s، `internal/factorylease` 0.958s؛ `cmd/importdb` بدون فایل تست.
 - `go vet ./cmd/server`: خروجی خطا نداشت؛ `gofmt -l` برای فایل‌های Go تغییرکرده خروجی نداشت.
-- `npm run build`: **موفق (exit 0)**؛ ۵۱۵ ماژول transform شد؛ خروجی `dist/assets/jojo-avatar-B6p3VZN_.png` (۲۸۶٫۵۲kB) نشان می‌دهد تصویر در bundle قرار گرفته؛ مدت build 12.64s. هشدارهای chunk بزرگ‌تر از 500kB و اسکریپت قدیمی `pwa/install.js` همچنان از پیش‌موجودند.
+- `npm run build`: **موفق (exit 0)**؛ ۵۱۷ ماژول transform شد؛ خروجی `dist/assets/jojo-avatar-B6p3VZN_.png` (۲۸۶٫۵۲kB) نشان می‌دهد تصویر در bundle قرار گرفته؛ مدت build 6.52s. هشدارهای chunk بزرگ‌تر از 500kB و اسکریپت قدیمی `pwa/install.js` همچنان از پیش‌موجودند.
 - `bash fw.sh verify`: **PASS، exit 0**.
 - `git diff --check`: **PASS**.
 - آزمون مرورگر واقعی/کلیک و اسکرین‌شات هنوز انجام نشده؛ build و تست API فقط شاهد فعلی‌اند.
+- CI اول در GitHub گارد `file-size` را شکست چون `App.jsx` با افزودن این اتصال به ۴٬۶۹۸ خط رسیده بود (سقف ۴٬۶۲۳). گارد را تغییر ندادم؛ hooks و اتصال React به `jojoBridge.js`/`JoJoHost.jsx` منتقل شد و `App.jsx` به ۴٬۶۱۷ خط رسید. پس از این اصلاح، build محلی با ۵۱۷ ماژول و تست‌ها دوباره PASS شدند.
 
 ## 7. محدودیت‌های صریح
 

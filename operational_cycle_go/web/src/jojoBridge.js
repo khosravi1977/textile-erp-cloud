@@ -1,0 +1,91 @@
+import { useEffect, useState } from 'react';
+
+export function salonEmpty() {
+  return { metr: '', weight: '', machine: '', kala_id: '', ham_pod: '', ham_chelle: '', shom_chelle: '', chelle_id: '', user: 'admin', tar_percent: 50, pod_percent: 50, skip_print: false };
+}
+
+export function initialSalonJojoState(salonDraft, emptyForm) {
+  const draft = (salonDraft && salonDraft.form) || {};
+  return {
+    form: { ...emptyForm, ...draft },
+    recent: draft.chelle_id ? [{
+      chelle_id: Number(draft.chelle_id),
+      shom_chelle: draft.shom_chelle || '',
+      hambaft: draft.ham_chelle || '',
+      restored: true,
+    }] : [],
+    podOptions: draft.ham_pod ? [{ hambaft: draft.ham_pod, restored: true }] : [],
+    formulaConfigured: Boolean(salonDraft && salonDraft.formulaConfigured),
+    formulaSource: String((salonDraft && salonDraft.formulaSource) || ''),
+  };
+}
+
+// Keeps the read-only guide's in-memory draft/context at the app shell level
+// without growing the already-size-capped App.jsx file.
+export function useJoJoAppBridge(session) {
+  const [jojoContext, setJojoContext] = useState(null);
+  const [salonDraft, setSalonDraft] = useState(null);
+  useEffect(() => {
+    setJojoContext(null);
+    setSalonDraft(null);
+  }, [session]);
+  return { jojoContext, setJojoContext, salonDraft, setSalonDraft };
+}
+
+export function useSalonJojoBridge({
+  form, editing, formulaConfigured, formulaSource, salonDraft,
+  onSalonDraft, onJojoContext, api, setRecent, setPodOptions,
+}) {
+  useEffect(() => {
+    if (editing || typeof onSalonDraft !== 'function') return;
+    onSalonDraft({ form, formulaConfigured, formulaSource });
+  }, [form, formulaConfigured, formulaSource, editing, onSalonDraft]);
+
+  useEffect(() => {
+    if (typeof onJojoContext !== 'function') return;
+    onJojoContext({
+      machine: form.machine || '',
+      chelle_id: Number(form.chelle_id || 0),
+      kala_id: Number(form.kala_id || 0),
+      ham_chelle: form.ham_chelle || '',
+      ham_pod: form.ham_pod || '',
+      shom_chelle: form.shom_chelle || '',
+      weight: Number(form.weight || 0),
+      metr: Number(form.metr || 0),
+      tar_percent: Number(form.tar_percent || 0),
+      pod_percent: Number(form.pod_percent || 0),
+      formula_confirmed: formulaConfigured,
+      editing_id: editing ? Number(form.id || 0) : 0,
+    });
+  }, [onJojoContext, editing, form.id, form.machine, form.chelle_id, form.kala_id, form.ham_chelle, form.ham_pod, form.shom_chelle, form.weight, form.metr, form.tar_percent, form.pod_percent, formulaConfigured]);
+
+  useEffect(() => {
+    if (!salonDraft || !form.machine) return undefined;
+    let alive = true;
+    api(`/salon/recent-chelles/${encodeURIComponent(form.machine)}`).then(data => {
+      if (!alive) return;
+      const loaded = Array.isArray(data.items) ? data.items : [];
+      setRecent(previous => {
+        const merged = [...loaded];
+        previous.filter(item => item.restored).forEach(item => {
+          if (!merged.some(candidate => Number(candidate.chelle_id) === Number(item.chelle_id))) merged.unshift(item);
+        });
+        return merged;
+      });
+    }).catch(() => {});
+    if (form.chelle_id) {
+      api(`/salon/pod-options/${encodeURIComponent(form.machine)}/${encodeURIComponent(form.chelle_id)}`).then(data => {
+        if (!alive) return;
+        const loaded = Array.isArray(data.items) ? data.items : [];
+        setPodOptions(previous => {
+          const merged = [...loaded];
+          previous.filter(item => item.restored).forEach(item => {
+            if (!merged.some(candidate => candidate.hambaft === item.hambaft)) merged.unshift(item);
+          });
+          return merged;
+        });
+      }).catch(() => {});
+    }
+    return () => { alive = false; };
+  }, []);
+}
