@@ -556,6 +556,7 @@ function App() {
         <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={setJojoContext} salonDraft={salonDraft} onSalonDraft={setSalonDraft} />
         <JoJoPilot
           api={api}
+          tab={tab}
           context={tab === 'salon' ? jojoContext : null}
           canNavigate={(target) => visibleTabs.some(([id]) => id === target)}
           onNavigate={(target) => {

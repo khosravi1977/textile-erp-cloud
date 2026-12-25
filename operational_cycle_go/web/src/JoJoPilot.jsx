@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import jojoAvatar from './assets/jojo-avatar.png';
 
 const STATUS_LABELS = {
   ALLOW: 'از دید قواعد پایلوت مانعی دیده نشد',
@@ -36,6 +37,10 @@ function formatAsOf(value) {
   }
 }
 
+function errorMessage(err, fallback) {
+  return (err && typeof err.message === 'string' && err.message) || fallback;
+}
+
 function queryFromContext(context) {
   const params = new URLSearchParams();
   const entries = {
@@ -56,158 +61,268 @@ function queryFromContext(context) {
   return params;
 }
 
+function JoJoStepList({ steps }) {
+  if (!Array.isArray(steps) || steps.length === 0) return null;
+  return (
+    <ol className="jojo-steps" aria-label="مراحل گردش کار">
+      {steps.map((step) => (
+        <li key={step.key} className={`jojo-step is-${step.state}`}>
+          <span className="jojo-step-mark" aria-hidden="true">
+            {step.state === 'done' ? '✓' : step.state === 'current' ? '◉' : step.state === 'unknown' ? '?' : '○'}
+          </span>
+          <span>{step.label}</span>
+          <small>{STEP_LABELS[step.state] || step.state}</small>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function GuideList({ title, items, className = '' }) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return (
+    <section className={`jojo-guide-section ${className}`}>
+      <h3>{title}</h3>
+      <ul>
+        {items.map((item, index) => <li key={`${title}-${index}`}>{item}</li>)}
+      </ul>
+    </section>
+  );
+}
+
 /**
- * Read-only GUIDE pilot for the salon production-roll page.
+ * JoJo, the read-only operational guide.
+ * The assistant opens in the center of the viewport. It can explain every
+ * menu page, and only the salon page gets a live, document-based evaluation.
  * It never submits a form, mutates a document, or changes inventory.
  */
-export default function JoJoPilot({ api, context, onNavigate, canNavigate }) {
+export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }) {
   const [open, setOpen] = useState(false);
-  const [state, setState] = useState({ loading: false, evaluation: null, error: '' });
-  const contextKey = context ? JSON.stringify(context) : '';
+  const [guideState, setGuideState] = useState({ loading: true, response: null, error: '' });
+  const [evaluationState, setEvaluationState] = useState({ loading: false, evaluation: null, error: '' });
+  const [guideRetry, setGuideRetry] = useState(0);
+  const closeRef = useRef(null);
+  const openerRef = useRef(null);
+  const contextKey = tab === 'salon' && context ? JSON.stringify(context) : '';
 
   useEffect(() => {
-    if (!context) {
-      setState({ loading: false, evaluation: null, error: '' });
+    setOpen(false);
+    let alive = true;
+    setGuideState({ loading: true, response: null, error: '' });
+    api(`/operational-supervisor/page-guide?tab=${encodeURIComponent(tab)}`)
+      .then((response) => {
+        if (!alive) return;
+        if (!response || !response.guide || !Array.isArray(response.guide.steps_fa)) {
+          throw new Error('راهنمای این صفحه کامل نیست.');
+        }
+        setGuideState({ loading: false, response, error: '' });
+      })
+      .catch((err) => {
+        if (alive) setGuideState({ loading: false, response: null, error: errorMessage(err, 'امکان دریافت راهنمای این صفحه وجود ندارد.') });
+      });
+    return () => { alive = false; };
+  }, [tab, api, guideRetry]);
+
+  useEffect(() => {
+    if (tab !== 'salon' || !context) {
+      setEvaluationState({ loading: false, evaluation: null, error: '' });
       return undefined;
     }
     let alive = true;
     const timer = setTimeout(async () => {
       if (!alive) return;
-      setState({ loading: true, evaluation: null, error: '' });
+      setEvaluationState({ loading: true, evaluation: null, error: '' });
       try {
         const evaluation = await api(`/operational-supervisor/salon-state?${queryFromContext(context).toString()}`);
-        if (alive) setState({ loading: false, evaluation, error: '' });
+        if (alive) setEvaluationState({ loading: false, evaluation, error: '' });
       } catch (err) {
-        if (alive) setState({ loading: false, evaluation: null, error: err?.message || 'امکان دریافت وضعیت وجود ندارد.' });
+        if (alive) setEvaluationState({ loading: false, evaluation: null, error: errorMessage(err, 'امکان دریافت وضعیت وجود ندارد.') });
       }
     }, 350);
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [contextKey, api]);
+  }, [tab, contextKey, api]);
 
   useEffect(() => {
     if (!open) return undefined;
+    const previousFocus = document.activeElement;
     const onKeyDown = (event) => {
       if (event.key === 'Escape') setOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    if (closeRef.current) closeRef.current.focus();
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
+    };
   }, [open]);
 
-  if (!context) return null;
+  if (!tab) return null;
 
-  const evaluation = state.evaluation;
-  const globalStatus = evaluation?.global_status || (state.error ? 'UNKNOWN' : 'GUIDE');
+  const guide = guideState.response ? guideState.response.guide : null;
+  const evaluation = evaluationState.evaluation;
+  const hasError = Boolean(guideState.error || (tab === 'salon' && evaluationState.error));
+  const globalStatus = evaluation ? evaluation.global_status : (hasError ? 'UNKNOWN' : 'GUIDE');
   const tone = toneOf(globalStatus);
-  const closedTitle = state.loading && !evaluation
-    ? 'در حال بررسی وضعیت…'
-    : (evaluation?.summary_fa || (state.error ? 'وضعیت نامعلوم است.' : 'راهنمای عملیات'));
-  const primary = evaluation?.findings?.[0];
-  const otherFindings = evaluation?.findings?.slice(1) || [];
-  const nextAction = primary?.next_action;
-  const actionAllowed = nextAction && typeof canNavigate === 'function' && canNavigate(nextAction.tab);
-  const asOf = formatAsOf(evaluation?.as_of || '');
+  const pageTitle = guide ? guide.title_fa : 'راهنمای عملیات';
+  const statusLine = evaluation
+    ? (STATUS_LABELS[evaluation.global_status] || evaluation.global_status)
+    : (hasError ? 'وضعیت نامعلوم است' : 'راهنمای این صفحه');
+  const dynamicAction = evaluation && evaluation.findings && evaluation.findings[0]
+    ? evaluation.findings[0].next_action
+    : null;
+  const nextAction = dynamicAction || (guide && guide.next_action);
+  const actionAllowed = nextAction && nextAction.tab !== tab && typeof canNavigate === 'function' && canNavigate(nextAction.tab);
+  const dynamicAsOf = evaluation ? formatAsOf(evaluation.as_of) : '';
+  const guideAsOf = guideState.response ? formatAsOf(guideState.response.as_of) : '';
+
+  function openPanel() {
+    setOpen(true);
+  }
+
+  function closePanel() {
+    setOpen(false);
+  }
+
+  function goNext() {
+    if (!actionAllowed) return;
+    closePanel();
+    onNavigate(nextAction.tab);
+  }
 
   return (
     <>
       <button
+        ref={openerRef}
         type="button"
         className={`jojo-fab jojo-tone-${tone}`}
-        aria-label={`جوجو، سرپرست عملیات — ${STATUS_LABELS[globalStatus] || globalStatus}`}
+        aria-label={`جوجو، سرپرست هوشمند عملیات — ${statusLine}`}
+        aria-haspopup="dialog"
         aria-expanded={open}
-        title={closedTitle}
-        onClick={() => setOpen((value) => !value)}
+        title={statusLine}
+        onClick={openPanel}
       >
-        <span className="jojo-orb" aria-hidden="true">ج</span>
+        <span className="jojo-avatar-chip" aria-hidden="true">
+          <img src={jojoAvatar} alt="" />
+        </span>
         <span className="jojo-fab-label">جوجو</span>
         <span className="jojo-fab-dot" aria-hidden="true" />
       </button>
 
       {open && (
-        <aside className="jojo-panel" role="region" aria-label="پنل جوجو، سرپرست عملیات">
-          <header className="jojo-header">
-            <div className="jojo-identity">
-              <span className="jojo-orb small" aria-hidden="true">ج</span>
-              <div>
-                <strong>جوجو</strong>
-                <small>راهنمای آزمایشی · فقط خواندن</small>
+        <div
+          className="jojo-stage"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) closePanel(); }}
+        >
+          <section
+            className={`jojo-dialog jojo-tone-${tone}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="jojo-dialog-title"
+          >
+            <button
+              ref={closeRef}
+              type="button"
+              className="jojo-close"
+              onClick={closePanel}
+              aria-label="بستن راهنمای جوجو"
+            >×</button>
+
+            <header className="jojo-hero">
+              <div className="jojo-avatar-hero" aria-hidden="true">
+                <img src={jojoAvatar} alt="" />
               </div>
-            </div>
-            <button type="button" className="jojo-close" onClick={() => setOpen(false)} aria-label="بستن پنل جوجو">×</button>
-          </header>
+              <div className="jojo-hero-copy">
+                <span className="jojo-kicker">جوجو · سرپرست هوشمند عملیات</span>
+                <h2 id="jojo-dialog-title">{pageTitle}</h2>
+                <p>{guide ? guide.purpose_fa : (guideState.loading ? 'در حال آماده‌سازی راهنمای این صفحه…' : 'راهنمای این صفحه در دسترس نیست.')}</p>
+              </div>
+            </header>
 
-          <div className="jojo-context" aria-label="زمینهٔ صفحه">
-            سالن تولید — ثبت طاقه
-            {context.machine ? ` · ماشین ${context.machine}` : ''}
-            {context.chelle_id ? ` · چله ${context.chelle_id}` : ''}
-            {context.editing_id ? ' · حالت ویرایش' : ''}
-          </div>
-
-          <div className={`jojo-state jojo-tone-${tone}`}>
-            <span className="jojo-state-dot" aria-hidden="true" />
-            <strong>{state.loading ? 'در حال بررسی وضعیت…' : (STATUS_LABELS[globalStatus] || globalStatus)}</strong>
-          </div>
-
-          {state.error ? (
-            <p className="jojo-summary" role="status">امکان بررسی وضعیت وجود ندارد: {state.error} نتیجهٔ نامعلوم است؛ نه صفر و نه «انجام شد».</p>
-          ) : evaluation ? (
-            <>
-              <p className="jojo-summary" role="status">{evaluation.summary_fa}</p>
-
-              {Array.isArray(evaluation.flow_steps) && evaluation.flow_steps.length > 0 && (
-                <ol className="jojo-steps" aria-label="مراحل گردش کار">
-                  {evaluation.flow_steps.map((step) => (
-                    <li key={step.key} className={`jojo-step is-${step.state}`}>
-                      <span className="jojo-step-mark" aria-hidden="true">
-                        {step.state === 'done' ? '✓' : step.state === 'current' ? '◉' : step.state === 'unknown' ? '?' : '○'}
-                      </span>
-                      <span>{step.label}</span>
-                      <small>{STEP_LABELS[step.state] || step.state}</small>
-                    </li>
-                  ))}
-                </ol>
+            <div className="jojo-dialog-body">
+              {tab === 'salon' && (
+                <section className={`jojo-live jojo-tone-${tone}`} aria-label="وضعیت زندهٔ فرم سالن">
+                  <h3>وضعیت زندهٔ ثبت طاقه</h3>
+                  {evaluationState.loading && <p>در حال بررسی اسناد و موجودی…</p>}
+                  {evaluationState.error && <p role="status">امکان بررسی وضعیت وجود ندارد: {evaluationState.error} نتیجه نامعلوم است؛ نه صفر و نه «انجام شد».</p>}
+                  {evaluation && (
+                    <>
+                      <p className="jojo-live-summary" role="status">{evaluation.summary_fa}</p>
+                      <JoJoStepList steps={evaluation.flow_steps} />
+                      <p className="jojo-footnote">
+                        شاهد از اسناد همین شرکت در {dynamicAsOf || 'زمان نامعلوم'} · {evaluation.rule_set_version} · حالت {evaluation.mode}
+                      </p>
+                    </>
+                  )}
+                </section>
               )}
 
-              {nextAction && actionAllowed && (
-                <button type="button" className="jojo-action" onClick={() => onNavigate(nextAction.tab)}>
-                  {nextAction.label} ←
-                </button>
+              {guideState.loading && !guide && (
+                <div className="jojo-skeleton" aria-label="در حال بارگذاری راهنما"><span /><span /><span /></div>
               )}
 
-              {otherFindings.length > 0 && (
-                <details className="jojo-details">
-                  <summary>{otherFindings.length} نکتهٔ دیگر</summary>
+              {!guideState.loading && guideState.error && (
+                <section className="jojo-error-box" role="status">
+                  <p>راهنمای این صفحه دریافت نشد: {guideState.error}</p>
+                  <button type="button" onClick={() => setGuideRetry((value) => value + 1)}>تلاش دوباره</button>
+                </section>
+              )}
+
+              {guide && (
+                <>
+                  <section className="jojo-guide-section jojo-steps-guide">
+                    <h3>در این صفحه چه کاری انجام بدهم؟</h3>
+                    <ol>
+                      {guide.steps_fa.map((step, index) => <li key={`step-${index}`}>{step}</li>)}
+                    </ol>
+                  </section>
+                  <div className="jojo-guide-columns">
+                    <GuideList title="پیش‌نیازها" items={guide.prerequisites_fa} className="jojo-prerequisites" />
+                    <GuideList title="راهنمایی‌ها" items={guide.tips_fa} className="jojo-tips" />
+                  </div>
+                  {guide.warnings_fa && guide.warnings_fa.length > 0 && (
+                    <GuideList title="هشدارها" items={guide.warnings_fa} className="jojo-warnings" />
+                  )}
+
+                  {guide.sources && guide.sources.length > 0 && (
+                    <details className="jojo-details">
+                      <summary>منبع این راهنما</summary>
+                      <p>{guide.sources.join(' · ')}</p>
+                      <p className="jojo-footnote">آخرین بررسی صفحه: {guideAsOf || '—'} · {guideState.response.rule_set_version}</p>
+                    </details>
+                  )}
+                </>
+              )}
+
+              {evaluation && Array.isArray(evaluation.findings) && evaluation.findings.length > 0 && (
+                <details className="jojo-details" open={evaluation.findings.length === 1}>
+                  <summary>جزئیات یافته‌های زنده ({evaluation.findings.length})</summary>
                   <ul>
-                    {otherFindings.map((finding, index) => (
-                      <li key={`${finding.rule_id}-${index}`}>{finding.message_fa}</li>
+                    {evaluation.findings.map((finding, index) => (
+                      <li key={`${finding.rule_id}-${index}`}>
+                        <strong>{finding.message_fa}</strong>
+                        <small>{finding.rule_id} · {finding.reason_code} · {finding.decision}</small>
+                      </li>
                     ))}
                   </ul>
                 </details>
               )}
 
-              <details className="jojo-details">
-                <summary>چرا؟ و منبع</summary>
-                <dl className="jojo-evidence">
-                  <div><dt>وضعیت</dt><dd>{evaluation.rule_set_version} · {evaluation.mode}</dd></div>
-                  <div><dt>زمان شاهد</dt><dd>{asOf || '—'}</dd></div>
-                  {evaluation.findings?.map((finding, index) => (
-                    <div key={`${finding.rule_id}-evidence-${index}`}>
-                      <dt>{finding.rule_id}</dt>
-                      <dd>{finding.reason_code} · {finding.decision}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="jojo-footnote">
-                  این پنل تصمیم نهایی نیست و هیچ سندی ثبت، حذف یا اصلاح نمی‌کند. ثبت نهایی و اعتبارسنجی موجودی با همان فرم و سرور است.
-                </p>
-              </details>
-            </>
-          ) : (
-            <div className="jojo-skeleton" aria-hidden="true"><span /><span /><span /></div>
-          )}
-        </aside>
+              {actionAllowed && (
+                <button type="button" className="jojo-action" onClick={goNext}>
+                  {nextAction.label} ←
+                </button>
+              )}
+
+              <p className="jojo-footnote jojo-disclaimer">
+                جوجو فقط می‌بیند و راهنمایی می‌کند؛ هیچ سندی را ثبت، حذف یا اصلاح نمی‌کند و هیچ موجودی را تغییر نمی‌دهد.
+                تصمیم نهایی و اعتبارسنجی با همان فرم و سرور است.
+              </p>
+            </div>
+          </section>
+        </div>
       )}
     </>
   );

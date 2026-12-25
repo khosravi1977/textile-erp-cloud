@@ -1443,3 +1443,139 @@ tfoot.total-row td, tr.total-row td { background: rgba(51, 214, 159, 0.12); colo
 @media (prefers-reduced-motion: reduce) {
   .jojo-skeleton span { animation: none; }
 }
+
+/* JoJo all-page avatar + animated centered guide (read-only GUIDE). */
+.jojo-fab {
+  gap: 0.45rem;
+  padding: 0.28rem 0.68rem 0.28rem 0.32rem;
+  animation: jojo-bob 4s ease-in-out infinite;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+.jojo-avatar-chip {
+  width: 2.55rem;
+  height: 2.55rem;
+  border: 2px solid #7edcca;
+  border-radius: 50%;
+  background: #fff;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.jojo-avatar-chip img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.jojo-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  direction: rtl;
+  background: rgba(3, 9, 19, 0.8);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  animation: jojo-fade-in 0.22s ease-out both;
+}
+.jojo-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(780px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  border: 1px solid #406079;
+  border-radius: 1.35rem;
+  background: #101e33;
+  color: #e8f2ff;
+  box-shadow: 0 26px 90px #000e, 0 0 0 1px #8ce6d522 inset;
+  animation: jojo-arrive 0.52s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.jojo-hero {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+  padding: 1.35rem 1.6rem 1.05rem;
+  border-bottom: 1px solid #2c4862;
+  background: linear-gradient(135deg, #142c44 0%, #10243b 55%, #0c1a2e 100%);
+}
+.jojo-avatar-hero {
+  width: clamp(96px, 16vw, 152px);
+  aspect-ratio: 1;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 3px solid #79d9c5;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 6px #38c4b322, 0 12px 30px #0008;
+  animation: jojo-greeting 3.2s ease-in-out infinite;
+}
+.jojo-avatar-hero img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.jojo-hero-copy { min-width: 0; }
+.jojo-kicker { color: #7ce3cd; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.01em; }
+.jojo-hero-copy h2 { margin: 0.25rem 0 0.5rem; font-size: clamp(1.4rem, 2.7vw, 2rem); line-height: 1.4; }
+.jojo-hero-copy p { margin: 0; color: #c7daed; font-size: 0.92rem; line-height: 1.95; }
+.jojo-dialog-body {
+  display: grid;
+  gap: 0.85rem;
+  min-height: 0;
+  padding: 1rem 1.6rem 1.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.jojo-live {
+  padding: 0.85rem 0.9rem;
+  border: 1px solid #3a6580;
+  border-radius: 0.8rem;
+  background: #0b192c;
+}
+.jojo-live h3, .jojo-guide-section h3 { margin: 0 0 0.45rem; font-size: 0.98rem; color: #9cebdb; }
+.jojo-live-summary { margin: 0; line-height: 1.9; font-weight: 600; color: #f2f8ff; }
+.jojo-guide-section {
+  padding: 0.8rem 0.9rem;
+  border: 1px solid #2d4862;
+  border-radius: 0.8rem;
+  background: #0d1c30;
+}
+.jojo-guide-section > ol, .jojo-guide-section > ul { margin: 0; padding-inline-start: 1.15rem; color: #dbe8f7; line-height: 1.95; font-size: 0.88rem; }
+.jojo-guide-section li + li { margin-top: 0.28rem; }
+.jojo-guide-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
+.jojo-warnings { border-color: #7c5b38; background: #241d15; }
+.jojo-warnings h3 { color: #ffd19a; }
+.jojo-error-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid #94515d;
+  border-radius: 0.8rem;
+  background: #321b25;
+  color: #ffd9de;
+  line-height: 1.85;
+}
+.jojo-error-box p { margin: 0; }
+.jojo-error-box button { flex: 0 0 auto; }
+.jojo-details li small { display: block; margin-top: 0.15rem; color: #9fb8d6; font-size: 0.73rem; direction: ltr; unicode-bidi: embed; }
+.jojo-disclaimer { border-top: 1px solid #2a415b; padding-top: 0.65rem; }
+@keyframes jojo-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes jojo-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes jojo-greeting {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-5px) rotate(-1.5deg); }
+  50% { transform: translateY(0) rotate(0deg); }
+  75% { transform: translateY(-3px) rotate(1.5deg); }
+}
+@keyframes jojo-arrive {
+  from { opacity: 0.2; transform: translate(-36vw, 34vh) scale(0.25) rotate(-4deg); }
+  to { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); }
+}
+@media (max-width: 720px) {
+  .jojo-dialog { max-height: calc(100dvh - 20px); border-radius: 1rem; }
+  .jojo-stage { padding: 10px; }
+  .jojo-hero { align-items: flex-start; gap: 0.8rem; padding: 1rem 1rem 0.8rem; }
+  .jojo-avatar-hero { width: clamp(74px, 21vw, 98px); }
+  .jojo-dialog-body { padding: 0.8rem 1rem 1rem; }
+  .jojo-guide-columns { grid-template-columns: 1fr; }
+  .jojo-close { top: 0.5rem; left: 0.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jojo-fab, .jojo-avatar-hero, .jojo-dialog, .jojo-stage { animation: none !important; }
+}
