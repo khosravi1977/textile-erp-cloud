@@ -63,7 +63,7 @@ func (a *app) offlineSalonPresence(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "ثبت وضعیت برنامه انجام نشد")
 		return
 	}
-	if err := a.offlineSalonSaveQueueReport(input.SessionID, input.QueuePending, input.QueueSending, input.QueueRejected); err != nil {
+	if err := a.offlineSalonSaveQueueReport(input.SessionID, input.DeviceID, session.Username, input.QueuePending, input.QueueSending, input.QueueRejected); err != nil {
 		fail(w, http.StatusInternalServerError, "ثبت وضعیت صف برنامه انجام نشد")
 		return
 	}
@@ -96,19 +96,17 @@ func (a *app) offlineSalonSessions(w http.ResponseWriter, r *http.Request) {
 		if input.Action == "close_all" && input.SessionID == "" {
 			closeScope := "state IN ('open','paused')"
 			closeArgs := []any{session.Username}
-			blockArgs := []any{}
 			if !manager {
 				closeScope += " AND username=?"
 				closeArgs = append(closeArgs, session.Username)
-				blockArgs = append(blockArgs, session.Username)
 			}
-			blocked, err := a.offlineSalonQueueBlockedCount(closeScope, blockArgs)
+			blocked, err := a.offlineSalonQueueBlockedCount(session.Username, manager)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, "بررسی صف محلی پیش از پایان شیفت انجام نشد")
 				return
 			}
 			if blocked > 0 {
-				fail(w, http.StatusConflict, fmt.Sprintf("پایان شیفت مسدود است؛ %d نشست صف محلی بررسی‌نشده یا کد ردشده دارد", blocked))
+				fail(w, http.StatusConflict, fmt.Sprintf("پایان شیفت مسدود است؛ %d دستگاه صف محلی بررسی‌نشده یا کد ردشده دارد", blocked))
 				return
 			}
 			result, err := a.exec(`UPDATE offline_salon_sessions SET state='closed',stopped_by=? WHERE `+closeScope, closeArgs...)
@@ -168,7 +166,7 @@ func (a *app) offlineSalonSessions(w http.ResponseWriter, r *http.Request) {
 		rows, err := a.query(`SELECT s.session_id,s.device_id,s.username,s.last_seen_at,s.state,
 			COALESCE(q.pending,0),COALESCE(q.sending,0),COALESCE(q.rejected,0)
 			FROM offline_salon_sessions s
-			LEFT JOIN offline_salon_queue_reports q ON q.session_id=s.session_id
+			LEFT JOIN offline_salon_device_queue_reports q ON q.device_id=s.device_id
 			WHERE `+getScope+` ORDER BY s.last_seen_at DESC`, getArgs...)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, "دریافت وضعیت نشست‌ها انجام نشد")
@@ -211,8 +209,14 @@ func (a *app) offlineSalonSessions(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusInternalServerError, "خواندن نشست‌ها کامل نشد")
 			return
 		}
+		blockedDevices, err := a.offlineSalonBlockedQueueDevices(session.Username, manager)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, "خواندن گزارش صف دستگاه‌ها انجام نشد")
+			return
+		}
 		writeJSON(w, record{"success": true, "sessions": items, "manager": manager, "recent_devices": len(connected),
 			"stale_sessions": stale, "queue_blocked_sessions": queueBlocked,
+			"queue_blocked_device_count": len(blockedDevices), "queue_blocked_devices": blockedDevices,
 			"queue_pending_total": queuePending, "queue_rejected_total": queueRejected,
 			"window_seconds": int(offlinePresenceWindow.Seconds())})
 	default:
