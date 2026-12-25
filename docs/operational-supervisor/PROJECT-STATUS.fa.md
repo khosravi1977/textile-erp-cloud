@@ -1,8 +1,8 @@
 # وضعیت قابل ادامهٔ پروژه — JOJO / فاز صفر و پایلوت GUIDE
 
-> آخرین به‌روزرسانی: ۱۴۰۵/۱۰/۰۴ — ۲۵ دسامبر ۲۰۲۶
-> شاخهٔ مستندات فاز صفر: `jojo/phase0-workflow-discovery`؛ پایلوت سالن: `jojo/phase1-guide-pilot`؛ توسعهٔ فعلی (آواتار همه‌صفحه): `jojo/page-guide-avatar` (worktree مستقل)
-> Baseline نهایی: `2358cc1fd0a047301fa12b32226f8b43306317d2`؛ قبل از شروع، `main` محلی `9a9b19e` بود و در حین کار با PR #199 (فقط CSS سالن) به `2f641be` و سپس PR #200 (فقط افزودن تست PostgreSQL) به SHA نهایی رسید. این شاخه fast-forward شد؛ تغییر PR #200 فقط `postgres_tenant_integration_test.go` بود و خطوط شاهد عملیاتی را جابه‌جا نکرد.
+> آخرین به‌روزرسانی: ۱۴۰۵/۱۰/۰۵ — ۲۶ دسامبر ۲۰۲۶
+> شاخهٔ جاری (ممیزی ۳۶۰/گراف/طراحی ناظر): `docs/operational-360-knowledge-graph`؛ مستندات فاز صفر: `jojo/phase0-workflow-discovery`؛ پایلوت‌ها و اصلاحات قبلی: `jojo/phase1-guide-pilot`، `jojo/page-guide-avatar`، `jojo/avatar-overlap-fix`، `fix/pwa-install-sidebar` (worktree مستقل)
+> Baseline ممیزی جاری: `2f3b980ba26d60ae5da7f5918153390a29bbde1c` (پس از PRهای #202، #203 و #204). baseline اولیهٔ فاز صفر `2358cc1` بود؛ جریان‌های اصلی آن پس از تغییرات جوجو/آواتار/PWA دوباره بررسی شده‌اند.
 > **به‌روزرسانی ادامه (۲۵ دسامبر ۲۰۲۶):** پس از پیام «ادامه بده»، یک پایلوت محدود GUIDE فقط‌خواندنی برای «ثبت طاقهٔ جدید سالن تولید» ساخته و آزمون شد. جزئیات و محدودیت‌ها در `PHASE-1-GUIDE-PILOT.fa.md` است. Controller/BLOCK جدید، آزمون مرورگر واقعی، merge و deploy انجام نشده‌اند.
 > **به‌روزرسانی آواتار همه‌صفحه (۲۵ دسامبر ۲۰۲۶):** تصویر ربات ارسالی کاربر به‌عنوان آواتار جوجو اضافه شد؛ آواتار در هر ۲۱ تب منوی عملیات دیده می‌شود، با کلیک به پنل مرکزی انیمیشنی می‌رود و راهنمای هدف/گام‌ها/پیش‌نیازها/نکات/هشدارهای همان صفحه را نمایش می‌دهد. API راهنمای صفحه فقط‌خواندنی و وابسته به دسترسی همان تب است. جزئیات در `PHASE-1B-ALL-PAGE-AVATAR.fa.md`. فقط سالن وضعیت زندهٔ اسناد را دارد؛ بقیه راهنمای ثابت صفحه‌اند. Controller/نوشتن خودکار/merge/deploy همچنان انجام نشده است.
 
@@ -13,7 +13,7 @@
 | کشف Phase 0 | VERIFIED | محدود به شواهد کد؛ ۱۸ ردیف گردش/کنترل، ۱۰ خانواده، ۵ شکاف قابلیتی با وضعیت NOT_VERIFIED در نقشه. |
 | تأیید دانش عملیاتی مدیر | REVIEW_REQUIRED | هیچ جلسه/تأییدی در این اجرا انجام نشده و نباید وانمود شود. |
 | پیاده‌سازی Engine/Avatar/Controller | IN_PROGRESS | پایلوت GUIDE سالن + آواتار تصویری و راهنمای ۲۱ صفحه ساخته شد؛ Controller جدید/BLOCK/نوشتن خودکار هنوز ساخته نشده و تصویب کسب‌وکار باز است. |
-| کد عملیاتی / DB / Production | REVIEW_REQUIRED | فاز صفر docs-only بود؛ در شاخه‌های پایلوت، کد `cmd/server/supervisor*.go`، `main.go` (دو route خواندنی)، `web/src/JoJoPilot.jsx`، `App.jsx`، `style.css` و تصویر آواتار تغییر کرده‌اند. DB/migration/Production دست‌نخورده‌اند؛ merge/deploy نشده. |
+| کد عملیاتی / DB / Production | REVIEW_REQUIRED | کد پایلوت GUIDE/آواتار/PWA در PR #202، #203 و #204 پس از CI سبز merge و deploy شد. هیچ migration/تغییر schema در این کارها نبود. شاخهٔ جاری فقط مستندات ممیزی ۳۶۰/گراف/طراحی را اضافه می‌کند و کد عملیاتی را تغییر نمی‌دهد. |
 | `fw.sh verify` | VERIFIED | در فاز صفر و پس از پایلوت GUIDE اجرا شد و PASS بود (exit 0)؛ جزئیات در `PHASE-0-AUDIT-REPORT.fa.md` و `PHASE-1-GUIDE-PILOT.fa.md` ثبت شده است. |
 
 ### تفسیر واژه‌ها
@@ -55,8 +55,12 @@
 | `JOJO-IMPLEMENTATION-ROADMAP.fa.md` | VERIFIED | طراحی؛ G0..G4، پایلوت‌ها، معماری، rollback. |
 | `JOJO-AGENTIC-50-BENCHMARK.fa.md` | VERIFIED | تحقیق ثانویه؛ ۵۰ نمونه از کاتالوگ ثانویه، نه تست دست‌اول محصولات. |
 | `PHASE-0-AUDIT-REPORT.fa.md` | VERIFIED | گزارش نهایی قابل بازبینی، با تفکیک آنچه اجرا شد/نشد. |
-| `PHASE-1-GUIDE-PILOT.fa.md` | REVIEW_REQUIRED | پایلوت فقط‌خواندنی پیاده/آزمون شد؛ نیازمند بازبینی انسانی/کد و بدون merge/deploy. |
-| `PHASE-1B-ALL-PAGE-AVATAR.fa.md` | REVIEW_REQUIRED | آواتار تصویری همه‌صفحه و ۲۱ راهنمای صفحه؛ پیاده/آزمون شده، نیازمند بازبینی و بدون merge/deploy. |
+| `PHASE-1-GUIDE-PILOT.fa.md` | REVIEW_REQUIRED | پایلوت فقط‌خواندنی پیاده/آزمون شد؛ جزئیات استقرار در بخش ۹ همین فایل. |
+| `PHASE-1B-ALL-PAGE-AVATAR.fa.md` | REVIEW_REQUIRED | آواتار تصویری همه‌صفحه و ۲۱ راهنمای صفحه؛ اصلاح همپوشانی/PWA هم در بخش‌های ۹ و ۱۰ ثبت شده و در PR #202..#204 مستقر شد. |
+| `OPERATIONAL-360-VIEW.fa.md` | REVIEW_REQUIRED | نمای ۳۶۰ درجه از UI/API/داده/state/آفلاین/مالی/دسترسی؛ شواهد کد و ریسک‌ها. |
+| `OPERATIONAL-KNOWLEDGE-GRAPH.json` | REVIEW_REQUIRED | گراف نسخه‌دار `0.1.0`: ۵۸۱ گره و ۱٬۰۶۲ یال؛ منبع طراحی، نه داده Production. |
+| `KNOWLEDGE-GRAPH.fa.md` | REVIEW_REQUIRED | قرارداد گره/یال، نمونه پرس‌وجوها و محدودیت‌ها. |
+| `JOJO-GRAPH-GROUNDED-SUPERVISOR-DESIGN.fa.md` | REVIEW_REQUIRED | طراحی ناظر هوشمند گراف‌مدار، فازها و مرز ایمنی؛ هنوز پیاده‌سازی‌نشده. |
 
 ## 4. تصمیم‌های باز مورد نیاز قبل از هر کد
 
@@ -104,3 +108,21 @@
 - فقط «سالن تولید» وضعیت زنده را به شکل قبلی نشان می‌دهد؛ راهنمای ۲۱ صفحه ثابت است و ادعای وضعیت زنده برای دیگر صفحه‌ها ندارد.
 - نتیجهٔ آزمون‌ها: ۱۰ تست Supervisor (۶ سالن + ۴ راهنمای صفحه/دسترسی) PASS؛ `go test ./...` عملیاتی PASS؛ `npm run build` PASS (515 modules, تصویر در bundle)؛ `fw.sh verify` PASS. جزئیات در `PHASE-1B-ALL-PAGE-AVATAR.fa.md`.
 - مرزها: هنوز هیچ نوشتن/اصلاح/حذف/BLOCK جدیدی نیست؛ آواتار انیمیشن CSS دارد (به‌جای ویدئو/Lottie)؛ صفحهٔ ورود/بارگیری موبایل (خارج از تب‌ها) پوشش داده نشده؛ آزمون مرورگر واقعی انجام نشده.
+
+## 9. استقرار پایلوت‌ها و اصلاحات ظاهری (۲۵ دسامبر ۲۰۲۶)
+
+- PR #202: پایلوت GUIDE سالن + ۲۱ راهنمای صفحه + آواتار تصویری/انیمیشنی همه‌صفحه. main merge commit `3e1435774cb0369186809907bad84017686e9c16`.
+- پس از CI، گارد `file-size` به‌دلیل رسیدن `App.jsx` به ۴٬۶۹۸ خط شکست؛ گارد ضعیف نشد و منطق React به `jojoBridge.js`/`JoJoHost.jsx` منتقل شد و `App.jsx` به ۴٬۶۱۷ خط برگشت.
+- PR #203: آواتار بالاتر از دکمهٔ نصب قرار گرفت تا زیر آن پنهان نشود؛ main merge `7ecb8966cb6ffb0e06e899dfc0ffd9edbd6bb039`.
+- بررسی بعدی نشان داد دکمهٔ «نصب این بخش روی دستگاه» متعلق به خود برنامه است، نه Chrome؛ اسکریپت `portal_server/pwa.go` آن را `fixed` با z-index بالا تزریق می‌کرد. PR #204 آن را به انتهای سایدبار دو برنامهٔ عملیاتی و مالی (`#viora-pwa-install-slot`) منتقل کرد و استثنای ۹۶px آواتار حذف شد؛ main merge `2f3b980ba26d60ae5da7f5918153390a29bbde1c`.
+- `publish-images` و `deploy-vps` هر سه بار موفق شدند؛ health عملیاتی روی `textileerp.ir` بعد از استقرار `200` بود. در پنجرهٔ Chrome کاربر، آواتار بازشدن پنل مرکزی و دکمهٔ نصب در انتهای سایدبار زنده بررسی شد.
+- هیچ migration/DB/controller/BLOCK جدیدی اضافه نشد.
+
+## 10. ممیزی ۳۶۰، گراف دانش و طراحی ناظر هوشمند (۲۶ دسامبر ۲۰۲۶)
+
+- شاخه: `docs/operational-360-knowledge-graph` از `origin/main = 2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ تغییرات این مرحله فقط docs/graph هستند.
+- دامنه: ۲۱ تب + سه سطح خارج از منو، ۶۷ route، ۶۴ جدول (۵۰ سرور + ۱۴ SQLite مرورگر)، ۲۷ گردش (۱۸ هسته + ۹ پشتیبان)، ۷۰ قاعدهٔ کاتالوگ + ۱ قاعدهٔ پایلوت، ۸ شناسهٔ قاعدهٔ پیاده‌شده، ۵ شکاف، ۸ ریسک.
+- گراف: ۵۸۱ گره و ۱٬۰۶۲ یال؛ شامل Route/Function/Permission/Table/Workflow/State/Rule/Step/Evaluator/Gap/Risk. اعتبارسنجی: بدون یال آویزان، پوشش ۲۱ صفحه، ۶۷ route، ۶۴ جدول و ۲۵ وضعیت (۱۶ ذخیره‌شده + ۹ مشتق).
+- پوشش منبع: `SOURCE-REVIEW-MANIFEST.csv` برای ۱۰۷ فایل متن تولیدی با SHA-256 و ۳۳٬۴۵۴ خط. این manifest مبنای بازتولیدپذیری است؛ فایل‌های تست جداگانه شاهد رفتارند.
+- طراحی ناظر: `JOJO-GRAPH-GROUNDED-SUPERVISOR-DESIGN.fa.md`؛ معماری گراف‌مدار + ObservationSnapshot + RuleEvaluator قطعی + Explanation Composer + لایهٔ اختیاری LLM بدون اختیار تصمیم + فازهای B0..E. هیچ کد ناظر جدیدی در این مرحله پیاده نشده است.
+- تصمیم‌های D-01..D-08 و محدودیت‌های N-01..N-05 همچنان باز و `REVIEW_REQUIRED`/`NOT_VERIFIED` هستند؛ گراف آن‌ها را به‌عنوان شکاف/ریسک حفظ کرده است.

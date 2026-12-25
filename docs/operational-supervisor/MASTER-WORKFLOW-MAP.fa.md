@@ -23,7 +23,7 @@
 
 | لایه | محل واقعی | یافتهٔ اصلی |
 |---|---|---|
-| منوی عملیاتی | `operational_cycle_go/web/src/App.jsx:44-78` | تب‌های عملیاتی از `formulas` تا `out-invoice` و `expenses`؛ `reports` فعلاً تقریباً placeholder است (`App.jsx:1982-1990`). |
+| منوی عملیاتی | `operational_cycle_go/web/src/App.jsx` | در baseline فعلی `2f3b980`، منو ۲۱ تب دارد و `reports` صفحهٔ واقعی `ReportsPro2` است (`App.jsx:3346`)؛ یادداشت قدیمی «placeholder» در snapshot فاز صفر دیگر معتبر نیست. |
 | Backend عملیاتی | `operational_cycle_go/cmd/server/main.go:507-565` | `http.ServeMux` و `requireMenu`؛ handlerهای عملیاتی در همان فایل و فایل‌های `cmd/server/*.go` هستند. |
 | دادهٔ عملیاتی | `operational_cycle_go/cmd/server/main.go:720-870` | DDL/ALTER در `migrate()`؛ PostgreSQL برای هر مستأجر schema جدا (`main.go:333-415`) و SQLite برای توسعه/ورود داده. |
 | سالن آفلاین | `operational_cycle_go/offline_salon_web/` + `cmd/server/offline_salon_*.go` | فقط ثبت `production_roll` آفلاین، با SQLite WASM، Outbox، lease کد، رزرو پود و نشست دستگاه. |
