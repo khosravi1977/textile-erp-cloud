@@ -21,16 +21,18 @@ const STATUS_TONE = {
   UNKNOWN: 'unknown',
   BLOCK: 'block',
 };
-const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'waste', 'formulas', 'out-invoice'];
+const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'consumption', 'formulas', 'out-invoice'];
 const LIVE_TITLES = {
   salon: 'وضعیت زندهٔ ثبت طاقه',
   chelle: 'وضعیت زندهٔ ثبت چله',
   gere: 'وضعیت زندهٔ ثبت گره',
   'nakh-salon': 'وضعیت زندهٔ تخصیص پود',
-  waste: 'ضایعات',
+  consumption: 'ضایعات',
   formulas: 'فرمول',
   'out-invoice': 'فاکتور خروج',
 };
+const SURFACE_BY_TAB = { consumption: 'waste' };
+function liveSurfaceForTab(tab) { return SURFACE_BY_TAB[tab] || tab; }
 
 function toneOf(status) {
   return STATUS_TONE[status] || 'unknown';
@@ -94,7 +96,8 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const [guideRetry, setGuideRetry] = useState(0);
   const closeRef = useRef(null);
   const openerRef = useRef(null);
-  const contextKey = context && context.surface === tab ? JSON.stringify(context) : '';
+  const evaluationSurface = liveSurfaceForTab(tab);
+  const contextKey = context && context.surface === evaluationSurface ? JSON.stringify(context) : '';
 
   useEffect(() => {
     setOpen(false);
@@ -115,7 +118,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   }, [tab, api, guideRetry]);
 
   useEffect(() => {
-    if (!LIVE_TABS.includes(tab) || !context || context.surface !== tab) {
+    if (!LIVE_TABS.includes(tab) || !context || context.surface !== evaluationSurface) {
       setEvaluationState({ loading: false, evaluation: null, error: '' });
       return undefined;
     }
@@ -124,7 +127,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
       if (!alive) return;
       setEvaluationState({ loading: true, evaluation: null, error: '' });
       try {
-        const evaluation = await api('/operational-supervisor/evaluate', { method: 'POST', body: { surface: tab, draft: context } });
+        const evaluation = await api('/operational-supervisor/evaluate', { method: 'POST', body: { surface: evaluationSurface, draft: context } });
         if (alive) setEvaluationState({ loading: false, evaluation, error: '' });
       } catch (err) {
         if (alive) setEvaluationState({ loading: false, evaluation: null, error: errorMessage(err, 'امکان دریافت وضعیت وجود ندارد.') });
@@ -134,7 +137,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
       alive = false;
       clearTimeout(timer);
     };
-  }, [tab, contextKey, api]);
+  }, [tab, evaluationSurface, contextKey, api]);
 
   useEffect(() => {
     if (!open) return undefined;
