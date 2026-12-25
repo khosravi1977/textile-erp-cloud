@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import SalonSessions from './SalonSessions.jsx';
 import SalonReconciliation from './SalonReconciliation.jsx';
+import SalonDiscrepancies from './SalonDiscrepancies.jsx';
 
 const number = value => value == null ? '—' : new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 3 }).format(value);
 
@@ -49,6 +50,7 @@ export default function SalonCoordinator({ api }) {
     </div>
     {open && <div id="salon-coordination" className="salon-coordinator-body">
       <SalonSessions api={api} />
+      <SalonDiscrepancies api={api} />
       <p>کد رزروشده، تولید قطعی نیست. کدهای هنوز دریافت‌نشده تا تعیین تکلیف شعبه به دستگاه دیگری واگذار نمی‌شوند.</p>
       <button type="button" onClick={refresh} disabled={loading}>{loading ? 'در حال بررسی...' : 'بررسی دوباره'}</button>
       {error && <p role="alert">{error}</p>}
