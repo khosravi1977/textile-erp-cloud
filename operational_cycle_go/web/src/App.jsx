@@ -15,6 +15,7 @@ import { normalizeNumericInput } from './numericInput.js';
 import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPodOptions.js';
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
+import JoJoPilot from './JoJoPilot.jsx';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -194,6 +195,10 @@ function App() {
 
   });
 
+  const [jojoContext, setJojoContext] = useState(null);
+
+  const [salonDraft, setSalonDraft] = useState(null);
+
 
 
   const refreshLookups = async () => {
@@ -230,6 +235,11 @@ function App() {
 
     setLookups({});
 
+  }, [session]);
+
+  useEffect(() => {
+    setJojoContext(null);
+    setSalonDraft(null);
   }, [session]);
 
   useEffect(() => {
@@ -543,7 +553,15 @@ function App() {
           </div>
         )}
 
-        <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} />
+        <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={setJojoContext} salonDraft={salonDraft} onSalonDraft={setSalonDraft} />
+        <JoJoPilot
+          api={api}
+          context={tab === 'salon' ? jojoContext : null}
+          canNavigate={(target) => visibleTabs.some(([id]) => id === target)}
+          onNavigate={(target) => {
+            if (visibleTabs.some(([id]) => id === target)) setTab(target);
+          }}
+        />
 
       </main>
 
@@ -555,7 +573,7 @@ function App() {
 
 
 
-function ActiveTab({ tab, lookups, notify, refreshLookups }) {
+function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonDraft, onSalonDraft }) {
 
   switch (tab) {
 
@@ -572,7 +590,7 @@ function ActiveTab({ tab, lookups, notify, refreshLookups }) {
 
     case 'nakh-salon': return <NakhSalon lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
 
-    case 'salon': return <Salon lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'salon': return <Salon lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} salonDraft={salonDraft} onSalonDraft={onSalonDraft} />;
 
     case 'formulas': return <MachineFormulas notify={notify} />;
 
@@ -1250,15 +1268,22 @@ function NakhSalon({ lookups, notify, refreshLookups }) {
 
 
 
-function Salon({ lookups, notify, refreshLookups }) {
+function Salon({ lookups, notify, refreshLookups, onJojoContext, salonDraft, onSalonDraft }) {
 
-  const [recent, setRecent] = useState([]);
+  const savedDraftForm = (salonDraft && salonDraft.form) || {};
 
-  const [podOptions, setPodOptions] = useState([]);
+  const [recent, setRecent] = useState(() => savedDraftForm.chelle_id ? [{
+    chelle_id: Number(savedDraftForm.chelle_id),
+    shom_chelle: savedDraftForm.shom_chelle || '',
+    hambaft: savedDraftForm.ham_chelle || '',
+    restored: true,
+  }] : []);
+
+  const [podOptions, setPodOptions] = useState(() => savedDraftForm.ham_pod ? [{ hambaft: savedDraftForm.ham_pod, restored: true }] : []);
 
   const [nextId, setNextId] = useState('');
 
-  const [form, setForm] = useState(salonEmpty());
+  const [form, setForm] = useState(() => ({ ...salonEmpty(), ...(salonDraft && salonDraft.form ? salonDraft.form : {}) }));
 
   const [items, setItems] = useState([]);
   const salonFormRef = useRef(null);
@@ -1271,9 +1296,9 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   const [formulaLoading, setFormulaLoading] = useState(false);
 
-  const [formulaConfigured, setFormulaConfigured] = useState(false);
+  const [formulaConfigured, setFormulaConfigured] = useState(Boolean(salonDraft && salonDraft.formulaConfigured));
 
-  const [formulaSource, setFormulaSource] = useState('');
+  const [formulaSource, setFormulaSource] = useState(String((salonDraft && salonDraft.formulaSource) || ''));
 
   const [saving, setSaving] = useState(false);
 
@@ -1282,6 +1307,59 @@ function Salon({ lookups, notify, refreshLookups }) {
   const [labelHeader, setLabelHeader] = useState(DEFAULT_LABEL_HEADER);
 
   const [savingLabelHeader, setSavingLabelHeader] = useState(false);
+
+  useEffect(() => {
+    if (editing || typeof onSalonDraft !== 'function') return;
+    onSalonDraft({ form, formulaConfigured, formulaSource });
+  }, [form, formulaConfigured, formulaSource, editing, onSalonDraft]);
+
+  useEffect(() => {
+    if (typeof onJojoContext !== 'function') return;
+    onJojoContext({
+      machine: form.machine || '',
+      chelle_id: Number(form.chelle_id || 0),
+      kala_id: Number(form.kala_id || 0),
+      ham_chelle: form.ham_chelle || '',
+      ham_pod: form.ham_pod || '',
+      shom_chelle: form.shom_chelle || '',
+      weight: Number(form.weight || 0),
+      metr: Number(form.metr || 0),
+      tar_percent: Number(form.tar_percent || 0),
+      pod_percent: Number(form.pod_percent || 0),
+      formula_confirmed: formulaConfigured,
+      editing_id: editing ? Number(form.id || 0) : 0,
+    });
+  }, [onJojoContext, editing, form.id, form.machine, form.chelle_id, form.kala_id, form.ham_chelle, form.ham_pod, form.shom_chelle, form.weight, form.metr, form.tar_percent, form.pod_percent, formulaConfigured]);
+
+  useEffect(() => {
+    if (!salonDraft || !form.machine) return undefined;
+    let alive = true;
+    api(`/salon/recent-chelles/${encodeURIComponent(form.machine)}`).then(data => {
+      if (!alive) return;
+      const loaded = Array.isArray(data.items) ? data.items : [];
+      setRecent(previous => {
+        const merged = [...loaded];
+        previous.filter(item => item.restored).forEach(item => {
+          if (!merged.some(candidate => Number(candidate.chelle_id) === Number(item.chelle_id))) merged.unshift(item);
+        });
+        return merged;
+      });
+    }).catch(() => {});
+    if (form.chelle_id) {
+      api(`/salon/pod-options/${encodeURIComponent(form.machine)}/${encodeURIComponent(form.chelle_id)}`).then(data => {
+        if (!alive) return;
+        const loaded = Array.isArray(data.items) ? data.items : [];
+        setPodOptions(previous => {
+          const merged = [...loaded];
+          previous.filter(item => item.restored).forEach(item => {
+            if (!merged.some(candidate => candidate.hambaft === item.hambaft)) merged.unshift(item);
+          });
+          return merged;
+        });
+      }).catch(() => {});
+    }
+    return () => { alive = false; };
+  }, []);
 
 
 
