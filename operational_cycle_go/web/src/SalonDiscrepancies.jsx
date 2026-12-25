@@ -20,7 +20,7 @@ export default function SalonDiscrepancies({ api }) {
     setError('');
     try {
       const result = await api('/offline-salon/discrepancies');
-      if (result?.version !== 1 || !Array.isArray(result.rejected_receipts) || !Array.isArray(result.queue_blocked_devices) || !Array.isArray(result.stock_discrepancies)) {
+      if (result?.version !== 1 || !Array.isArray(result.rejected_receipts) || !Array.isArray(result.queue_blocked_devices) || !Array.isArray(result.stock_discrepancies) || !Array.isArray(result.revoked_lease_discrepancies)) {
         throw new Error('گزارش مغایرت‌ها کامل دریافت نشد.');
       }
       if (current === request.current) setData(result);
@@ -41,7 +41,7 @@ export default function SalonDiscrepancies({ api }) {
     {loading && !data && <p role="status">در حال دریافت رکوردهای نیازمند پیگیری…</p>}
     {error && <p role="alert">{error}</p>}
     {data && <>
-      <p>کد/رکورد ردشده: <strong>{format(data.rejected_count)}</strong> · دستگاه با صف حل‌نشده: <strong>{format(data.queue_blocked_device_count)}</strong> · موجودی نیازمند بررسی: <strong>{format(data.stock_discrepancy_count)}</strong></p>
+      <p>کد/رکورد ردشده: <strong>{format(data.rejected_count)}</strong> · دستگاه با صف حل‌نشده: <strong>{format(data.queue_blocked_device_count)}</strong> · موجودی نیازمند بررسی: <strong>{format(data.stock_discrepancy_count)}</strong> · رزرو لغوشده با کد بدون ردیف: <strong>{format(data.revoked_lease_discrepancy_count)}</strong></p>
       {data.rejected_count === 0
         ? <p>رکورد ردشده‌ای در سوابق ثبت نشده است.</p>
         : <div className="table-wrap"><table>
@@ -72,6 +72,17 @@ export default function SalonDiscrepancies({ api }) {
             <td>{item.weft_balance == null ? 'نامشخص' : format(item.weft_balance)}</td>
             <td>{item.weft_shortage == null ? 'نامشخص' : format(item.weft_shortage)}</td>
             <td>{item.issue || 'موجودی یا رزرو نیازمند بررسی است'}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </>}
+      {data.revoked_lease_discrepancy_count > 0 && <>
+        <h4>رزروهای لغوشده با کد بدون ردیف فعلی</h4>
+        <div className="table-wrap"><table>
+          <thead><tr><th>دستگاه</th><th>کاربر</th><th>بازه رزرو</th><th>کد بدون ردیف فعلی</th><th>وضعیت</th></tr></thead>
+          <tbody>{data.revoked_lease_discrepancies.map(row => <tr key={row.lease_id}>
+            <td><bdi dir="ltr">{String(row.device_id).slice(-8)}</bdi></td><td>{row.username}</td>
+            <td>{format(row.start_code)} تا {format(row.end_code)}</td><td>{format(row.without_current_roll)}</td>
+            <td>رزرو لغوشده؛ نیازمند پیگیری</td>
           </tr>)}</tbody>
         </table></div>
       </>}

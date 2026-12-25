@@ -99,3 +99,16 @@ func TestFilterSalonStockDiscrepancies(t *testing.T) {
 		t.Fatalf("unexpected stock discrepancy filter: %#v", issues)
 	}
 }
+
+func TestFilterSalonRevokedLeaseDiscrepancies(t *testing.T) {
+	leases := []record{
+		{"lease_id": "active", "status": "active", "without_current_roll": int64(5)},
+		{"lease_id": "revoked-empty", "status": "revoked", "without_current_roll": int64(0)},
+		{"lease_id": "revoked-missing", "status": "revoked", "without_current_roll": int64(3)},
+		{"lease_id": "exhausted", "status": "exhausted", "without_current_roll": int64(1)},
+	}
+	issues := filterSalonRevokedLeaseDiscrepancies(leases)
+	if len(issues) != 1 || issues[0]["lease_id"] != "revoked-missing" {
+		t.Fatalf("unexpected revoked lease filter: %#v", issues)
+	}
+}
