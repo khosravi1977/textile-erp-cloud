@@ -1448,6 +1448,9 @@ tfoot.total-row td, tr.total-row td { background: rgba(51, 214, 159, 0.12); colo
 .jojo-fab {
   gap: 0.45rem;
   padding: 0.28rem 0.68rem 0.28rem 0.32rem;
+  /* Chrome's "install page as app" chip sits in the bottom-left corner. Keep
+     JoJo above that browser affordance instead of hiding it underneath. */
+  bottom: calc(96px + env(safe-area-inset-bottom));
   animation: jojo-bob 4s ease-in-out infinite;
   transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
