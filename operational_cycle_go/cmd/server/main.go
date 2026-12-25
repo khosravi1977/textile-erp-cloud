@@ -513,6 +513,8 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/login", a.login)
 	mux.HandleFunc("/api/logout", a.logout)
 	mux.HandleFunc("/api/session", a.requireAuth(a.sessionStatus))
+	mux.HandleFunc("/api/operational-supervisor/salon-state", a.requireMenu("salon", a.supervisorSalonState))
+	mux.HandleFunc("/api/operational-supervisor/page-guide", a.requireAuth(a.supervisorPageGuide))
 	mux.HandleFunc("/api/dashboard", a.requireMenu("dashboard", a.dashboard))
 	mux.HandleFunc("/api/lookups", a.requireAuth(a.lookups))
 	mux.HandleFunc("/api/basic/", a.requireMenu("initial", a.basic))

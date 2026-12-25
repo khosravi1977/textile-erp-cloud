@@ -15,6 +15,8 @@ import { normalizeNumericInput } from './numericInput.js';
 import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPodOptions.js';
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
+import JoJoHost from './JoJoHost.jsx';
+import { initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -193,6 +195,8 @@ function App() {
     try { return JSON.parse(localStorage.getItem('operationalUser') || 'null'); } catch { return null; }
 
   });
+
+  const { jojoContext, setJojoContext, salonDraft, setSalonDraft } = useJoJoAppBridge(session);
 
 
 
@@ -543,7 +547,8 @@ function App() {
           </div>
         )}
 
-        <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} />
+        <ActiveTab tab={tab} lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={setJojoContext} salonDraft={salonDraft} onSalonDraft={setSalonDraft} />
+        <JoJoHost api={api} tab={tab} context={tab === 'salon' ? jojoContext : null} visibleTabs={visibleTabs} onSelectTab={setTab} />
 
       </main>
 
@@ -555,7 +560,7 @@ function App() {
 
 
 
-function ActiveTab({ tab, lookups, notify, refreshLookups }) {
+function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonDraft, onSalonDraft }) {
 
   switch (tab) {
 
@@ -572,7 +577,7 @@ function ActiveTab({ tab, lookups, notify, refreshLookups }) {
 
     case 'nakh-salon': return <NakhSalon lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
 
-    case 'salon': return <Salon lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'salon': return <Salon lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} salonDraft={salonDraft} onSalonDraft={onSalonDraft} />;
 
     case 'formulas': return <MachineFormulas notify={notify} />;
 
@@ -1250,15 +1255,17 @@ function NakhSalon({ lookups, notify, refreshLookups }) {
 
 
 
-function Salon({ lookups, notify, refreshLookups }) {
+function Salon({ lookups, notify, refreshLookups, onJojoContext, salonDraft, onSalonDraft }) {
 
-  const [recent, setRecent] = useState([]);
+  const jojoInitial = useMemo(() => initialSalonJojoState(salonDraft, salonEmpty()), []);
 
-  const [podOptions, setPodOptions] = useState([]);
+  const [recent, setRecent] = useState(jojoInitial.recent);
+
+  const [podOptions, setPodOptions] = useState(jojoInitial.podOptions);
 
   const [nextId, setNextId] = useState('');
 
-  const [form, setForm] = useState(salonEmpty());
+  const [form, setForm] = useState(jojoInitial.form);
 
   const [items, setItems] = useState([]);
   const salonFormRef = useRef(null);
@@ -1271,9 +1278,9 @@ function Salon({ lookups, notify, refreshLookups }) {
 
   const [formulaLoading, setFormulaLoading] = useState(false);
 
-  const [formulaConfigured, setFormulaConfigured] = useState(false);
+  const [formulaConfigured, setFormulaConfigured] = useState(jojoInitial.formulaConfigured);
 
-  const [formulaSource, setFormulaSource] = useState('');
+  const [formulaSource, setFormulaSource] = useState(jojoInitial.formulaSource);
 
   const [saving, setSaving] = useState(false);
 
@@ -1282,6 +1289,8 @@ function Salon({ lookups, notify, refreshLookups }) {
   const [labelHeader, setLabelHeader] = useState(DEFAULT_LABEL_HEADER);
 
   const [savingLabelHeader, setSavingLabelHeader] = useState(false);
+
+  useSalonJojoBridge({ form, editing, formulaConfigured, formulaSource, salonDraft, onSalonDraft, onJojoContext, api, setRecent, setPodOptions });
 
 
 
@@ -3673,17 +3682,6 @@ function buildOperationalAdvice(data = {}) {
   return { actions, criticalCount, warningCount, dataIssueCount, score, machineRows, headline };
 
 }
-
-
-
-function salonEmpty() {
-
-  return { metr: '', weight: '', machine: '', kala_id: '', ham_pod: '', ham_chelle: '', shom_chelle: '', chelle_id: '', user: 'admin', tar_percent: 50, pod_percent: 50, skip_print: false };
-
-}
-
-
-
 
 
 
