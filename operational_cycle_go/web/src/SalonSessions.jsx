@@ -77,6 +77,9 @@ export default function SalonSessions({ api, install = false }) {
   }
 
   const prefix = window.location.pathname.startsWith('/operational/') ? '/operational' : '';
+  const queueText = entry => entry.queue_blocked
+    ? `${format(Number(entry.queue_pending || 0) + Number(entry.queue_sending || 0))} در صف · ${format(entry.queue_rejected || 0)} ردشده`
+    : 'بدون صف باز';
   return <section className="panel" aria-label="مدیریت اپ‌های آفلاین سالن">
     <h3>مدیریت اپ‌های آفلاین سالن</h3>
     {install && <button type="button" disabled={busy} onClick={() => window.location.assign(`${prefix}/offline-salon/?install=1`)}>باز کردن یا نصب اپ آفلاین سالن</button>}
@@ -87,12 +90,17 @@ export default function SalonSessions({ api, install = false }) {
     {data && <>
       <p><strong>{format(data.recent_devices)} دستگاه با ارتباط اخیر</strong> در {format(data.window_seconds)} ثانیه گذشته · {data.manager ? 'همه کاربران این شرکت' : 'نشست‌های شما'}</p>
       <p>برنامه‌های قطع‌شده یا نسخه‌های قدیمی ممکن است باز باشند. توقف در ارتباط بعدیِ نسخه به‌روز انجام می‌شود و کدها و نخ رزروشده را آزاد نمی‌کند.</p>
+      {data.queue_blocked_sessions > 0 && <p role="alert">
+        پایان شیفت مسدود است: {format(data.queue_blocked_sessions)} نشست صف محلی یا کد ردشدهٔ بررسی‌نشده دارد.
+        ابتدا صف دستگاه‌ها را همگام و ردشده‌ها را بررسی کنید.
+      </p>}
       {data.sessions.filter(entry => !entry.stale).length > 0 && <div className="table-wrap"><table>
-        <thead><tr><th>دستگاه</th><th>کاربر</th><th>آخرین ارتباط</th><th>وضعیت نشست</th><th>مدیریت</th></tr></thead>
+        <thead><tr><th>دستگاه</th><th>کاربر</th><th>آخرین ارتباط</th><th>وضعیت نشست</th><th>صف محلی</th><th>مدیریت</th></tr></thead>
         <tbody>{data.sessions.filter(entry => !entry.stale).map(entry => <tr key={entry.session_id}>
           <td><bdi dir="ltr">{entry.device_id.slice(-8)}</bdi></td><td>{entry.username}</td>
           <td>{new Date(entry.last_seen_at).toLocaleString('fa-IR')}</td>
           <td>{entry.stopping ? 'در انتظار توقف' : entry.active ? 'ارتباط اخیر' : 'اتصال نامشخص'}</td>
+          <td>{queueText(entry)}</td>
           <td><button type="button" disabled={busy || entry.stopping} onClick={() => pause(entry)}>توقف نشست</button></td>
         </tr>)}</tbody>
       </table></div>}
@@ -111,7 +119,7 @@ export default function SalonSessions({ api, install = false }) {
       {data.sessions.filter(entry => !entry.stale && !entry.stopping).length > 0 && <button type="button" disabled={busy} onClick={() => pause(null)}>
         {data.manager ? 'توقف همه نشست‌های شرکت' : 'توقف همه نشست‌های من'}
       </button>}
-      <button type="button" disabled={busy} onClick={closeAll}>بستن نشست‌ها با پایان شیفت</button>
+      <button type="button" disabled={busy || data.queue_blocked_sessions > 0} onClick={closeAll}>بستن نشست‌ها با پایان شیفت</button>
     </>}
   </section>;
 }

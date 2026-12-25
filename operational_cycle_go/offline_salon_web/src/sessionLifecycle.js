@@ -1,23 +1,44 @@
 import { randomUuid } from './sync/protocol.js';
 
-export function createSessionLifecycle({ api, deviceId, onPause, onStart, network = window, page = document }) {
+export function createSessionLifecycle({ api, deviceId, onPause, onStart, getQueueSummary, network = window, page = document }) {
   let active = null;
   let paused = false;
   let username = '';
+  let queueSummary = {};
+
+  async function readQueueSummary() {
+    if (typeof getQueueSummary !== 'function') return queueSummary;
+    try {
+      const counts = await getQueueSummary();
+      if (!counts || typeof counts !== 'object') return queueSummary;
+      const value = raw => Math.max(0, Math.floor(Number(raw) || 0));
+      queueSummary = {
+        queue_pending: value(counts.pending),
+        queue_sending: value(counts.sending),
+        queue_rejected: value(counts.rejected),
+      };
+    } catch {
+      // Keep the last confirmed snapshot; never turn a local read failure into a false zero report.
+    }
+    return queueSummary;
+  }
 
   function close() {
     const current = active;
     if (!current) return;
     active = null;
     clearInterval(current.timer);
-    void api.postPresence({ ...current.payload, action: 'close' }).catch(() => {});
+    void api.postPresence({ ...current.payload, ...queueSummary, action: 'close' }).catch(() => {});
   }
 
   function heartbeat() {
     const current = active;
     if (!current || network.navigator.onLine === false) return Promise.resolve(false);
     if (current.check) return current.check;
-    current.check = api.postPresence({ ...current.payload, action: 'heartbeat' })
+    const request = typeof getQueueSummary === 'function'
+      ? readQueueSummary().then(summary => api.postPresence({ ...current.payload, ...summary, action: 'heartbeat' }))
+      : api.postPresence({ ...current.payload, ...queueSummary, action: 'heartbeat' });
+    current.check = request
       .then(response => {
         if (active !== current) return false;
         if (response?.pause === true) {
