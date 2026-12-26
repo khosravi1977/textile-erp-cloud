@@ -571,7 +571,7 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
 
     case 'initial': return <InitialData lookups={lookups} refresh={refreshLookups} notify={notify} />;
 
-    case 'nakh-vor': return <NakhVor lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'nakh-vor': return <NakhVor lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
     case 'chelle': return <Chelle lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
@@ -589,9 +589,9 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
 
     case 'v-kh-moto': return <MiscMovement lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
 
-    case 'yarn-out': return <YarnOut lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'yarn-out': return <YarnOut lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
-    case 'empty-beam-out': return <EmptyBeamOut lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'empty-beam-out': return <EmptyBeamOut lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
     case 'out-invoice': return <OutInvoicePro lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
@@ -995,7 +995,7 @@ function InitialData({ lookups, refresh, notify }) {
 
 
 
-function NakhVor({ lookups, notify, refreshLookups }) {
+function NakhVor({ lookups, notify, refreshLookups, onJojoContext }) {
 
   return <CrudPage
 
@@ -1005,7 +1005,7 @@ function NakhVor({ lookups, notify, refreshLookups }) {
 
     empty={{ hambaft: '', weight: '', mosh_id: '', nakh_id: '' }}
 
-    notify={notify}
+    notify={notify} onJojoContext={onJojoContext}
 
     afterSave={refreshLookups}
 
@@ -2096,7 +2096,7 @@ function MiscMovement({ lookups, notify, refreshLookups }) {
 
 
 
-function YarnOut({ lookups, notify, refreshLookups }) {
+function YarnOut({ lookups, notify, refreshLookups, onJojoContext }) {
 
   const [yarnInRows, setYarnInRows] = useState([]);
   const [warperBalanceRows, setWarperBalanceRows] = useState([]);
@@ -2134,7 +2134,7 @@ function YarnOut({ lookups, notify, refreshLookups }) {
 
     empty={{ hambaft: '', weight: '', owner_mosh: '', mosh_name: '', nakh_name: '', destination_type: 'warper' }}
 
-    notify={notify}
+    notify={notify} onJojoContext={onJojoContext}
     afterSave={() => { loadWarperBalances(); loadInventory(); }}
 
     filters={[['owner_mosh','مالک نخ'],['mosh','مقصد'],['nakh','نخ'],['hambaft','همبافت']]}
@@ -2215,14 +2215,14 @@ function YarnOut({ lookups, notify, refreshLookups }) {
 
 }
 
-function EmptyBeamOut({ lookups, notify, refreshLookups }) {
+function EmptyBeamOut({ lookups, notify, refreshLookups, onJojoContext }) {
   const beamNames = (lookups.beams || []).map(x => x.name).filter(Boolean);
 
   return <CrudPage
     title="خروج نورد خالی"
     endpoint="/empty-beam-out"
     empty={{ beam_id: '', warper_id: '', description: '' }}
-    notify={notify}
+    notify={notify} onJojoContext={onJojoContext}
     filters={[['beam','نورد'],['warper','چله‌پیچ'],['status','وضعیت']]}
     mapEdit={row => ({
       id: row.id,

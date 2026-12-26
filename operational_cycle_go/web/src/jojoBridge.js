@@ -5,7 +5,8 @@ export function salonEmpty() {
 }
 
 export function draftFromCrudForm(endpoint, form, editing) {
-  const surface = String(endpoint || '').replace(/^\/+/, '');
+  const path = String(endpoint || '').replace(/^\/+/, '');
+  const surface = path === 'nakh-khor' ? 'yarn-out' : path;
   const n = key => Number(form[key] || 0);
   if (surface === 'chelle') {
     return { surface, editing_id: editing ? n('id') : 0, shom_chelle: String(form.shom_chelle || ''), nakh_id: n('nakh_id'), weight: n('weight'), pich_id: n('pich_id'), mosh_id: n('mosh_id'), hambaft: String(form.hambaft || ''), kod_navard_id: n('kod_navard_id'), beam_exit_id: n('beam_exit_id') };
@@ -15,6 +16,15 @@ export function draftFromCrudForm(endpoint, form, editing) {
   }
   if (surface === 'nakh-salon') {
     return { surface, editing_id: editing ? n('id') : 0, machine: String(form.machine || ''), ham_nakh: String(form.ham_nakh || ''), weight: n('weight'), chelle_id: n('chelle_id'), mosh_name: String(form.mosh_name || ''), nakh_name: String(form.nakh_name || ''), vor_khor: String(form.vor_khor || 'vorud') };
+  }
+  if (surface === 'nakh-vor') {
+    return { surface, editing_id: editing ? n('id') : 0, hambaft: String(form.hambaft || ''), weight: n('weight'), mosh_id: n('mosh_id'), nakh_id: n('nakh_id') };
+  }
+  if (surface === 'yarn-out') {
+    return { surface, editing_id: editing ? n('id') : 0, hambaft: String(form.hambaft || ''), weight: n('weight'), owner_mosh: String(form.owner_mosh || ''), mosh_name: String(form.mosh_name || ''), nakh_name: String(form.nakh_name || ''), destination_type: String(form.destination_type || 'warper') };
+  }
+  if (surface === 'empty-beam-out') {
+    return { surface, editing_id: editing ? n('id') : 0, beam_id: n('beam_id'), warper_id: n('warper_id'), description: String(form.description || '') };
   }
   return { surface, ...form };
 }

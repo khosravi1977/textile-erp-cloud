@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.3.0",
+  "graph_version": "0.4.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,21 +69,21 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 650,
-    "edges": 1173,
+    "nodes": 674,
+    "edges": 1220,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 244,
+      "Function": 248,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
-      "Evaluator": 8,
-      "ReasonCode": 39,
-      "Step": 31,
+      "Evaluator": 11,
+      "ReasonCode": 44,
+      "Step": 43,
       "State": 25,
       "Gap": 5,
       "Risk": 8
@@ -97,7 +97,7 @@
     "workflows_total": 27,
     "workflows_core": 18,
     "rule_catalog": 70,
-    "implemented_rule_ids": 25,
+    "implemented_rule_ids": 32,
     "gaps": 5,
     "risks": 8
   },
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.3.0",
+        "graph_version": "0.4.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3045,7 +3045,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorChelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:182"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:203"
       }
     },
     {
@@ -3053,7 +3053,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorGere",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:319"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:340"
       }
     },
     {
@@ -3061,7 +3061,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorNakhSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:459"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:480"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorEmptyBeam",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorEmptyBeam",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_empty_beam_coach.go:35"
       }
     },
     {
@@ -3126,6 +3134,30 @@
       "label_fa": "readWasteWovenWeights",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:296"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorYarnIn",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorYarnIn",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_in_coach.go:31"
+      }
+    },
+    {
+      "id": "function:supervisorYarnInWarehouseBalance",
+      "type": "Function",
+      "label_fa": "supervisorYarnInWarehouseBalance",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_in_coach.go:151"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorYarnOut",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorYarnOut",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_out_coach.go:38"
       }
     },
     {
@@ -4693,7 +4725,7 @@
         "decision_design": "BACKEND 400 در خطا؛ ALLOW پس از اعتبارسنجی برای مقدار مجاز",
         "guidance_fa": "«مشتری/نوع نخ را از اطلاعات اولیه انتخاب کن.»",
         "evidence": "`main.go:1735-1760,1783-1786`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4707,7 +4739,7 @@
         "decision_design": "محاسبهٔ read-only؛ اگر کافی نیست GUIDE",
         "guidance_fa": "«موجودی قابل خروج: X کیلوگرم؛ نیاز Y؛ کسری Z.»",
         "evidence": "`main.go:1809-1818,2222-2225`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4721,7 +4753,7 @@
         "decision_design": "BACKEND 409/400",
         "guidance_fa": "«این ورود در خروجی/سالن مصرف شده؛ ابتدا همان گردش را اصلاح کن.»",
         "evidence": "`main.go:1761-1806`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4735,7 +4767,7 @@
         "decision_design": "BACKEND 409",
         "guidance_fa": "«این خروج نخ در چله‌های ثبت‌شده مصرف شده است.»",
         "evidence": "`main.go:2247-2263,1832-1843`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4749,7 +4781,7 @@
         "decision_design": "تا زمان افزودن گارد: WARN + ارجاع به مدیر؛ نه متوقف‌کردن قطعی توسط جوجو",
         "guidance_fa": "«تغییر کلید یک خروج گره‌خورده می‌تواند سابقهٔ مواد را بشکند؛ بازبینی مدیر لازم است.»",
         "evidence": "`main.go:2192-2240` (شرط قدیمی ندارد؛ ریسک نه باگ اثبات‌شدهٔ Production)",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4847,7 +4879,7 @@
         "decision_design": "BACKEND 409",
         "guidance_fa": "همان B-001؛ «نورد را از فهرست خروج‌های باز همین چله‌پیچ دوباره بررسی کن.»",
         "evidence": "`chelle_return.go:23-27,100-117`؛ `ChelleBeamSelect.jsx`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -4861,7 +4893,7 @@
         "decision_design": "WARN (فعلاً)؛ برای BLOCK آینده نیاز به گارد Backend",
         "guidance_fa": "«این نورد با چلهٔ برگشتی سابقه دارد؛ حذف آن را از مسیر عادی پیشنهاد نمی‌کنم.»",
         "evidence": "`main.go:2375-2382` (delete بدون گارد)",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5635,6 +5667,48 @@
       }
     },
     {
+      "id": "evaluator:coach-yarn-in",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده ورود نخ",
+      "attrs": {
+        "surface": "nakh-vor",
+        "page_id": "page:nakh-vor",
+        "workflow_id": "W-A01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-yarn-out",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده خروج نخ",
+      "attrs": {
+        "surface": "yarn-out",
+        "page_id": "page:yarn-out",
+        "workflow_id": "W-A02",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-empty-beam",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده خروج نورد خالی",
+      "attrs": {
+        "surface": "empty-beam-out",
+        "page_id": "page:empty-beam-out",
+        "workflow_id": "W-B01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
       "id": "evaluator:page-guide",
       "type": "Evaluator",
       "label_fa": "راهنمای ثابت صفحه‌ها",
@@ -5646,9 +5720,57 @@
       }
     },
     {
+      "id": "reason:EDIT_NOT_SUPPORTED",
+      "type": "ReasonCode",
+      "label_fa": "EDIT_NOT_SUPPORTED",
+      "attrs": {}
+    },
+    {
+      "id": "reason:DRAFT_INCOMPLETE",
+      "type": "ReasonCode",
+      "label_fa": "DRAFT_INCOMPLETE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_WEIGHT",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_WEIGHT",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_DESTINATION",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_DESTINATION",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_OWNER_OR_YARN",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_OWNER_OR_YARN",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_WARPER",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_WARPER",
+      "attrs": {}
+    },
+    {
+      "id": "reason:WAREHOUSE_SHORTAGE",
+      "type": "ReasonCode",
+      "label_fa": "WAREHOUSE_SHORTAGE",
+      "attrs": {}
+    },
+    {
       "id": "reason:OPEN_BEAM_MISSING",
       "type": "ReasonCode",
       "label_fa": "OPEN_BEAM_MISSING",
+      "attrs": {}
+    },
+    {
+      "id": "reason:DUPLICATE_OPEN_BEAM",
+      "type": "ReasonCode",
+      "label_fa": "DUPLICATE_OPEN_BEAM",
       "attrs": {}
     },
     {
@@ -5700,21 +5822,9 @@
       "attrs": {}
     },
     {
-      "id": "reason:WAREHOUSE_SHORTAGE",
-      "type": "ReasonCode",
-      "label_fa": "WAREHOUSE_SHORTAGE",
-      "attrs": {}
-    },
-    {
       "id": "reason:MACHINE_WEFT_SHORTAGE",
       "type": "ReasonCode",
       "label_fa": "MACHINE_WEFT_SHORTAGE",
-      "attrs": {}
-    },
-    {
-      "id": "reason:INVALID_OWNER_OR_YARN",
-      "type": "ReasonCode",
-      "label_fa": "INVALID_OWNER_OR_YARN",
       "attrs": {}
     },
     {
@@ -5733,12 +5843,6 @@
       "id": "reason:WARP_BATCH_MISMATCH",
       "type": "ReasonCode",
       "label_fa": "WARP_BATCH_MISMATCH",
-      "attrs": {}
-    },
-    {
-      "id": "reason:DRAFT_INCOMPLETE",
-      "type": "ReasonCode",
-      "label_fa": "DRAFT_INCOMPLETE",
       "attrs": {}
     },
     {
@@ -5763,6 +5867,12 @@
       "id": "reason:INVALID_CHELLE",
       "type": "ReasonCode",
       "label_fa": "INVALID_CHELLE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_BEAM",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_BEAM",
       "attrs": {}
     },
     {
@@ -5871,12 +5981,6 @@
       "id": "reason:LOADING_SESSION_REQUIRED",
       "type": "ReasonCode",
       "label_fa": "LOADING_SESSION_REQUIRED",
-      "attrs": {}
-    },
-    {
-      "id": "reason:EDIT_NOT_SUPPORTED",
-      "type": "ReasonCode",
-      "label_fa": "EDIT_NOT_SUPPORTED",
       "attrs": {}
     },
     {
@@ -6187,6 +6291,126 @@
         "step_key": "ready",
         "order": 5,
         "workflow": "W-I01"
+      }
+    },
+    {
+      "id": "step:nakh-vor:draft_fields",
+      "type": "Step",
+      "label_fa": "اطلاعات ورود نخ کامل",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-A01"
+      }
+    },
+    {
+      "id": "step:nakh-vor:owner_yarn",
+      "type": "Step",
+      "label_fa": "مالک، نوع و هم‌بافت معتبر",
+      "attrs": {
+        "step_key": "owner_yarn",
+        "order": 2,
+        "workflow": "W-A01"
+      }
+    },
+    {
+      "id": "step:nakh-vor:stock_effect",
+      "type": "Step",
+      "label_fa": "اثر روی موازنه",
+      "attrs": {
+        "step_key": "stock_effect",
+        "order": 3,
+        "workflow": "W-A01"
+      }
+    },
+    {
+      "id": "step:nakh-vor:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-A01"
+      }
+    },
+    {
+      "id": "step:yarn-out:draft_fields",
+      "type": "Step",
+      "label_fa": "اطلاعات خروج نخ کامل",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-A02"
+      }
+    },
+    {
+      "id": "step:yarn-out:owner_yarn",
+      "type": "Step",
+      "label_fa": "مالک، نوع و هم‌بافت معتبر",
+      "attrs": {
+        "step_key": "owner_yarn",
+        "order": 2,
+        "workflow": "W-A02"
+      }
+    },
+    {
+      "id": "step:yarn-out:stock",
+      "type": "Step",
+      "label_fa": "مانده کافی و بدون تعارض",
+      "attrs": {
+        "step_key": "stock",
+        "order": 3,
+        "workflow": "W-A02"
+      }
+    },
+    {
+      "id": "step:yarn-out:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-A02"
+      }
+    },
+    {
+      "id": "step:empty-beam-out:draft_fields",
+      "type": "Step",
+      "label_fa": "اطلاعات نورد خالی کامل",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-B01"
+      }
+    },
+    {
+      "id": "step:empty-beam-out:beam_available",
+      "type": "Step",
+      "label_fa": "نورد و چله‌پیچ معتبر",
+      "attrs": {
+        "step_key": "beam_available",
+        "order": 2,
+        "workflow": "W-B01"
+      }
+    },
+    {
+      "id": "step:empty-beam-out:duplicate_open",
+      "type": "Step",
+      "label_fa": "خروج باز تکراری نباشد",
+      "attrs": {
+        "step_key": "duplicate_open",
+        "order": 3,
+        "workflow": "W-B01"
+      }
+    },
+    {
+      "id": "step:empty-beam-out:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-B01"
       }
     },
     {
@@ -6598,8 +6822,8 @@
       "label_fa": "R-07",
       "attrs": {
         "risk_id": "R-07",
-        "summary_fa": "ارزیابی زنده هفت سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج را پوشش می‌دهد",
-        "note_fa": "۱۴ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
+        "summary_fa": "ارزیابی زنده نه سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی را پوشش می‌دهد",
+        "note_fa": "۱۲ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
         "review": "REVIEW_REQUIRED"
       }
     },
@@ -12701,6 +12925,172 @@
       "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
     },
     {
+      "from": "evaluator:coach-yarn-in",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-yarn-in",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-A01",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:nakh-vor",
+      "type": "offered_by",
+      "to": "evaluator:coach-yarn-in",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-in",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:A-003",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-in",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:A-005",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-in",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-in",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-in",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-yarn-out",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-yarn-out",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-A02",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:yarn-out",
+      "type": "offered_by",
+      "to": "evaluator:coach-yarn-out",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-out",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:A-004",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-out",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:A-005",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-out",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-out",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-yarn-out",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-empty-beam",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-empty-beam",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-B01",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:empty-beam-out",
+      "type": "offered_by",
+      "to": "evaluator:coach-empty-beam",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-empty-beam",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:B-006",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-empty-beam",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:B-007",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-empty-beam",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-empty-beam",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-empty-beam",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-empty-beam",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
       "from": "evaluator:page-guide",
       "type": "uses_route",
       "to": "route:/api/operational-supervisor/page-guide",
@@ -12833,9 +13223,57 @@
       "certainty": "HIGH"
     },
     {
+      "from": "rule:A-001",
+      "type": "emits_reason",
+      "to": "reason:EDIT_NOT_SUPPORTED",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-002",
+      "type": "emits_reason",
+      "to": "reason:DRAFT_INCOMPLETE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_WEIGHT",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_DESTINATION",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_OWNER_OR_YARN",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_WARPER",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-002",
+      "type": "emits_reason",
+      "to": "reason:WAREHOUSE_SHORTAGE",
+      "certainty": "HIGH"
+    },
+    {
       "from": "rule:B-001",
       "type": "emits_reason",
       "to": "reason:OPEN_BEAM_MISSING",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-001",
+      "type": "emits_reason",
+      "to": "reason:DUPLICATE_OPEN_BEAM",
       "certainty": "HIGH"
     },
     {
@@ -12950,6 +13388,18 @@
       "from": "rule:E-002",
       "type": "emits_reason",
       "to": "reason:INVALID_CHELLE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_BEAM",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_WARPER",
       "certainty": "HIGH"
     },
     {
@@ -13256,6 +13706,78 @@
       "from": "workflow:W-I01",
       "type": "has_step",
       "to": "step:out-invoice:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-A01",
+      "type": "has_step",
+      "to": "step:nakh-vor:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-A01",
+      "type": "has_step",
+      "to": "step:nakh-vor:owner_yarn",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-A01",
+      "type": "has_step",
+      "to": "step:nakh-vor:stock_effect",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-A01",
+      "type": "has_step",
+      "to": "step:nakh-vor:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-A02",
+      "type": "has_step",
+      "to": "step:yarn-out:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-A02",
+      "type": "has_step",
+      "to": "step:yarn-out:owner_yarn",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-A02",
+      "type": "has_step",
+      "to": "step:yarn-out:stock",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-A02",
+      "type": "has_step",
+      "to": "step:yarn-out:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-B01",
+      "type": "has_step",
+      "to": "step:empty-beam-out:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-B01",
+      "type": "has_step",
+      "to": "step:empty-beam-out:beam_available",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-B01",
+      "type": "has_step",
+      "to": "step:empty-beam-out:duplicate_open",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-B01",
+      "type": "has_step",
+      "to": "step:empty-beam-out:ready",
       "certainty": "HIGH"
     },
     {
@@ -13992,9 +14514,16 @@
     "all_server_and_local_tables_indexed": true,
     "rule_catalog_parsed": 70,
     "implemented_rule_ids": [
+      "A-001",
+      "A-002",
+      "A-003",
+      "A-004",
+      "A-005",
       "B-001",
       "B-002",
       "B-003",
+      "B-006",
+      "B-007",
       "B-008",
       "C-001",
       "C-002",
@@ -14030,7 +14559,9 @@
         "INVALID_MACHINE",
         "INVALID_PRODUCT",
         "INVALID_GEREZAN",
-        "INVALID_CHELLE"
+        "INVALID_CHELLE",
+        "INVALID_BEAM",
+        "INVALID_WARPER"
       ],
       "E-001": [
         "CHELLE_NOT_ELIGIBLE",
@@ -14054,7 +14585,8 @@
         "DUPLICATE_CHELLE"
       ],
       "B-001": [
-        "OPEN_BEAM_MISSING"
+        "OPEN_BEAM_MISSING",
+        "DUPLICATE_OPEN_BEAM"
       ],
       "B-002": [
         "YARN_NOT_SENT",
@@ -14106,6 +14638,17 @@
         "CHELLE_MACHINE_MISMATCH",
         "CHELLE_NUMBER_MISMATCH",
         "OFFLINE_RESERVATION_CONFLICT"
+      ],
+      "A-001": [
+        "EDIT_NOT_SUPPORTED"
+      ],
+      "A-002": [
+        "DRAFT_INCOMPLETE",
+        "INVALID_WEIGHT",
+        "INVALID_DESTINATION",
+        "INVALID_OWNER_OR_YARN",
+        "INVALID_WARPER",
+        "WAREHOUSE_SHORTAGE"
       ]
     }
   },
