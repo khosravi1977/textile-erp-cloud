@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -324,51 +325,525 @@ func TestSupervisorYarnInGuidesInvalidOwnerAndYarnIDs(t *testing.T) {
 	requireCoachYarnInRowsUnchanged(t, application, before)
 }
 
-func TestSupervisorYarnInTreatsEditingAsUnknown(t *testing.T) {
-	application, draft, _, _ := newCoachYarnInFixture(t)
-	graph := coachYarnInGraph(t)
-	before := coachYarnInRowCounts(t, application)
+// insertCoachYarnInRow seeds one existing nakh_vor row so edit-draft tests
+// have a real target for the UPDATE branch of nakhVor(). This is test fixture
+// setup only; the evaluator itself only reads.
+func insertCoachYarnInRow(t *testing.T, application *app, owner, yarn, hambaft string, weight float64) int64 {
+	t.Helper()
+	result, err := application.exec(`INSERT INTO nakh_vor
+		(tarikh_nakh_vor,hambaft_nakh_vor,w_vor_nakh_vor,moshname_nakh_vor,nakh_name_nakh_vor)
+		VALUES ('1405/10/01',?,?,?,?)`, hambaft, weight, owner, yarn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
 
-	for name, mutate := range map[string]func(*supervisorYarnInDraft){
-		"id":         func(d *supervisorYarnInDraft) { d.ID = 42 },
-		"editing_id": func(d *supervisorYarnInDraft) { d.EditingID = 43 },
+// coachYarnInRowSnapshot returns every column nakhVor() writes for one row so
+// edit tests can prove the evaluator left the target untouched.
+func coachYarnInRowSnapshot(t *testing.T, application *app, id int64) string {
+	t.Helper()
+	var tarikh, hambaft, mosh, nakh string
+	var weight float64
+	err := application.queryRow(`SELECT COALESCE(tarikh_nakh_vor,''), COALESCE(hambaft_nakh_vor,''), COALESCE(w_vor_nakh_vor,0),
+		COALESCE(moshname_nakh_vor,''), COALESCE(nakh_name_nakh_vor,'') FROM nakh_vor WHERE id_nakh_vor=?`, id).
+		Scan(&tarikh, &hambaft, &weight, &mosh, &nakh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%s|%s|%.3f|%s|%s", tarikh, hambaft, weight, mosh, nakh)
+}
+
+func TestSupervisorYarnInEditAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, draft, owner, yarn := newCoachYarnInFixture(t)
+	graph := coachYarnInGraph(t)
+	rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+	before := coachYarnInRowCounts(t, application)
+	beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*supervisorYarnInDraft)
+	}{
+		{name: "id (direct evaluate draft shape)", mutate: func(d *supervisorYarnInDraft) { d.ID = rowID }},
+		{name: "editing_id (form bridge fallback)", mutate: func(d *supervisorYarnInDraft) { d.EditingID = rowID }},
+		{name: "id wins over a different editing_id like the handler", mutate: func(d *supervisorYarnInDraft) { d.ID, d.EditingID = rowID, rowID+500 }},
 	} {
-		editing := draft
-		mutate(&editing)
-		evaluation := evaluateCoachYarnIn(t, application, graph, editing)
-		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
-			t.Fatalf("%s: edit draft status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+		edit := draft
+		tc.mutate(&edit)
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: existing yarn-in edit should be ALLOW without findings: %+v", tc.name, evaluation)
 		}
-		finding := requireCoachYarnInFinding(t, graph, evaluation, "PILOT-EDIT-001")
-		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "EDIT_NOT_SUPPORTED" {
-			t.Fatalf("%s: edit guidance=%+v", name, finding)
+		if evaluation.Operation != "yarn_in.update" || evaluation.Surface != "nakh-vor" ||
+			evaluation.EvaluatorID != "evaluator:coach-yarn-in" || evaluation.WorkflowID != "W-A01" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("%s: yarn-in edit metadata is not graph-grounded: %+v", tc.name, evaluation)
 		}
-		if !strings.Contains(finding.Message, "ویرایش") || !strings.Contains(finding.Message, "ورود نخ جدید") {
-			t.Fatalf("%s: edit message should explain this is only for a new yarn-in: %q", name, finding.Message)
+		if states := coachYarnInStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("%s: edit step states=%s: %+v", tc.name, states, evaluation.Steps)
 		}
-		if hasCoachRule(evaluation, "A-001") {
-			t.Fatalf("%s: edit must not fall through to new-record field guidance: %+v", name, evaluation.Findings)
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, fmt.Sprintf("edit_id=%d", rowID)) ||
+			!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "weight=12.500") ||
+			!strings.Contains(evidence, "old_weight=100.000") {
+			t.Fatalf("%s: draft_fields evidence should carry the verified edit target and old weight: %q", tc.name, evidence)
 		}
-		if states := coachYarnInStepStates(evaluation); states != "current,remaining,remaining,remaining" {
-			t.Fatalf("%s: edit step states=%s: %+v", name, states, evaluation.Steps)
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "same_key=true") {
+			t.Fatalf("%s: owner_yarn evidence should say the bucket is unchanged: %q", tc.name, evidence)
 		}
-		for _, step := range evaluation.Steps {
-			if step.State == "done" {
-				t.Fatalf("%s: edit marked a step done: %+v", name, evaluation.Steps)
+		// The seeded balance is 100. The guard removes the edited row's old
+		// weight (100) and adds the new weight (12.5) because the key is the same.
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "stock_before=100.000") ||
+			!strings.Contains(evidence, "stock_after=12.500") || !strings.Contains(evidence, "delta=-87.500") {
+			t.Fatalf("%s: stock_effect evidence should show the edit balance: %q", tc.name, evidence)
+		}
+		for _, rule := range []string{"PILOT-EDIT-001", "E-002", "G-002", "A-001", "A-003"} {
+			if hasCoachRule(evaluation, rule) {
+				t.Fatalf("%s: valid edit must not carry %s: %+v", tc.name, rule, evaluation.Findings)
 			}
 		}
 	}
 
-	// Editing takes precedence even when the rest of the draft would also be
-	// incomplete: nothing about the existing row can be verified read-only.
+	requireCoachYarnInRowsUnchanged(t, application, before)
+	if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("yarn-in evaluator changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorYarnInEditGuidesMissingRecord(t *testing.T) {
+	application, draft, _, _ := newCoachYarnInFixture(t)
+	graph := coachYarnInGraph(t)
+	before := coachYarnInRowCounts(t, application)
+
+	for _, tc := range []struct {
+		name   string
+		wantID int64
+		mutate func(*supervisorYarnInDraft)
+	}{
+		{name: "editing_id", wantID: 4242, mutate: func(d *supervisorYarnInDraft) { d.EditingID = 4242 }},
+		{name: "id", wantID: 4243, mutate: func(d *supervisorYarnInDraft) { d.ID = 4243 }},
+		{name: "both", wantID: 4244, mutate: func(d *supervisorYarnInDraft) { d.ID, d.EditingID = 4244, 4244 }},
+		{name: "id wins over a different editing_id", wantID: 4245, mutate: func(d *supervisorYarnInDraft) { d.ID, d.EditingID = 4245, 4246 }},
+	} {
+		edit := draft
+		tc.mutate(&edit)
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: missing edit target status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if evaluation.Operation != "yarn_in.update" {
+			t.Fatalf("%s: missing edit target operation=%q", tc.name, evaluation.Operation)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing edit target should only guide the missing row: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "nakh-vor" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(tc.wantID) ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", tc.wantID)) ||
+			!strings.Contains(finding.Message, "پیدا نشد") {
+			t.Fatalf("%s: missing edit target guidance=%+v", tc.name, finding)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("%s: missing edit target step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("%s: missing edit target marked a step done: %+v", tc.name, evaluation.Steps)
+			}
+		}
+	}
+
+	// An edit draft with an empty form is still checked against the row it
+	// names: the missing row is guided as E-002, not the old blanket
+	// PILOT-EDIT-001 UNKNOWN.
 	emptyEdit := supervisorYarnInDraft{EditingID: 7}
 	evaluation := evaluateCoachYarnIn(t, application, graph, emptyEdit)
-	if evaluation.GlobalStatus != "UNKNOWN" || !hasCoachRule(evaluation, "PILOT-EDIT-001") ||
+	if evaluation.GlobalStatus != "GUIDE" || hasCoachRule(evaluation, "PILOT-EDIT-001") ||
 		hasCoachRule(evaluation, "A-001") {
-		t.Fatalf("empty editing draft should be UNKNOWN PILOT-EDIT-001 only: %+v", evaluation)
+		t.Fatalf("empty editing draft should guide the missing row, not PILOT-EDIT-001: %+v", evaluation)
+	}
+	finding := requireCoachYarnInFinding(t, graph, evaluation, "E-002")
+	if finding.ReasonCode != "NOT_FOUND" {
+		t.Fatalf("empty editing draft guidance=%+v", finding)
 	}
 
 	requireCoachYarnInRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorYarnInEditUsesCreateFieldRules(t *testing.T) {
+	application, draft, owner, yarn := newCoachYarnInFixture(t)
+	graph := coachYarnInGraph(t)
+	rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+	before := coachYarnInRowCounts(t, application)
+	beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name       string
+		reason     string
+		field      string
+		wantStates string
+		mutate     func(*supervisorYarnInDraft)
+	}{
+		{name: "missing hambaft", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.Hambaft = "   " }},
+		{name: "missing weight", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.Weight = 0 }},
+		{name: "negative weight", reason: "INVALID_WEIGHT", field: "weight", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.Weight = -5 }},
+		{name: "nan weight", reason: "INVALID_WEIGHT", field: "weight", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.Weight = math.NaN() }},
+		{name: "infinite weight", reason: "INVALID_WEIGHT", field: "weight", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.Weight = math.Inf(1) }},
+		{name: "missing owner", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.MoshID = 0 }},
+		{name: "missing yarn", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.NakhID = 0 }},
+		{name: "unknown owner", reason: "INVALID_OWNER", field: "mosh_id", wantStates: "done,current,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.MoshID = 999999 }},
+		{name: "unknown yarn", reason: "INVALID_YARN", field: "nakh_id", wantStates: "done,current,remaining,remaining",
+			mutate: func(d *supervisorYarnInDraft) { d.NakhID = 888888 }},
+	} {
+		edit := draft
+		edit.EditingID = rowID
+		tc.mutate(&edit)
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: invalid edit field status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if evaluation.Operation != "yarn_in.update" {
+			t.Fatalf("%s: invalid edit field operation=%q", tc.name, evaluation.Operation)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: invalid edit field should be plain A-001 guidance: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "A-001")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != tc.reason ||
+			finding.NextAction == nil || finding.NextAction.Tab != "nakh-vor" || finding.NextAction.Field != tc.field {
+			t.Fatalf("%s: invalid edit field guidance=%+v", tc.name, finding)
+		}
+		if states := coachYarnInStepStates(evaluation); states != tc.wantStates {
+			t.Fatalf("%s: invalid edit field step states=%s want=%s: %+v", tc.name, states, tc.wantStates, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: invalid edit evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+
+	requireCoachYarnInRowsUnchanged(t, application, before)
+	if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("invalid yarn-in edit evaluation changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorYarnInEditMirrorsBalanceGuard(t *testing.T) {
+	t.Run("same bucket reduction consumed by outbound and salon", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-30,'مقصد خروج نخ',?,?,'warper')`, draft.Hambaft, yarn, owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := application.exec(`INSERT INTO nakh_salon
+			(tarikh_nakh_salon,ham_nakh_salon,w_nakh_salon,mosh_name_nakh_salon,nakh_name_nakh_salon)
+			VALUES ('1405/10/03',?,20,?,?)`, draft.Hambaft, owner, yarn); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+		beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+		// balance = 100 - 30 - 20 = 50; remaining = 50 - 100 + 10 = -40.
+		edit := draft
+		edit.EditingID = rowID
+		edit.Weight = 10
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_in.update" {
+			t.Fatalf("balance-blocked edit status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") ||
+			hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("balance-blocked edit should be one plain A-003 guide: %+v", evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "A-003")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "YARN_BALANCE_SHORTAGE" ||
+			finding.NextAction == nil || finding.NextAction.Tab != "nakh-vor" || finding.NextAction.Field != "weight" {
+			t.Fatalf("balance-blocked edit guidance=%+v", finding)
+		}
+		for key, want := range map[string]float64{
+			"stock_before": 50, "old_weight": 100, "weight": 10, "balance_after": -40,
+			"inbound": 100, "outbound": 30, "salon_net": 20,
+		} {
+			if got := finding.Numbers[key]; got != want {
+				t.Fatalf("balance-blocked edit numbers[%s]=%v want %v: %+v", key, got, want, finding.Numbers)
+			}
+		}
+		if !strings.Contains(finding.Message, "-40.000") || !strings.Contains(finding.Message, "منفی") {
+			t.Fatalf("balance-blocked edit message should show the negative balance: %q", finding.Message)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("balance-blocked edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("balance-blocked edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("changing the bucket cannot strand consumed inbound", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-30,'مقصد خروج نخ',?,?,'warper')`, draft.Hambaft, yarn, owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := application.exec(`INSERT INTO nakh_salon
+			(tarikh_nakh_salon,ham_nakh_salon,w_nakh_salon,mosh_name_nakh_salon,nakh_name_nakh_salon)
+			VALUES ('1405/10/03',?,20,?,?)`, draft.Hambaft, owner, yarn); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+		beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+		// The old bucket is 50 and the row's old weight is 100, so moving the
+		// row to any other key leaves -50 behind even when the weight is kept.
+		edit := draft
+		edit.ID = rowID
+		edit.Hambaft = "هم‌بافت دیگر ورود نخ جوجو"
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_in.update" {
+			t.Fatalf("bucket-change blocked status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "A-003")
+		if finding.ReasonCode != "YARN_BALANCE_SHORTAGE" ||
+			finding.Numbers["balance_after"] != -50 || finding.Numbers["old_weight"] != 100 ||
+			finding.Numbers["weight"] != draft.Weight || finding.Numbers["stock_before"] != 50 {
+			t.Fatalf("bucket-change blocked guidance=%+v", finding)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("bucket-change blocked step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("bucket-change blocked edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("another inbound covers a same-bucket reduction", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 50)
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-30,'مقصد خروج نخ',?,?,'warper')`, draft.Hambaft, yarn, owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := application.exec(`INSERT INTO nakh_salon
+			(tarikh_nakh_salon,ham_nakh_salon,w_nakh_salon,mosh_name_nakh_salon,nakh_name_nakh_salon)
+			VALUES ('1405/10/03',?,20,?,?)`, draft.Hambaft, owner, yarn); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+		beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+		// balance = 100 + 50 - 30 - 20 = 100; remaining = 100 - 100 + 10 = 10.
+		edit := draft
+		edit.EditingID = rowID
+		edit.Weight = 10
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("covered edit should be ALLOW: %+v", evaluation)
+		}
+		if evaluation.Operation != "yarn_in.update" {
+			t.Fatalf("covered edit operation=%q", evaluation.Operation)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("covered edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		evidence := evaluation.Steps[2].Evidence
+		for _, want := range []string{
+			"same_key=true", "stock_before=100.000", "stock_after=10.000", "delta=-90.000",
+			"old_weight=100.000", "weight=10.000", "inbound=150.000", "outbound=30.000", "salon_net=20.000",
+		} {
+			if !strings.Contains(evidence, want) {
+				t.Fatalf("covered edit evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("covered edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("a key change is allowed when the old bucket stays non-negative", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 50)
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-30,'مقصد خروج نخ',?,?,'warper')`, draft.Hambaft, yarn, owner); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+		beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+		// Old bucket = 100 + 50 - 30 = 120; remaining = 120 - 100 = 20.
+		// The new bucket starts at 0 and gets the new weight (12.5).
+		edit := draft
+		edit.ID = rowID
+		edit.Hambaft = "هم‌بافت تازه ورود نخ جوجو"
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("valid bucket-change edit should be ALLOW: %+v", evaluation)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("valid bucket-change edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "same_key=false") {
+			t.Fatalf("bucket-change edit owner_yarn evidence=%q should say same_key=false", evidence)
+		}
+		evidence := evaluation.Steps[2].Evidence
+		for _, want := range []string{
+			"same_key=false", "old_stock_before=120.000", "old_stock_after=20.000", "old_delta=-100.000",
+			"new_stock_before=0.000", "new_stock_after=12.500", "new_delta=+12.500",
+			"old_weight=100.000", "weight=12.500", "old_inbound=150.000", "old_outbound=30.000",
+		} {
+			if !strings.Contains(evidence, want) {
+				t.Fatalf("valid bucket-change edit evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("valid bucket-change edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("the same 0.001 tolerance as the handler applies", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-100.0005,'مقصد خروج نخ',?,?,'warper')`, draft.Hambaft, yarn, owner); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+
+		// balance = 100 - 100.0005 = -0.0005; remaining is still above -0.001,
+		// so nakhVor() would run the UPDATE and the coach allows it too.
+		edit := draft
+		edit.EditingID = rowID
+		edit.Weight = 100
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("deficit inside tolerance should be ALLOW: %+v", evaluation.Findings)
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+
+		// A deficit beyond the tolerance is blocked by the same handler guard.
+		if _, err := application.exec(`UPDATE nakh_khor SET w_vor_nakh_khor=-100.01`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation = evaluateCoachYarnIn(t, application, graph, edit)
+		if evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("deficit beyond tolerance should be GUIDE: %+v", evaluation)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "A-003")
+		if finding.ReasonCode != "YARN_BALANCE_SHORTAGE" || finding.Numbers["balance_after"] >= -0.001 {
+			t.Fatalf("deficit beyond tolerance guidance=%+v", finding)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("deficit beyond tolerance step states=%s: %+v", states, evaluation.Steps)
+		}
+	})
+}
+
+func TestSupervisorYarnInEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		edit := draft
+		edit.EditingID = rowID
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("closed database edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database edit guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "A-001") ||
+			hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("closed database edit must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if evaluation.Operation != "yarn_in.update" {
+			t.Fatalf("closed database edit operation=%q", evaluation.Operation)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("closed database edit evaluation is not JSON-safe: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		table      string
+		wantStates string
+	}{
+		{table: "nakh_vor", wantStates: "current,remaining,remaining,remaining"},
+		{table: "mosh_name", wantStates: "done,current,remaining,remaining"},
+		{table: "nakh_name", wantStates: "done,current,remaining,remaining"},
+		{table: "nakh_khor", wantStates: "done,done,current,remaining"},
+		{table: "nakh_salon", wantStates: "done,done,current,remaining"},
+	} {
+		t.Run("missing "+tc.table, func(t *testing.T) {
+			application, draft, owner, yarn := newCoachYarnInFixture(t)
+			graph := coachYarnInGraph(t)
+			rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+			edit := draft
+			edit.ID = rowID
+			if _, err := application.exec(`DROP TABLE ` + tc.table); err != nil {
+				t.Fatal(err)
+			}
+			evaluation := evaluateCoachYarnIn(t, application, graph, edit)
+			if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+				t.Fatalf("missing %s edit status=%s findings=%+v", tc.table, evaluation.GlobalStatus, evaluation.Findings)
+			}
+			finding := requireCoachYarnInFinding(t, graph, evaluation, "G-002")
+			if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+				t.Fatalf("missing %s edit guidance=%+v", tc.table, finding)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "A-001") ||
+				hasCoachRule(evaluation, "PILOT-EDIT-001") {
+				t.Fatalf("missing %s edit must be UNKNOWN G-002 only: %+v", tc.table, evaluation.Findings)
+			}
+			if evaluation.Operation != "yarn_in.update" {
+				t.Fatalf("missing %s edit operation=%q", tc.table, evaluation.Operation)
+			}
+			if states := coachYarnInStepStates(evaluation); states != tc.wantStates {
+				t.Fatalf("missing %s edit step states=%s want=%s: %+v", tc.table, states, tc.wantStates, evaluation.Steps)
+			}
+			if _, err := json.Marshal(evaluation); err != nil {
+				t.Fatalf("missing %s edit evaluation is not JSON-safe: %v", tc.table, err)
+			}
+		})
+	}
 }
 
 func TestSupervisorYarnInReportsUnknownWhenFactsUnavailable(t *testing.T) {

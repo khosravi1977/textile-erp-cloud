@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -75,13 +76,35 @@ func evaluateCoachEmptyBeam(t *testing.T, application *app, graph *supervisorgra
 	return application.evaluateSupervisorEmptyBeam(graph, draft)
 }
 
-func insertCoachEmptyBeamOut(t *testing.T, application *app, beam, warper, date string, chelleIDAtExit int64) {
+func insertCoachEmptyBeamOut(t *testing.T, application *app, beam, warper, date string, chelleIDAtExit int64) int64 {
 	t.Helper()
-	if _, err := application.exec(`INSERT INTO empty_beam_out
+	result, err := application.exec(`INSERT INTO empty_beam_out
 		(tarikh_empty_beam_out,kod_navard,chellepich_name,description,chelle_id_at_exit)
-		VALUES (?,?,?,'خروج باز آزمایشی',?)`, date, beam, warper, chelleIDAtExit); err != nil {
+		VALUES (?,?,?,'خروج باز آزمایشی',?)`, date, beam, warper, chelleIDAtExit)
+	if err != nil {
 		t.Fatal(err)
 	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// coachEmptyBeamRowSnapshot captures every stored column of one exit row so an
+// edit evaluation can be proven to leave the row byte-for-byte unchanged.
+func coachEmptyBeamRowSnapshot(t *testing.T, application *app, id int64) string {
+	t.Helper()
+	var date, beam, warper, description, createdAt string
+	var chelleIDAtExit int64
+	if err := application.queryRow(`SELECT COALESCE(tarikh_empty_beam_out,''), COALESCE(kod_navard,''),
+		COALESCE(chellepich_name,''), COALESCE(description,''), COALESCE(chelle_id_at_exit,0),
+		COALESCE(created_at,'')
+		FROM empty_beam_out WHERE id_empty_beam_out=?`, id).Scan(
+		&date, &beam, &warper, &description, &chelleIDAtExit, &createdAt); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%q|%q|%q|%q|%d|%q", date, beam, warper, description, chelleIDAtExit, createdAt)
 }
 
 func insertCoachEmptyBeamReturn(t *testing.T, application *app, chelleID int64, date, shom, beam, warper string) {
@@ -380,51 +403,506 @@ func TestSupervisorEmptyBeamGuidesDuplicateOpenBeamAndMirrorsReturnRule(t *testi
 	})
 }
 
-func TestSupervisorEmptyBeamTreatsEditingAsUnknown(t *testing.T) {
+func TestSupervisorEmptyBeamEditAllowsExistingRowWithoutWriting(t *testing.T) {
 	application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
 	graph := coachEmptyBeamGraph(t)
-	// Seed a duplicate open exit so editing precedence is also exercised: the
-	// evaluator must never fall through to the new-record duplicate guidance.
-	insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+	rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+	before := coachEmptyBeamRowCounts(t, application)
+	beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*supervisorEmptyBeamDraft)
+	}{
+		{name: "id (direct evaluate draft shape)", mutate: func(d *supervisorEmptyBeamDraft) { d.ID = rowID }},
+		{name: "editing_id (form bridge fallback)", mutate: func(d *supervisorEmptyBeamDraft) { d.EditingID = rowID }},
+		{name: "id wins over a different editing_id like the handler", mutate: func(d *supervisorEmptyBeamDraft) { d.ID, d.EditingID = rowID, rowID+500 }},
+	} {
+		edit := draft
+		tc.mutate(&edit)
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: existing empty-beam edit should be ALLOW without findings: %+v", tc.name, evaluation)
+		}
+		if evaluation.Operation != "empty_beam_out.update" || evaluation.Surface != "empty-beam-out" ||
+			evaluation.EvaluatorID != "evaluator:coach-empty-beam" || evaluation.WorkflowID != "W-B01" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("%s: empty-beam edit metadata is not graph-grounded: %+v", tc.name, evaluation)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("%s: edit step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, fmt.Sprintf("edit_id=%d", rowID)) ||
+			!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "beam_id=") ||
+			!strings.Contains(evidence, "warper_id=") {
+			t.Fatalf("%s: draft_fields evidence should carry the verified edit target and validated fields: %q", tc.name, evidence)
+		}
+		if !strings.Contains(evaluation.Steps[1].Evidence, beamCode) || !strings.Contains(evaluation.Steps[1].Evidence, warperName) {
+			t.Fatalf("%s: beam_available evidence should show the resolved names: %q", tc.name, evaluation.Steps[1].Evidence)
+		}
+		if !strings.Contains(evaluation.Steps[2].Evidence, "open_exits=0") {
+			t.Fatalf("%s: duplicate_open evidence should show zero other open exits: %q", tc.name, evaluation.Steps[2].Evidence)
+		}
+		for _, ruleID := range []string{"PILOT-EDIT-001", "E-002", "G-002", "B-001"} {
+			if hasCoachRule(evaluation, ruleID) {
+				t.Fatalf("%s: valid edit must not carry %s: %+v", tc.name, ruleID, evaluation.Findings)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: empty-beam edit evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+
+	// The description stays optional for an edit, exactly as for a create.
+	optional := draft
+	optional.EditingID = rowID
+	optional.Description = "   "
+	evaluation := evaluateCoachEmptyBeam(t, application, graph, optional)
+	if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "empty_beam_out.update" || len(evaluation.Findings) != 0 {
+		t.Fatalf("description must stay optional for an edit: %+v", evaluation)
+	}
+
+	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("empty-beam evaluator changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if count := rowCount(t, application, "empty_beam_out"); count != 1 {
+		t.Fatalf("empty-beam evaluator wrote empty_beam_out rows during edit: count=%d", count)
+	}
+}
+
+func TestSupervisorEmptyBeamEditCanReassignBeamAndWarper(t *testing.T) {
+	application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+	graph := coachEmptyBeamGraph(t)
+	rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+	beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+	otherBeam := "N-JOJO-EMPTY-BEAM-EDIT-2"
+	otherWarper := "چله‌پیچ دیگر-ویرایش نورد خالی"
+	otherBeamID := insertCoachLookup(t, application, "kod_navard", "id_kod_navard", "kod_kod_navard", otherBeam)
+	otherWarperID := insertCoachLookup(t, application, "chellepich", "id_chellepich", "name_chellepich", otherWarper)
 	before := coachEmptyBeamRowCounts(t, application)
 
-	for name, mutate := range map[string]func(*supervisorEmptyBeamDraft){
-		"id":         func(d *supervisorEmptyBeamDraft) { d.ID = 42 },
-		"editing_id": func(d *supervisorEmptyBeamDraft) { d.EditingID = 43 },
+	edit := draft
+	edit.EditingID = rowID
+	edit.BeamID = otherBeamID
+	edit.WarperID = otherWarperID
+	evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "empty_beam_out.update" || len(evaluation.Findings) != 0 {
+		t.Fatalf("reassigning the edited exit to another existing beam/warper should be ALLOW: %+v", evaluation)
+	}
+	if states := coachEmptyBeamStepStates(evaluation); states != "done,done,done,current" {
+		t.Fatalf("reassigned edit step states=%s: %+v", states, evaluation.Steps)
+	}
+	if !strings.Contains(evaluation.Steps[1].Evidence, otherBeam) || !strings.Contains(evaluation.Steps[1].Evidence, otherWarper) {
+		t.Fatalf("reassigned edit evidence should show the new resolved names: %q", evaluation.Steps[1].Evidence)
+	}
+	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("reassigning empty-beam evaluator changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorEmptyBeamEditGuidesMissingRecord(t *testing.T) {
+	application, draft, _, _ := newCoachEmptyBeamFixture(t)
+	graph := coachEmptyBeamGraph(t)
+	before := coachEmptyBeamRowCounts(t, application)
+
+	for _, tc := range []struct {
+		name   string
+		wantID int64
+		mutate func(*supervisorEmptyBeamDraft)
+	}{
+		{name: "editing_id", wantID: 4242, mutate: func(d *supervisorEmptyBeamDraft) { d.EditingID = 4242 }},
+		{name: "id", wantID: 4243, mutate: func(d *supervisorEmptyBeamDraft) { d.ID = 4243 }},
+		{name: "both", wantID: 4244, mutate: func(d *supervisorEmptyBeamDraft) { d.ID, d.EditingID = 4244, 4244 }},
+		{name: "id wins over a different editing_id", wantID: 4245, mutate: func(d *supervisorEmptyBeamDraft) { d.ID, d.EditingID = 4245, 4246 }},
 	} {
-		editing := draft
-		mutate(&editing)
-		evaluation := evaluateCoachEmptyBeam(t, application, graph, editing)
-		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
-			t.Fatalf("%s: edit draft status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+		edit := draft
+		tc.mutate(&edit)
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: missing edit target status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
 		}
-		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "PILOT-EDIT-001")
-		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "EDIT_NOT_SUPPORTED" {
-			t.Fatalf("%s: edit guidance=%+v", name, finding)
+		if evaluation.Operation != "empty_beam_out.update" {
+			t.Fatalf("%s: missing edit target operation=%q", tc.name, evaluation.Operation)
 		}
-		if !strings.Contains(finding.Message, "ویرایش") || !strings.Contains(finding.Message, "خروج نورد خالی جدید") {
-			t.Fatalf("%s: edit message should explain this is only for a new empty-beam exit: %q", name, finding.Message)
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing edit target should only guide the missing row: %+v", tc.name, evaluation.Findings)
 		}
-		if len(evaluation.Findings) != 1 {
-			t.Fatalf("%s: editing must not fall through to new-record guidance: %+v", name, evaluation.Findings)
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "empty-beam-out" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(tc.wantID) ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", tc.wantID)) ||
+			!strings.Contains(finding.Message, "پیدا نشد") || !strings.Contains(finding.Message, "ویرایش") {
+			t.Fatalf("%s: missing edit target guidance=%+v", tc.name, finding)
 		}
 		if states := coachEmptyBeamStepStates(evaluation); states != "current,remaining,remaining,remaining" {
-			t.Fatalf("%s: edit step states=%s: %+v", name, states, evaluation.Steps)
+			t.Fatalf("%s: missing edit target step states=%s: %+v", tc.name, states, evaluation.Steps)
 		}
 		for _, step := range evaluation.Steps {
 			if step.State == "done" {
-				t.Fatalf("%s: edit marked a step done: %+v", name, evaluation.Steps)
+				t.Fatalf("%s: missing edit target marked a step done: %+v", tc.name, evaluation.Steps)
 			}
 		}
 	}
 
+	// An edit draft with an empty form is still checked against the row it
+	// names: the missing row is guided as E-002, not blanket UNKNOWN.
 	emptyEdit := supervisorEmptyBeamDraft{EditingID: 7}
 	evaluation := evaluateCoachEmptyBeam(t, application, graph, emptyEdit)
-	if evaluation.GlobalStatus != "UNKNOWN" || len(evaluation.Findings) != 1 || !hasCoachRule(evaluation, "PILOT-EDIT-001") {
-		t.Fatalf("empty editing draft should be UNKNOWN PILOT-EDIT-001 only: %+v", evaluation)
+	if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "empty_beam_out.update" || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+		t.Fatalf("empty editing draft should guide the missing row, not PILOT-EDIT-001: %+v", evaluation)
+	}
+	finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "E-002")
+	if finding.ReasonCode != "NOT_FOUND" || finding.Numbers["edit_id"] != 7 {
+		t.Fatalf("empty editing draft guidance=%+v", finding)
+	}
+	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+
+	t.Run("id wins over an existing editing_id target", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		existingID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		before := coachEmptyBeamRowCounts(t, application)
+		edit := draft
+		edit.ID, edit.EditingID = 5151, existingID
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "empty_beam_out.update" {
+			t.Fatalf("id must win over editing_id like the handler: status=%s operation=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "E-002")
+		if finding.ReasonCode != "NOT_FOUND" || finding.Numbers["edit_id"] != 5151 {
+			t.Fatalf("id must win over editing_id like the handler: guidance=%+v", finding)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	})
+}
+
+func TestSupervisorEmptyBeamEditUsesCreateFieldRules(t *testing.T) {
+	application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+	graph := coachEmptyBeamGraph(t)
+	rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+	before := coachEmptyBeamRowCounts(t, application)
+	beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name       string
+		reason     string
+		field      string
+		wantStates string
+		mutate     func(*supervisorEmptyBeamDraft)
+	}{
+		{name: "missing beam", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorEmptyBeamDraft) { d.BeamID = 0 }},
+		{name: "missing warper", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorEmptyBeamDraft) { d.WarperID = 0 }},
+		{name: "negative beam", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorEmptyBeamDraft) { d.BeamID = -5 }},
+		{name: "invalid beam", reason: "INVALID_BEAM", field: "beam_id", wantStates: "done,current,remaining,remaining",
+			mutate: func(d *supervisorEmptyBeamDraft) { d.BeamID = 987654 }},
+		{name: "invalid warper", reason: "INVALID_WARPER", field: "warper_id", wantStates: "done,current,remaining,remaining",
+			mutate: func(d *supervisorEmptyBeamDraft) { d.WarperID = 876543 }},
+	} {
+		edit := draft
+		edit.EditingID = rowID
+		tc.mutate(&edit)
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: invalid edit field status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if evaluation.Operation != "empty_beam_out.update" {
+			t.Fatalf("%s: invalid edit field operation=%q", tc.name, evaluation.Operation)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") || hasCoachRule(evaluation, "B-001") {
+			t.Fatalf("%s: invalid edit field should be plain E-002 field guidance: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != tc.reason ||
+			finding.NextAction == nil || finding.NextAction.Tab != "empty-beam-out" || finding.NextAction.Field != tc.field {
+			t.Fatalf("%s: invalid edit field guidance=%+v", tc.name, finding)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != tc.wantStates {
+			t.Fatalf("%s: invalid edit field step states=%s want=%s: %+v", tc.name, states, tc.wantStates, evaluation.Steps)
+		}
 	}
 
+	// Missing required fields still win over invalid lookup values on an edit.
+	both := draft
+	both.ID = rowID
+	both.BeamID = 0
+	both.WarperID = 876543
+	evaluation := evaluateCoachEmptyBeam(t, application, graph, both)
+	finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "E-002")
+	if finding.ReasonCode != "DRAFT_INCOMPLETE" || !strings.Contains(finding.Message, "نورد") {
+		t.Fatalf("edit missing beam should be reported before invalid warper: %+v", finding)
+	}
 	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("invalid empty-beam edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorEmptyBeamEditMirrorsDuplicateOpenRules(t *testing.T) {
+	t.Run("the edited row is excluded from its own open count", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		before := coachEmptyBeamRowCounts(t, application)
+		beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+		edit := draft
+		edit.EditingID = rowID
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "empty_beam_out.update" || len(evaluation.Findings) != 0 {
+			t.Fatalf("editing the only open exit should be ALLOW with the row excluded from its own count: %+v", evaluation)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("self-excluded edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+		if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("self-excluded edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("another open exit for the same beam blocks the edit", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		otherWarper := "چله‌پیچ دیگر-خروج باز هم‌نورد"
+		insertCoachLookup(t, application, "chellepich", "id_chellepich", "name_chellepich", otherWarper)
+		insertCoachEmptyBeamOut(t, application, beamCode, otherWarper, "1405/10/02", 0)
+		before := coachEmptyBeamRowCounts(t, application)
+		beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+		edit := draft
+		edit.ID = rowID
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success || evaluation.Operation != "empty_beam_out.update" {
+			t.Fatalf("another open exit status=%s operation=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("another open exit must only guide the duplicate: %+v", evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "B-001")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "DUPLICATE_OPEN_BEAM" ||
+			!strings.Contains(finding.Message, "خروج باز") || !strings.Contains(finding.Message, beamCode) ||
+			finding.Numbers["open_exits"] != 1 ||
+			finding.NextAction == nil || finding.NextAction.Tab != "empty-beam-out" || finding.NextAction.Field != "beam_id" {
+			t.Fatalf("other open exit guidance=%+v", finding)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("other open exit step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+		if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("blocked edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("an open exit for the target beam blocks moving the edited row", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		targetBeam := "N-JOJO-EMPTY-BEAM-TARGET-OPEN"
+		targetBeamID := insertCoachLookup(t, application, "kod_navard", "id_kod_navard", "kod_kod_navard", targetBeam)
+		insertCoachEmptyBeamOut(t, application, targetBeam, warperName, "1405/10/02", 0)
+		before := coachEmptyBeamRowCounts(t, application)
+
+		edit := draft
+		edit.EditingID = rowID
+		edit.BeamID = targetBeamID
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "empty_beam_out.update" {
+			t.Fatalf("moving to a beam with an open exit status=%s operation=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "B-001")
+		if finding.ReasonCode != "DUPLICATE_OPEN_BEAM" || finding.Numbers["open_exits"] != 1 ||
+			!strings.Contains(finding.Message, targetBeam) {
+			t.Fatalf("moving to a beam with an open exit guidance=%+v", finding)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("moving to an open beam step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	})
+
+	t.Run("a returned exit of the target beam does not block moving the edited row", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		targetBeam := "N-JOJO-EMPTY-BEAM-TARGET-RETURNED"
+		targetBeamID := insertCoachLookup(t, application, "kod_navard", "id_kod_navard", "kod_kod_navard", targetBeam)
+		insertCoachEmptyBeamOut(t, application, targetBeam, warperName, "1405/10/01", 0)
+		insertCoachEmptyBeamReturn(t, application, 501, "1405/10/02", "CH-EMPTY-BEAM-TARGET-RETURNED", targetBeam, warperName)
+		before := coachEmptyBeamRowCounts(t, application)
+		beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+		edit := draft
+		edit.EditingID = rowID
+		edit.BeamID = targetBeamID
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "empty_beam_out.update" || len(evaluation.Findings) != 0 {
+			t.Fatalf("a returned target exit should not block an edit: %+v", evaluation)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("returned target edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		if !strings.Contains(evaluation.Steps[2].Evidence, "open_exits=0") {
+			t.Fatalf("returned target edit duplicate_open evidence=%q", evaluation.Steps[2].Evidence)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+		if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("returned-target edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("editing a returned exit is allowed like the handler", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		insertCoachEmptyBeamReturn(t, application, 601, "1405/10/02", "CH-EMPTY-BEAM-RETURNED-EDIT", beamCode, warperName)
+		before := coachEmptyBeamRowCounts(t, application)
+		beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+		edit := draft
+		edit.ID = rowID
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "empty_beam_out.update" || len(evaluation.Findings) != 0 {
+			t.Fatalf("the handler has no returned-row edit guard, so the edit should be ALLOW: %+v", evaluation)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("returned exit edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		if hasCoachRule(evaluation, "B-007") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("returned edit should not carry an invented restriction: %+v", evaluation.Findings)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+		if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("returned edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("editing a returned exit is still blocked by another open exit", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		insertCoachEmptyBeamReturn(t, application, 602, "1405/10/02", "CH-EMPTY-BEAM-RETURNED-STILL-OPEN", beamCode, warperName)
+		otherWarper := "چله‌پیچ دیگر-خروج باز پس از برگشت"
+		insertCoachLookup(t, application, "chellepich", "id_chellepich", "name_chellepich", otherWarper)
+		insertCoachEmptyBeamOut(t, application, beamCode, otherWarper, "1405/10/05", 0)
+		before := coachEmptyBeamRowCounts(t, application)
+		beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+		edit := draft
+		edit.EditingID = rowID
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "empty_beam_out.update" {
+			t.Fatalf("a returned exit edit with another open exit status=%s operation=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "B-001")
+		if finding.ReasonCode != "DUPLICATE_OPEN_BEAM" || finding.Numbers["open_exits"] != 1 {
+			t.Fatalf("returned exit edit with another open exit guidance=%+v", finding)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("returned exit edit with another open exit step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+		if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("blocked returned edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+}
+
+func TestSupervisorEmptyBeamEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		edit := draft
+		edit.EditingID = rowID
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "empty_beam_out.update" {
+			t.Fatalf("closed database edit status=%s operation=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database edit guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("closed database edit must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("closed database edit marked an unverified step done: %+v", evaluation.Steps)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("closed database edit evaluation is not JSON-safe: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		table  string
+		states string
+	}{
+		{table: "empty_beam_out", states: "current,remaining,remaining,remaining"},
+		{table: "kod_navard", states: "done,current,remaining,remaining"},
+		{table: "chellepich", states: "done,current,remaining,remaining"},
+		{table: "chelle", states: "done,done,current,remaining"},
+	} {
+		tc := tc
+		t.Run("missing "+tc.table, func(t *testing.T) {
+			application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+			graph := coachEmptyBeamGraph(t)
+			rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+			before := coachEmptyBeamRowCounts(t, application)
+			beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+			if _, err := application.exec(`DROP TABLE ` + tc.table); err != nil {
+				t.Fatal(err)
+			}
+			edit := draft
+			edit.ID = rowID
+			evaluation := evaluateCoachEmptyBeam(t, application, graph, edit)
+			if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "empty_beam_out.update" {
+				t.Fatalf("missing %s edit status=%s operation=%q findings=%+v", tc.table, evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+			}
+			finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "G-002")
+			if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+				t.Fatalf("missing %s edit guidance=%+v", tc.table, finding)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+				t.Fatalf("missing %s edit must be UNKNOWN G-002 only: %+v", tc.table, evaluation.Findings)
+			}
+			if states := coachEmptyBeamStepStates(evaluation); states != tc.states {
+				t.Fatalf("missing %s edit step states=%s, want %s: %+v", tc.table, states, tc.states, evaluation.Steps)
+			}
+			// Same table order as coachEmptyBeamRowCounts.
+			tables := []string{"empty_beam_out", "chelle", "kod_navard", "chellepich"}
+			for i, table := range tables {
+				if table == tc.table {
+					continue
+				}
+				if after := rowCount(t, application, table); after != before[i] {
+					t.Fatalf("missing %s edit wrote %s rows: before=%d after=%d", tc.table, table, before[i], after)
+				}
+			}
+			if tc.table != "empty_beam_out" {
+				if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+					t.Fatalf("missing %s edit changed the edited row: before=%q after=%q", tc.table, beforeRow, afterRow)
+				}
+			}
+		})
+	}
 }
 
 func TestSupervisorEmptyBeamReportsUnknownWhenFactsUnavailable(t *testing.T) {
