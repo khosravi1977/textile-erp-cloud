@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.15.0",
+  "graph_version": "0.16.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,20 +69,20 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 755,
-    "edges": 1300,
+    "nodes": 763,
+    "edges": 1304,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 270,
+      "Function": 276,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
       "Evaluator": 17,
-      "ReasonCode": 73,
+      "ReasonCode": 75,
       "Step": 67,
       "State": 25,
       "Gap": 5,
@@ -97,7 +97,7 @@
     "workflows_total": 27,
     "workflows_core": 18,
     "rule_catalog": 70,
-    "implemented_rule_ids": 34,
+    "implemented_rule_ids": 36,
     "gaps": 5,
     "risks": 8
   },
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.15.0",
+        "graph_version": "0.16.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3021,7 +3021,7 @@
       "type": "Function",
       "label_fa": "supervisorSalonState",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+        "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
       }
     },
     {
@@ -3029,7 +3029,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorSalonSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor.go:248"
+        "evidence": "operational_cycle_go/cmd/server/supervisor.go:264"
       }
     },
     {
@@ -3037,7 +3037,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorSalonCreate",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor.go:259"
+        "evidence": "operational_cycle_go/cmd/server/supervisor.go:278"
       }
     },
     {
@@ -3045,7 +3045,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorChelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_chelle_coach.go:52"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_chelle_coach.go:58"
       }
     },
     {
@@ -3053,7 +3053,15 @@
       "type": "Function",
       "label_fa": "supervisorChelleWarperYarnAmounts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_chelle_coach.go:268"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_chelle_coach.go:277"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorChelleDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorChelleDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_chelle_coach.go:318"
       }
     },
     {
@@ -3125,7 +3133,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorGere",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_gere_coach.go:46"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_gere_coach.go:52"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorGereDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorGereDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_gere_coach.go:235"
       }
     },
     {
@@ -3173,7 +3189,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorNakhSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:55"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:62"
       }
     },
     {
@@ -3181,7 +3197,7 @@
       "type": "Function",
       "label_fa": "supervisorNakhSalonWarehouseBalance",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:319"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:329"
       }
     },
     {
@@ -3189,7 +3205,15 @@
       "type": "Function",
       "label_fa": "supervisorNakhSalonMachineBalance",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:335"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:345"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorNakhSalonDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorNakhSalonDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:379"
       }
     },
     {
@@ -3222,6 +3246,30 @@
       "label_fa": "supervisorCanAccessTab",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:410"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorSalonDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorSalonDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_salon_delete.go:39"
+      }
+    },
+    {
+      "id": "function:supervisorSalonDeleteStockPreview",
+      "type": "Function",
+      "label_fa": "supervisorSalonDeleteStockPreview",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_salon_delete.go:191"
+      }
+    },
+    {
+      "id": "function:readSupervisorDeletedSalonMaterialStock",
+      "type": "Function",
+      "label_fa": "readSupervisorDeletedSalonMaterialStock",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_salon_delete.go:211"
       }
     },
     {
@@ -5027,7 +5075,7 @@
         "decision_design": "BACKEND 409",
         "guidance_fa": "«این چله در گره/نخ سالن/تولید/ضایعات استفاده شده و حذفش ممکن نیست.»",
         "evidence": "`main.go:1902-1927`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5363,7 +5411,7 @@
         "decision_design": "BACKEND 409",
         "guidance_fa": "«این طاقه در فاکتور/بارگیری استفاده شده و حذف نمی‌شود.»",
         "evidence": "`main.go:4850-4855`",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -6058,6 +6106,12 @@
       "attrs": {}
     },
     {
+      "id": "reason:USED_BY_MATERIAL_FLOW",
+      "type": "ReasonCode",
+      "label_fa": "USED_BY_MATERIAL_FLOW",
+      "attrs": {}
+    },
+    {
       "id": "reason:RETURNED_CHELLE_HISTORY",
       "type": "ReasonCode",
       "label_fa": "RETURNED_CHELLE_HISTORY",
@@ -6331,6 +6385,12 @@
       "id": "reason:WEFT_SHORTAGE",
       "type": "ReasonCode",
       "label_fa": "WEFT_SHORTAGE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:ROLL_IN_USE",
+      "type": "ReasonCode",
+      "label_fa": "ROLL_IN_USE",
       "attrs": {}
     },
     {
@@ -7680,7 +7740,7 @@
       "type": "handled_by",
       "to": "function:supervisorSalonState",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "module:operational",
@@ -13187,49 +13247,56 @@
       "type": "active_in_pilot",
       "to": "evaluator:salon-state",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-002",
       "type": "active_in_pilot",
       "to": "evaluator:salon-state",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-003",
       "type": "active_in_pilot",
       "to": "evaluator:salon-state",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-004",
       "type": "active_in_pilot",
       "to": "evaluator:salon-state",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-005",
       "type": "active_in_pilot",
       "to": "evaluator:salon-state",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-006",
       "type": "active_in_pilot",
       "to": "evaluator:salon-state",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
+    },
+    {
+      "from": "rule:E-007",
+      "type": "active_in_pilot",
+      "to": "evaluator:salon-state",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:salon-state",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-chel",
@@ -13254,35 +13321,42 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-chel",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:B-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-chel",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:B-003",
       "type": "active_in_pilot",
       "to": "evaluator:coach-chel",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
+    },
+    {
+      "from": "rule:B-004",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-chel",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-chel",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-chel",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-gere",
@@ -13307,35 +13381,35 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:C-001",
       "type": "active_in_pilot",
       "to": "evaluator:coach-gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:C-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-gere",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-weft",
@@ -13360,49 +13434,49 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-weft",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:D-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-weft",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:D-003",
       "type": "active_in_pilot",
       "to": "evaluator:coach-weft",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:D-004",
       "type": "active_in_pilot",
       "to": "evaluator:coach-weft",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:D-008",
       "type": "active_in_pilot",
       "to": "evaluator:coach-weft",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-weft",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-weft",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-waste",
@@ -13427,28 +13501,28 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-waste",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-waste",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-011",
       "type": "active_in_pilot",
       "to": "evaluator:coach-waste",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-waste",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-formula",
@@ -13473,28 +13547,28 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-formula",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-003",
       "type": "active_in_pilot",
       "to": "evaluator:coach-formula",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-008",
       "type": "active_in_pilot",
       "to": "evaluator:coach-formula",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-formula",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-outbound",
@@ -13519,42 +13593,42 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-outbound",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-outbound",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:I-001",
       "type": "active_in_pilot",
       "to": "evaluator:coach-outbound",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:I-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-outbound",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:I-003",
       "type": "active_in_pilot",
       "to": "evaluator:coach-outbound",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:I-004",
       "type": "active_in_pilot",
       "to": "evaluator:coach-outbound",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-yarn-in",
@@ -13579,35 +13653,35 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-in",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:A-003",
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-in",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:A-005",
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-in",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-in",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-in",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-yarn-out",
@@ -13632,35 +13706,35 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:A-004",
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:A-005",
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-yarn-out",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-empty-beam",
@@ -13685,35 +13759,35 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-empty-beam",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:B-006",
       "type": "active_in_pilot",
       "to": "evaluator:coach-empty-beam",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:B-007",
       "type": "active_in_pilot",
       "to": "evaluator:coach-empty-beam",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:E-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-empty-beam",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-empty-beam",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-expense",
@@ -13738,28 +13812,28 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-expense",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:F-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-expense",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:F-003",
       "type": "active_in_pilot",
       "to": "evaluator:coach-expense",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-expense",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-spare-part",
@@ -13784,14 +13858,14 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-spare-part",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-spare-part",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-machinery-service",
@@ -13816,14 +13890,14 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-machinery-service",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-machinery-service",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-misc-movement",
@@ -13848,14 +13922,14 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-misc-movement",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-misc-movement",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-user",
@@ -13880,21 +13954,21 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-user",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-user",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:PILOT-EDIT-001",
       "type": "active_in_pilot",
       "to": "evaluator:coach-user",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:coach-initial",
@@ -13919,14 +13993,14 @@
       "type": "active_in_pilot",
       "to": "evaluator:coach-initial",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "rule:G-002",
       "type": "active_in_pilot",
       "to": "evaluator:coach-initial",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor.go:234"
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:250"
     },
     {
       "from": "evaluator:page-guide",
@@ -14148,6 +14222,12 @@
       "from": "rule:B-003",
       "type": "emits_reason",
       "to": "reason:DUPLICATE_CHELLE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-004",
+      "type": "emits_reason",
+      "to": "reason:USED_BY_MATERIAL_FLOW",
       "certainty": "HIGH"
     },
     {
@@ -14448,6 +14528,12 @@
       "from": "rule:E-006",
       "type": "emits_reason",
       "to": "reason:WEFT_SHORTAGE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-007",
+      "type": "emits_reason",
+      "to": "reason:ROLL_IN_USE",
       "certainty": "HIGH"
     },
     {
@@ -15684,6 +15770,7 @@
       "B-001",
       "B-002",
       "B-003",
+      "B-004",
       "B-006",
       "B-007",
       "B-008",
@@ -15700,6 +15787,7 @@
       "E-004",
       "E-005",
       "E-006",
+      "E-007",
       "E-008",
       "E-011",
       "F-002",
@@ -15768,6 +15856,9 @@
       "E-006": [
         "WEFT_SHORTAGE"
       ],
+      "E-007": [
+        "ROLL_IN_USE"
+      ],
       "B-003": [
         "DUPLICATE_CHELLE"
       ],
@@ -15779,6 +15870,9 @@
         "YARN_NOT_SENT",
         "YARN_BALANCE_SHORTAGE",
         "WARP_STOCK_SHORTAGE"
+      ],
+      "B-004": [
+        "USED_BY_MATERIAL_FLOW"
       ],
       "B-007": [
         "RETURNED_CHELLE_HISTORY"

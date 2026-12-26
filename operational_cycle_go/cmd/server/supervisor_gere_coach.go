@@ -15,6 +15,7 @@ type supervisorGereDraft struct {
 	GerezanID int64  `json:"gerezan_id"`
 	ChelleID  int64  `json:"chelle_id"`
 	Machine   string `json:"machine"`
+	Delete    bool   `json:"delete"`
 }
 
 // evaluateSupervisorGere is read-only pre-save guidance for W-C01. It mirrors
@@ -43,7 +44,15 @@ type supervisorGereDraft struct {
 // no status field: the handler always writes name/shom/machine/tarikh/
 // chelle_id and activates the latest chelle, none of which this evaluator
 // performs. Only SELECTs run; nothing is written.
+//
+// When Delete is true the evaluator runs the read-only delete preflight in
+// evaluateSupervisorGereDelete instead: only the target id (id, or editing_id
+// as the form-bridge fallback) matters, and the create/update field checks do
+// not apply.
 func (a *app) evaluateSupervisorGere(graph *supervisorgraph.Graph, draft supervisorGereDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorGereDelete(graph, draft)
+	}
 	editID := draft.ID
 	if editID <= 0 {
 		editID = draft.EditingID
@@ -204,5 +213,113 @@ func (a *app) evaluateSupervisorGere(graph *supervisorgraph.Graph, draft supervi
 		setSupervisorStep(&evaluation, "duplicate_warning", "done", "same_machine_records=0")
 	}
 	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}
+
+// evaluateSupervisorGereDelete is the read-only delete preflight for the gere
+// form (W-C01). gereByID() reads the target row's machine, deletes the row and
+// then calls activateLatestChelleForMachineTx(tx, machine, 0), which clears the
+// active chelle of that machine and reactivates the latest remaining gere
+// assignment for the machine (if one is still available). The handler has no
+// existence check, no status check and no dependency guard on salon,
+// nakh_salon or chelle rows: deleting a gere row leaves those rows in place.
+// This evaluator therefore never blocks a delete the handler would accept. It
+// verifies that the target row exists and predicts which chelle the handler's
+// recalculation would activate, so the user sees the side effect before
+// confirming.
+//
+// A missing target (or a draft without a target id) is GUIDE E-002
+// (NOT_FOUND). Any read error is UNKNOWN G-002. Only SELECTs run: this never
+// calls gereByID() and never INSERTs, UPDATEs or DELETEs a row; the final
+// delete stays the user's confirmed action checked again by the handler.
+func (a *app) evaluateSupervisorGereDelete(graph *supervisorgraph.Graph, draft supervisorGereDraft) supervisorEvaluation {
+	// gereByID() takes the target only from the URL id; draft.ID is its direct
+	// counterpart and editing_id is the form-bridge fallback. Prefer id, like
+	// the update branch, and fall back to editing_id only when absent.
+	targetID := draft.ID
+	if targetID <= 0 {
+		targetID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "gere", "production_gere.delete")
+	if targetID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    "شناسهٔ رکورد گره برای حذف مشخص نیست؛ رکورد موجود را از فهرست گره انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "gere", Label: "انتخاب رکورد گره برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	var machine, name, shom, date string
+	var chelleID int64
+	err := a.queryRow(`SELECT COALESCE(machin_gere,''), COALESCE(chelle_id_gere,0),
+		COALESCE(name_gere,''), COALESCE(shom_chelle_gere,''), COALESCE(tarikh_gere,'')
+		FROM gere WHERE id_gere=?`, targetID).Scan(&machine, &chelleID, &name, &shom, &date)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    fmt.Sprintf("رکورد گره در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره برای حذف انتخاب کن.", targetID),
+			Numbers:    map[string]float64{"edit_id": float64(targetID), "id": float64(targetID)},
+			NextAction: &supervisorNext{Tab: "gere", Label: "تازه‌سازی فهرست گره", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن رکورد گره در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true edit_id=%d exists=true handler=gereByID machine=%s chelle_id=%d date=%s name=%s shom=%s",
+			targetID, machine, chelleID, date, name, shom))
+
+	machine = strings.TrimSpace(machine)
+	nextChelleID := int64(0)
+	nextShom := ""
+	reactivation := "machine_empty=skip"
+	if machine != "" {
+		// Mirror the candidate activateLatestChelleForMachineTx(tx, machine, 0)
+		// selects after DELETE FROM gere: the latest remaining gere for the same
+		// machine whose chelle is currently free (or already on this machine).
+		// The old row is excluded because the handler deletes it first.
+		err = a.queryRow(`SELECT g.chelle_id_gere, COALESCE(c.shom_chelle,'')
+			FROM gere g JOIN chelle c ON c.id_chelle=g.chelle_id_gere
+			WHERE g.machin_gere=? AND g.id_gere<>? AND COALESCE(g.chelle_id_gere,0)>0
+			  AND COALESCE(c.machin_chelle,'') IN ('',?)
+			ORDER BY COALESCE(g.tarikh_gere,'') DESC, g.id_gere DESC LIMIT 1`, machine, targetID, machine).Scan(&nextChelleID, &nextShom)
+		switch {
+		case err == nil:
+			reactivation = fmt.Sprintf("machine=%s active_chelle_after=%d shom_chelle=%s", machine, nextChelleID, nextShom)
+		case errors.Is(err, sql.ErrNoRows):
+			nextChelleID = 0
+			reactivation = fmt.Sprintf("machine=%s active_chelle_after=none", machine)
+		default:
+			addSupervisorUnknown(&evaluation, "خواندن چلهٔ جایگزین برای بازمحاسبهٔ ماشین پس از حذف گره انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+	}
+	setSupervisorStep(&evaluation, "assignment_valid", "done",
+		fmt.Sprintf("delete=true edit_id=%d handler_dependency_guard=none handler_recalculates_active_chelle=activateLatestChelleForMachineTx %s",
+			targetID, reactivation))
+	setSupervisorStep(&evaluation, "duplicate_warning", "done",
+		fmt.Sprintf("delete=true edit_id=%d duplicate_warning=not_applicable_for_delete", targetID))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true edit_id=%d final_delete=user_confirmed handler_final_check=gereByID awaits_handler=true; coach_deleted=false", targetID))
+
+	if machine == "" {
+		evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف گره شمارهٔ %d: رکورد در gere وجود دارد (گره‌زن %s، چله %s). چون ماشین این رکورد خالی است، handler گره (gereByID) فقط همین ردیف را حذف می‌کند و فعال بودن چلهٔ هیچ ماشینی را بازمحاسبه نمی‌کند. handler هیچ گاردی برای ارجاع‌های سالن، نخ سالن یا چلهٔ فعال ندارد و ردیف‌های salon، nakh_salon و chelle را حذف یا تغییر نمی‌دهد. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.",
+			targetID, name, shom)
+	} else if nextChelleID > 0 {
+		evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف گره شمارهٔ %d: رکورد در gere وجود دارد (گره‌زن %s، چله %s، ماشین %s). handler گره (gereByID) ردیف را حذف می‌کند و سپس فعال بودن چلهٔ ماشین %s را بازمحاسبه می‌کند: بر اساس آخرین گرهٔ باقی‌ماندهٔ همین ماشین، چلهٔ %s (شناسهٔ %d) روی ماشین %s فعال خواهد شد. handler هیچ گاردی برای ارجاع‌های سالن، نخ سالن یا چلهٔ فعال ندارد و ردیف‌های salon، nakh_salon و chelle را حذف نمی‌کند. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.",
+			targetID, name, shom, machine, machine, nextShom, nextChelleID, machine)
+	} else {
+		evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف گره شمارهٔ %d: رکورد در gere وجود دارد (گره‌زن %s، چله %s، ماشین %s). handler گره (gereByID) ردیف را حذف می‌کند و سپس فعال بودن چلهٔ ماشین %s را بازمحاسبه می‌کند؛ هیچ گرهٔ باقی‌مانده‌ای برای این ماشین با چلهٔ آزاد وجود ندارد، پس چلهٔ فعال این ماشین پاک می‌شود و چله‌ای روی آن فعال نمی‌ماند. handler هیچ گاردی برای ارجاع‌های سالن، نخ سالن یا چلهٔ فعال ندارد و ردیف‌های salon، nakh_salon و chelle را حذف نمی‌کند. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.",
+			targetID, name, shom, machine, machine)
+	}
 	return evaluation
 }
