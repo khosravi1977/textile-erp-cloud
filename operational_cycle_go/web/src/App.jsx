@@ -14,6 +14,7 @@ import { monetaryColumnTotals } from './reportTotals.js';
 import { normalizeNumericInput } from './numericInput.js';
 import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPodOptions.js';
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
+import { jojoScanCoachModel } from './jojoScanCoach.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
 import JoJoHost from './JoJoHost.jsx';
 import { draftFromBasicDataForm, draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge, emitJojoOutcome, confirmJojoDelete, clearJojoMemory } from './jojoBridge.js';
@@ -2684,251 +2685,146 @@ function MachineFormulas({ notify, onJojoContext }) {
 
 
 function LoadingMobilePage({ token, session, onLogout }) {
-
   const videoRef = React.useRef(null);
-
   const controlsRef = React.useRef(null);
-
   const scanLockRef = React.useRef(false);
-
   const [state, setState] = useState(null);
-
   const [candidate, setCandidate] = useState(null);
-
   const [manualCode, setManualCode] = useState('');
-
   const [cameraOn, setCameraOn] = useState(false);
-
   const [busy, setBusy] = useState(false);
-
   const [error, setError] = useState('');
-
+  const [loadFailed, setLoadFailed] = useState(false);
   const loadState = async () => {
-
-    try { setState(await api(`/loading/${encodeURIComponent(token)}`)); setError(''); }
-
-    catch (err) { setError(err.message); }
-
+    if (!token) return;
+    try { setState(await api(`/loading/${encodeURIComponent(token)}`)); setError(''); setLoadFailed(false); }
+    catch (err) { setError(err.message); setLoadFailed(true); }
   };
-
   useEffect(() => {
-
     loadState();
-
     const timer = setInterval(loadState, 2000);
-
     return () => {
-
       clearInterval(timer);
-
       controlsRef.current?.stop();
-
     };
-
   }, [token]);
-
   const inspectCode = async rawCode => {
-
     const code = String(rawCode || '').trim();
-
     if (!code || scanLockRef.current) return;
-
     scanLockRef.current = true;
-
     setBusy(true); setError('');
-
     try {
-
       const result = await api(`/loading/${encodeURIComponent(token)}/scan`, { method: 'POST', body: { code } });
-
       controlsRef.current?.stop();
-
       controlsRef.current = null;
-
       setCameraOn(false);
-
       setCandidate(result.item);
-
       setManualCode('');
-
     } catch (err) {
-
       setError(err.message);
-
     } finally {
-
       setBusy(false);
-
       scanLockRef.current = false;
-
     }
-
   };
-
   const startCamera = async () => {
-
     setError(''); setCandidate(null);
-
     controlsRef.current?.stop();
-
     try {
-
       const reader = new BrowserMultiFormatReader();
-
       const controls = await reader.decodeFromConstraints({
-
         audio: false,
-
         video: {
           facingMode: { ideal: 'environment' },
           width: { ideal: 1280 },
           height: { ideal: 720 },
         }
-
       }, videoRef.current, (result, err) => {
-
         if (result && !scanLockRef.current) {
-
           if (navigator.vibrate) navigator.vibrate(80);
-
           inspectCode(result.getText());
-
         }
-
       });
-
       controlsRef.current = controls;
-
       setCameraOn(true);
-
     } catch (err) {
-
       setCameraOn(false);
-
       setError('دوربین باز نشد. اجازه Camera را فعال کنید یا کد را دستی وارد کنید.');
-
     }
-
   };
-
   const confirm = async () => {
-
     if (!candidate?.id || candidate.matches === false) return;
-
     setBusy(true); setError('');
-
     try {
-
       await api(`/loading/${encodeURIComponent(token)}/confirm`, { method: 'POST', body: { code: String(candidate.id) } });
-
       setCandidate(null);
-
       await loadState();
-
       await startCamera();
-
     } catch (err) { setError(err.message); }
-
     finally { setBusy(false); }
-
   };
-
   const item = candidate || {};
-
+  const coach = jojoScanCoachModel({ token, state, loadFailed, candidate });
   const rejectCandidate = async () => {
-
     setCandidate(null);
-
     await startCamera();
-
   };
-
   return <div className="loading-mobile-page" dir="rtl">
-
     <header className="loading-mobile-header">
-
       <div><h1>اسکن بارگیری فاکتور خروج</h1><p>کاربر: {session?.user?.username || session?.user?.name || '-'}</p></div>
-
       <button className="ghost" onClick={onLogout}>خروج و ورود کاربر دیگر</button>
-
     </header>
-
+    <section className="panel jojo-scan-coach" aria-label="مربی اسکن جو‌جو" style={{ background: coach.active ? '#f1faf6' : '#f7f3fb', borderColor: coach.active ? '#8ab9ab' : '#b9aacb', padding: '12px 14px', fontSize: '15px', lineHeight: '1.85' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0, fontSize: '18px' }}>مربی اسکن جو‌جو <small style={{ fontSize: '13px', fontWeight: 'normal', color: '#4b6c64' }}>راهنمای محلی، فقط‌خواندنی</small></h2>
+        <b style={{ padding: '2px 10px', borderRadius: '999px', fontSize: '14px', background: coach.active ? '#d7f0e5' : '#e9e1f2', color: coach.active ? '#145845' : '#5c4777' }}>{coach.badge}</b>
+      </div>
+      <div>{coach.statusLabel}</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 18px' }}>
+        <span>تأییدشده در این جلسه (طبق آخرین پاسخ سرور): <b>{coach.confirmedLabel}</b></span>
+        <span>در انتظار تأیید (فقط این دستگاه): <b>{coach.pendingLabel}</b>{coach.pendingNote ? ' — ' + coach.pendingNote : ''}</span>
+      </div>
+      <div style={{ color: '#4b6c64' }}>{coach.missingCountsLabel}</div>
+      <ul style={{ margin: '6px 0 0', paddingInlineStart: '20px' }}>{coach.rules.map(rule => <li key={rule}>{rule}</li>)}</ul>
+    </section>
     {state?.session && <section className="loading-mobile-summary">
-
       <div><span>فاکتور</span><b>{state.session.invoice_no}</b></div>
-
       <div><span>مشتری</span><b>{state.session.customer}</b></div>
-
       <div><span>کالا</span><b>{state.session.kala}</b></div>
-
       <div><span>تعداد تأیید</span><b>{state.totals?.count || 0}</b></div>
-
     </section>}
-
     {error && <div className="error-box">{error}</div>}
-
     <section className="panel loading-scanner-card">
-
       <video ref={videoRef} className={cameraOn ? 'loading-camera active' : 'loading-camera'} muted playsInline autoPlay />
-
       <div className="actions-row">
-
         <button className="primary loading-scan-button" type="button" onClick={startCamera}>{cameraOn ? 'اسکن زنده فعال است؛ شروع مجدد' : 'فعال کردن بارکدخوان زنده'}</button>
-
       </div>
-
       <small className="loading-camera-hint">این بخش عکس ذخیره نمی‌کند. دوربین پشت گوشی مانند بارکدخوان، تصویر زنده را می‌بیند و به‌محض خواندن کد متوقف می‌شود. پس از تأیید یا رد، اسکن بعدی خودکار آغاز می‌شود.</small>
-
       <div className="loading-manual">
-
         <input inputMode="numeric" placeholder="یا کد طاقه را دستی وارد کنید" value={manualCode} onChange={e => setManualCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && inspectCode(manualCode)} />
-
         <button type="button" onClick={() => inspectCode(manualCode)}>بررسی</button>
-
       </div>
-
     </section>
-
     {candidate && <section className={`panel loading-candidate ${item.matches === false ? 'mismatch' : 'match'}`}>
-
       <h2>{item.matches === false ? 'مغایرت مشخصات؛ تأیید مجاز نیست' : 'مشخصات لیبل را کنترل و تأیید کنید'}</h2>
-
       {item.mismatch_reason && <div className="error-box">{item.mismatch_reason}</div>}
-
       <div className="loading-detail-grid">
-
         <FieldView label="کد طاقه" value={item.id} /><FieldView label="کالا" value={item.kala} />
-
         <FieldView label="متراژ" value={item.metr} /><FieldView label="وزن" value={item.weight} />
-
         <FieldView label="ماشین" value={item.machine} /><FieldView label="شماره چله" value={item.shom_chelle} />
-
         <FieldView label="همبافت تار" value={item.ham_chelle} /><FieldView label="همبافت پود" value={item.ham_pod} />
-
       </div>
-
       <div className="actions-row">
-
         <button className="primary" disabled={busy || item.matches === false} onClick={confirm}>{busy ? 'در حال ثبت...' : 'تأیید و افزودن به فاکتور'}</button>
-
         <button className="ghost" onClick={rejectCandidate}>رد کردن و اسکن بعدی</button>
-
       </div>
-
     </section>}
-
     <section className="panel"><h2>طاقه‌های تأییدشده</h2>
-
       <Table rows={state?.items || []} columns={[["id","کد"],["metr","متراژ"],["weight","وزن"],["kala","کالا"],["confirmed_by","تأییدکننده"]]} hideActions />
-
       <div className="invoice-total"><b>جمع:</b><span>{fmt(state?.totals?.count || 0)} طاقه</span><span>{fmt(state?.totals?.metr || 0)} متر</span><span>{fmt(state?.totals?.weight || 0)} کیلو</span></div>
-
     </section>
-
   </div>;
-
 }
-
 function FieldView({ label, value }) {
 
   return <div><span>{label}</span><b>{display(value)}</b></div>;

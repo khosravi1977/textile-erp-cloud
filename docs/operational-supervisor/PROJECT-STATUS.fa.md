@@ -59,7 +59,7 @@
 | `PHASE-1-GUIDE-PILOT.fa.md` | REVIEW_REQUIRED | پایلوت فقط‌خواندنی پیاده/آزمون شد؛ جزئیات استقرار در بخش ۹ همین فایل. |
 | `PHASE-1B-ALL-PAGE-AVATAR.fa.md` | REVIEW_REQUIRED | آواتار تصویری همه‌صفحه و ۲۱ راهنمای صفحه؛ اصلاح همپوشانی/PWA هم در بخش‌های ۹ و ۱۰ ثبت شده و در PR #202..#204 مستقر شد. |
 | `OPERATIONAL-360-VIEW.fa.md` | REVIEW_REQUIRED | نمای ۳۶۰ درجه از UI/API/داده/state/آفلاین/مالی/دسترسی؛ شواهد کد و ریسک‌ها. |
-| `OPERATIONAL-KNOWLEDGE-GRAPH.json` | REVIEW_REQUIRED | گراف نسخه‌دار `0.19.0`: ۷۷۶ گره و ۱٬۳۰۹ یال؛ منبع طراحی/اجرا، نه داده Production. |
+| `OPERATIONAL-KNOWLEDGE-GRAPH.json` | REVIEW_REQUIRED | گراف نسخه‌دار `0.20.0`: ۷۷۶ گره و ۱٬۳۰۹ یال؛ منبع طراحی/اجرا، نه داده Production. |
 | `KNOWLEDGE-GRAPH.fa.md` | REVIEW_REQUIRED | قرارداد گره/یال، نمونه پرس‌وجوها و محدودیت‌ها. |
 | `JOJO-GRAPH-GROUNDED-SUPERVISOR-DESIGN.fa.md` | REVIEW_REQUIRED | طراحی ناظر هوشمند گراف‌مدار، فازها و مرز ایمنی؛ هنوز پیاده‌سازی‌نشده. |
 
@@ -122,16 +122,16 @@
 ## 10. ممیزی ۳۶۰، گراف دانش و طراحی ناظر هوشمند (۲۶ دسامبر ۲۰۲۶)
 
 - شاخه: `docs/operational-360-knowledge-graph` از `origin/main = 2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ تغییرات این مرحله فقط docs/graph هستند.
-- دامنه (پس از افزودن endpoint مربی): ۶۸ route، ۶۴ جدول (۵۰ سرور + ۱۴ SQLite مرورگر)، ۲۷ گردش (۱۸ هسته + ۹ پشتیبان)، ۷۰ قاعدهٔ کاتالوگ + ۱ قاعدهٔ پایلوت؛ گراف `0.19.0` ۳۶ شناسهٔ قاعدهٔ فعال، ۶۷ گام، ۱۷ ارزیاب (۷ زنده + راهنمای صفحه)، ۵ شکاف و ۸ ریسک دارد.
+- دامنه (پس از افزودن endpoint مربی): ۶۸ route، ۶۴ جدول (۵۰ سرور + ۱۴ SQLite مرورگر)، ۲۷ گردش (۱۸ هسته + ۹ پشتیبان)، ۷۰ قاعدهٔ کاتالوگ + ۱ قاعدهٔ پایلوت؛ گراف `0.20.0` ۳۶ شناسهٔ قاعدهٔ فعال، ۶۷ گام، ۱۷ ارزیاب (۷ زنده + راهنمای صفحه)، ۵ شکاف و ۸ ریسک دارد.
 - گراف: ۷۷۶ گره و ۱٬۳۰۹ یال؛ شامل Route/Function/Permission/Table/Workflow/State/Rule/Step/Evaluator/Gap/Risk. اعتبارسنجی: بدون یال آویزان، پوشش ۲۱ صفحه، ۶۸ route، ۶۴ جدول، ۲۵ وضعیت (۱۶ ذخیره‌شده + ۹ مشتق)، ۶۷ گام و ۱۷ ارزیاب.
-- پوشش منبع: `SOURCE-REVIEW-MANIFEST.csv` برای ۱۲۹ فایل متن تولیدی با SHA-256 و ۴۲٬۵۱۴ خط. این manifest مبنای بازتولیدپذیری است؛ فایل‌های تست جداگانه شاهد رفتارند.
+- پوشش منبع: `SOURCE-REVIEW-MANIFEST.csv` برای ۱۳۱ فایل متن تولیدی با SHA-256 و ۴۲٬۷۷۸ خط. این manifest مبنای بازتولیدپذیری است؛ فایل‌های تست جداگانه شاهد رفتارند.
 - طراحی ناظر: `JOJO-GRAPH-GROUNDED-SUPERVISOR-DESIGN.fa.md`؛ معماری گراف‌مدار + ObservationSnapshot + RuleEvaluator قطعی + Explanation Composer + لایهٔ اختیاری LLM بدون اختیار تصمیم + فازهای B0..E. موتور گراف و مربی زندهٔ شانزده‌سطحی در بخش ۱۱ پیاده‌سازی شده‌اند.
 - تصمیم‌های D-01..D-08 و محدودیت‌های N-01..N-05 همچنان باز و `REVIEW_REQUIRED`/`NOT_VERIFIED` هستند؛ گراف آن‌ها را به‌عنوان شکاف/ریسک حفظ کرده است.
 
 ## 11. پیاده‌سازی B0/B1 + مربی شانزده‌سطحی — گراف‌محور خواندنی
 
 - شاخهٔ پایه: `feat/jojo-graph-coach` از `cbfcbede…` (PR #206/#207) و شاخهٔ گسترش: `feat/jojo-initial-coach` از `824ec8af…`.
-- بستهٔ `operational_cycle_go/internal/supervisorgraph`: گراف `0.19.0` را با `go:embed` بارگذاری و index می‌کند؛ ارزیابِ هر surface، گام‌های هر workflow، قاعده‌های فعال و `explain_path` را از گراف می‌دهد.
+- بستهٔ `operational_cycle_go/internal/supervisorgraph`: گراف `0.20.0` را با `go:embed` بارگذاری و index می‌کند؛ ارزیابِ هر surface، گام‌های هر workflow، قاعده‌های فعال و `explain_path` را از گراف می‌دهد.
 - endpoint `POST /api/operational-supervisor/evaluate` با `requireAuth` و کنترل `supervisorCanAccessTab`؛ بدنهٔ `{surface, draft}`؛ در این نسخه هفت surface: `chelle`, `gere`, `nakh-salon`, `salon`, `waste`, `formulas`, `out-invoice` (سطح `waste` از منوی `consumption` استفاده می‌کند). endpoint فقط محاسبه است و هیچ نوشتنی ندارد.
 - ارزیاب‌های زنده: چله (`W-B02`، ۶ قاعده/۴ گام)، گره (`W-C01`، ۶/۴)، نخ سالن (`W-D01`، ۸/۵)، سالن (`W-E01`، ۸/۵)، ضایعات (`W-E02`، ۵/۴)، فرمول (`W-E03`، ۴/۴) و فاکتور خروج (`W-I01`، ۷/۵). هر finding دارای `rule_id`, `reason_code`, تصمیم، متن، اعداد، CTA و `explain_path` گرافی است؛ `graph_version`, `workflow_id`, `evaluator_id` هم در پاسخ هستند.
 - UI: `JoJoPilot` برای شانزده سطح از `POST /evaluate` استفاده می‌کند؛ `CrudPage` پیش‌نویس چله/گره/نخ سالن/فرمول/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات/گردش متفرقه/کاربران/اطلاعات اولیه را، `ConsumptionPro` فرم ضایعات را و `OutInvoicePro` فاکتور را نرمال‌شده به‌اشتراک می‌گذارند. `JoJoPilot` گام‌های گراف، یافته‌ها و مسیر توضیح را نشان می‌دهد. ویرایش ضایعات/فاکتور/چهار سطح اول/ورود نخ/خروج نخ/نورد خالی با `PILOT-EDIT-001` صریحاً `UNKNOWN` است؛ فرمول ویرایش را با قواعد درصد/scope بررسی می‌کند.
@@ -139,8 +139,10 @@
 
 ## 12. وضعیت مرجع پس از بازبینی سختگیرانه (۲۶ دسامبر ۲۰۲۶)
 
-- گراف `0.19.0`: ۷۷۶ گره، ۱٬۳۰۹ یال، ۱۷ ارزیاب (۱۶ سطح زنده + راهنمای صفحه)، ۶۷ گام، ۳۶ شناسهٔ قاعدهٔ فعال، ۷۰ یال `active_in_pilot`، ۸۰ کد دلیل، ۱۲۹ فایل / ۴۲٬۵۱۴ خط در manifest. baseline بازتولید `46e5cc3fe2731ea124d647f595d7e2529a0f7d02` و شاخهٔ `fix/jojo-strict-remediation` است.
+- گراف `0.20.0`: ۷۷۶ گره، ۱٬۳۰۹ یال، ۱۷ ارزیاب (۱۶ سطح زنده + راهنمای صفحه)، ۶۷ گام، ۳۶ شناسهٔ قاعدهٔ فعال، ۷۰ یال `active_in_pilot`، ۸۰ کد دلیل، ۱۳۱ فایل / ۴۲٬۷۷۸ خط در manifest. baseline بازتولید `46e5cc3fe2731ea124d647f595d7e2529a0f7d02` و شاخهٔ `fix/jojo-strict-remediation` است.
 - ۱۶ سطح زنده: `chelle`, `gere`, `nakh-salon`, `salon`, `consumption` (waste), `formulas`, `out-invoice`, `nakh-vor`, `yarn-out`, `empty-beam-out`, `expenses`, `spare-parts`, `machinery-services`, `v-kh-moto`, `users`, `initial`. همهٔ فرم‌های دارای ویرایش، ویرایش‌آگاه‌اند و همهٔ ۱۶ سطح دارای پیش‌بررسی حذف فقط‌خواندنی هستند. `users` فرم ویرایش ندارد؛ حالت ویرایش آن همچنان `UNKNOWN` است.
 - ویرایش/حذف با handler تطبیق داده شده‌اند: هزینه با session/tenant واقعی و منوی `reports`؛ کاربران با گیت `sessionIsAdmin` و `password_present` بولین (گذرواژه هرگز ارسال نمی‌شود)؛ فرمول/سالن/قطعات با قواعد واقعی handler؛ حذف‌ها فقط SELECT/تراکنش فقط‌خواندنی دارند و حذف واقعی فقط پس از تأیید صریح کاربر در UI و اعتبارسنجی نهایی handler است.
 - حافظهٔ ارزیابی و outcome در localStorage و namespace‌شده با نام کاربر است؛ در logout پاک می‌شود و فقط status/workflow/graph/as-of/action/time ذخیره می‌کند. Q&A قطعی فارسی روی گراف و مربی محلی Outbox در PWA مستقل ساخته شده‌اند.
-- **پوشش کامل هدف:** ۵ تب `dashboard`, `advisor`, `reports`, `database`, `offline-salon` (پنل مدیریتی) هنوز پنل زندهٔ اختصاصی ندارند و فقط راهنمای ثابت صفحه + پرسش دانشنامه دارند. صفحهٔ اسکن/بارگیری موبایل نیز JoJo ندارد؛ ارزیاب `out-invoice` فقط اعتبار token/رزرو جلسه را بررسی می‌کند. LLM اختیاری فعال نشد و Controller/BLOCK به‌دلیل نبود سیاست صریح کسب‌وکار پیاده نشد. بنابراین «هدف کامل» فقط با پذیرش صریح این دامنه‌ها قابل ادعاست.
+- ۵ تب `dashboard`, `advisor`, `reports`, `database`, `offline-salon` (پنل مدیریتی) اکنون مسیر ارزیابی **اطلاعاتی** متمایز از راهنمای ثابت دارند: `GET /page-guide?tab=<tab>&mode=informational` با `mode=informational`, `as_of`, `live_state=UNKNOWN`, `live_state_checked=false` و گام‌های `info`؛ هیچ عدد زنده‌ای ساخته نمی‌شود. این ارزیابی از گراف/راهنمای صفحه مشتق می‌شود و پس از کنترل دسترسی همان تب اجرا می‌شود.
+- صفحهٔ بارگیری/اسکن موبایل یک مربی محلی فقط‌خواندنی دارد که از پاسخ واقعی `GET /loading/<token>` شمارش تأییدشده را می‌خواند؛ scanned/remaining/pending را نامشخص اعلام می‌کند، expiry/خطا را UNKNOWN می‌داند و هیچ confirm/submit خودکاری ندارد. ارزیاب `out-invoice` هم اعتبار token/رزرو جلسه را بررسی می‌کند.
+- LLM اختیاری فعال نشد و Controller/BLOCK به‌دلیل نبود سیاست صریح کسب‌وکار پیاده نشد؛ هیچ نوشتن خودکار یا BLOCK جدیدی اضافه نشده است.

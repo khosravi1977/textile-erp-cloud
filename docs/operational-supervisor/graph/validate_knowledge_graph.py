@@ -20,7 +20,7 @@ def fail(message: str) -> None:
 
 
 graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
-if graph.get("graph_version") != "0.19.0":
+if graph.get("graph_version") != "0.20.0":
     fail("unexpected graph_version")
 if graph.get("language") != "fa":
     fail("language must be fa")
@@ -152,14 +152,14 @@ for key in ("nodes", "edges", "baseline", "authority"):
 # Coverage manifest: every recorded file is present, hashed, and line-counted.
 with MANIFEST_PATH.open(encoding="utf-8", newline="") as stream:
     rows = list(csv.DictReader(stream))
-if len(rows) != 129:
-    fail(f"manifest rows={len(rows)}, expected 129")
+if len(rows) != 131:
+    fail(f"manifest rows={len(rows)}, expected 131")
 source_groups = Counter(row["group"] for row in rows)
-if source_groups["server_production_go"] != 50:
+if source_groups["server_production_go"] != 51:
     fail("server production file count wrong")
-if source_groups["web_react_source"] != 18:
+if source_groups["web_react_source"] != 19:
     fail("web source file count wrong")
-if sum(int(row["lines"]) for row in rows) != 42514:
+if sum(int(row["lines"]) for row in rows) != 42778:
     fail("manifest line total wrong")
 for row in rows:
     path = REPO / row["path"]

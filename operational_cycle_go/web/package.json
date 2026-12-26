@@ -7,7 +7,7 @@
     "dev": "vite --host 0.0.0.0 --port 5174",
     "build": "vite build",
     "preview": "vite preview --port 5174",
-    "test": "node test-jojo.mjs"
+    "test": "node test-jojo.mjs && node supervisor_info.test.mjs && node jojoScanCoach.test.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^4.2.0",
