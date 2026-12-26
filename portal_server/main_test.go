@@ -1509,3 +1509,64 @@ func TestExternalOrgRefIsolatesSameNameOrganizations(t *testing.T) {
 		t.Fatalf("a new organization ref must allocate a fresh company: %d", refDoesNotAdoptLegacy.FinancialCompanyID)
 	}
 }
+
+func TestDelegatedTeamManagerCannotDeleteOrEditTenantOwner(t *testing.T) {
+	t.Parallel()
+	accessFile := filepath.Join(t.TempDir(), "portal-access.db")
+	expiresAt := time.Now().Add(time.Hour)
+	owner := projectAccess{
+		ID: 1, ProjectKey: "textile-erp", CompanyName: "Owner Guard Test",
+		FinancialCompanyID: 71, Username: "owner", ContactName: "Owner",
+		AccessRole: "owner", AccessToken: "owner-token", PasswordHash: "owner-hash",
+		AllowFinancial: true, AllowOperational: true, IsActive: true, ExpiresAt: expiresAt,
+	}
+	manager := projectAccess{
+		ID: 2, ProjectKey: "textile-erp", CompanyName: "Owner Guard Test",
+		FinancialCompanyID: 71, Username: "delegated-manager", ContactName: "Manager",
+		AccessRole: "manager", AccessToken: "manager-token", PasswordHash: "manager-hash",
+		CanManageTeam: true, AllowFinancial: true, AllowOperational: true,
+		IsActive: true, ExpiresAt: expiresAt,
+	}
+	if err := writeAccesses(accessFile, []projectAccess{owner, manager}); err != nil {
+		t.Fatal(err)
+	}
+	app := &portalApp{accessFile: accessFile}
+
+	call := func(method string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/portal/team/1", strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: accessCookieName, Value: manager.AccessToken})
+		rec := httptest.NewRecorder()
+		app.portalTeamByID(rec, req)
+		return rec
+	}
+
+	deleted := call(http.MethodDelete)
+	if deleted.Code != http.StatusForbidden {
+		t.Fatalf("delegated team manager must not delete tenant owner: got %d body=%s", deleted.Code, deleted.Body.String())
+	}
+	edited := call(http.MethodPut)
+	if edited.Code != http.StatusForbidden {
+		t.Fatalf("delegated team manager must not edit/demote tenant owner: got %d body=%s", edited.Code, edited.Body.String())
+	}
+
+	items, err := readAccesses(accessFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("owner access record was changed or removed: got %d records", len(items))
+	}
+	var storedOwner *projectAccess
+	for i := range items {
+		if items[i].ID == owner.ID {
+			storedOwner = &items[i]
+			break
+		}
+	}
+	if storedOwner == nil || effectiveAccessRole(*storedOwner) != "owner" {
+		t.Fatalf("tenant owner role must remain unchanged after delegated manager requests: %#v", items)
+	}
+}
+
