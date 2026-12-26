@@ -6,7 +6,6 @@ import { toGregorianDate } from '../src/documentDate.js';
 // isolation is covered separately by tests/integration/supervisor_persistence.
 async function fixture(page, permissions = financialPageIds) {
   let revision = 1;
-  let lastJojoQuestion = '';
   let state = { accounts: [{ id: 'test-bank', name: 'بانک آزمایشی', opening: 1000, type: 'بانک' }], incomingInvoices: [], expenses: [], movements: [], invoices: [], receivableDocs: [], payableDocs: [], ownedInventory: [] };
   const requests = [];
   await page.addInitScript(({ permissions }) => {
@@ -26,42 +25,9 @@ async function fixture(page, permissions = financialPageIds) {
     if (url.pathname === '/api/supervisor/report') data = { revision, checkedAt: new Date().toISOString(), complete: true, findings: [], checked: 1, coverage: ['آزمون نمایشی'], backgroundCheckedAt: new Date().toISOString() };
     if (url.pathname === '/api/supervisor/preview') data = { revision, approval: 'fixture-approval', lines: [{ accountName: 'موجودی نخ', party: '', debit: 200, credit: 0 }, { accountName: 'بدهی فروشنده', party: 'فروشنده آزمایشی', debit: 0, credit: 200 }], findings: [] };
     if (url.pathname === '/api/supervisor/commit') { state = request.postDataJSON().state; revision++; data = { state, revision }; }
-    if (url.pathname === '/api/jojo-finance/ask') {
-      lastJojoQuestion = request.postDataJSON().question || '';
-      if (lastJojoQuestion.includes('دیرهنگام')) await new Promise(resolve => setTimeout(resolve, 700));
-      data = {
-        success: true, mode: 'provider', model: 'fixture-finance-team', answer_fa: 'پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.',
-        explanation_fa: 'توضیح آزمایشی Viora دربارهٔ نقدینگی؛ فقط بازنویسی.',
-        key_findings_fa: ['نکته آزمایشی شواهد'], warnings_fa: ['هشدار آزمایشی بررسی'], needs_more_data_fa: ['داده آزمایشی تکمیلی'],
-        suggested_questions_fa: ['سؤال بعدی آزمایشی'], confidence: 'medium', revision, as_of: new Date().toISOString(),
-        trusted_facts_fa: ['شاهد قطعی آزمایشی سرور'],
-        findings: [{ id: 'fixture:1', severity: 'warning', category: 'آزمون', title: 'تذکر آزمایشی حسابرس داخلی', detail: 'شرح آزمایشی', page: 'dashboard', reference: 'fixture' }],
-        team: [{ id: 'chief_accountant', role_fa: 'مدیر حسابداری', scope_fa: 'آزمون' }],
-      };
-      if (lastJojoQuestion.includes('وصول‌نشده')) {
-        data = {
-          success: true, mode: 'local', model: 'fixture-finance-team',
-          answer_fa: '۲ چک دریافتنی با وضعیت باز (وصول‌نشده) ثبت شده و جمع مبلغ آن‌ها 1700 ریال است.',
-          warnings_fa: ['این فهرست بر پایهٔ وضعیت ثبت‌شدهٔ اسناد مالی است؛ استعلام بانک یا تضمین وصول نیست.'],
-          needs_more_data_fa: ['وضعیت روز چک‌ها از درگاه بانک یا تأیید وصول'],
-          suggested_questions_fa: ['وضعیت نقدینگی چطور است؟'], confidence: 'medium', revision, as_of: new Date().toISOString(),
-          trusted_facts_fa: ['تعداد چک‌های دریافتنی باز: 2', 'جمع مبلغ چک‌های دریافتنی باز: 1700 ریال'],
-          findings: [], team: [{ id: 'chief_accountant', role_fa: 'مدیر حسابداری', scope_fa: 'آزمون' }],
-          lookup: {
-            kind: 'open_receivable_cheques', title_fa: 'چک‌های دریافتنی باز (وصول‌نشده)',
-            total_count: 2, total_amount: 1700, truncated: false,
-            items: [
-              { reference: '101', party: 'طرف حساب آزمایشی', amount: 500, due_date_label: '1404/12/11', status: 'باز (وصول‌نشده)', detail: 'بانک: ملت' },
-              { reference: '100', party: 'طرف حساب دیگر', amount: 1200, due_date_label: '1404/12/14', status: 'باز (وصول‌نشده)' },
-            ],
-            note_fa: 'فقط اسناد دریافتنی با وضعیت ثبت‌شدهٔ «open» (باز) در این فهرست هستند؛ این فهرست استعلام بانکی نیست.',
-          },
-        };
-      }
-    }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
   });
-  return { requests, state: () => state, lastJojoQuestion: () => lastJojoQuestion };
+  return { requests, state: () => state };
 }
 
 test('every permitted finance tab renders without a JavaScript crash', async ({ page }) => {
@@ -173,80 +139,89 @@ test('expense create edit and delete keep one linked bank movement and retain do
   expect(mock.state().movements.filter(x => x.sourceExpense === id)).toHaveLength(0);
 });
 
-test('JoJo finance guide appears on every permitted tab and opens the current page guide', async ({ page }) => {
+test('JoJo accounting manager appears on every permitted tab and opens the control view', async ({ page }) => {
   const failures = [];
   page.on('pageerror', error => failures.push(error.message));
   const mock = await fixture(page);
   for (const id of financialPageIds) {
     await page.goto('/?page=' + id);
-    await expect(page.getByRole('button', { name: /جوجو، راهنمای مالی/ }), 'avatar on ' + id).toBeVisible();
+    await expect(page.getByRole('button', { name: /جوجو، مدیر تیم حسابداری/ }), 'avatar on ' + id).toBeVisible();
   }
   expect(failures).toEqual([]);
   await page.goto('/?page=invoices');
-  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  await page.getByRole('button', { name: /جوجو، مدیر تیم حسابداری/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'فاکتور مالی', exact: true })).toBeVisible();
-  await expect(dialog).toContainText('هیچ رکوردی را ثبت، حذف یا اصلاح نمی‌کند');
-  await page.getByRole('button', { name: 'بستن راهنمای جوجو' }).click();
+  await expect(dialog).toContainText('نقش جوجو');
+  await expect(dialog).toContainText('هیچ سندی را ثبت، تأیید، اصلاح یا حذف نمی‌کند');
+  await expect(dialog).toContainText('کنترل‌های مدیر تیم حسابداری');
+  await expect(dialog).toContainText('در محدودهٔ بررسی‌شده، یافته‌ای ثبت نشد');
+  await expect(dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس')).toHaveCount(0);
+  await page.getByRole('button', { name: 'بستن پنل مدیر تیم حسابداری' }).click();
   await expect(dialog).toHaveCount(0);
   expect(mock.requests.some(request => request.path.includes('jojo'))).toBe(false);
 });
 
-test('JoJo finance guide stays hidden when the current page is not permitted', async ({ page }) => {
+test('JoJo accounting manager stays hidden when the current page is not permitted', async ({ page }) => {
   await fixture(page, []);
   await page.goto('/?page=dashboard');
-  await expect(page.getByRole('button', { name: /جوجو، راهنمای مالی/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /جوجو، مدیر تیم حسابداری/ })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('finance JoJo asks the read-only team endpoint and shows grounded findings', async ({ page }) => {
+test('JoJo accounting manager shows live supervisor control findings without a question box', async ({ page }) => {
   const mock = await fixture(page);
+  let reportRequests = 0;
+  await page.route('**/api/supervisor/report', (route) => {
+    reportRequests += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        revision: 1, checkedAt: '2026-12-27T00:00:00Z', complete: true, checked: 3,
+        coverage: ['تطبیق دفتر ذخیره‌شده با اسناد مالی'],
+        backgroundCheckedAt: '2026-12-27T00:00:00Z',
+        findings: [{ id: 'ledger:1', severity: 'critical', category: 'تراز', title: 'مغایرت آزمایشی در تراز', detail: 'شرح آزمایشی', page: 'accounting', reference: 'ledger' }],
+      }),
+    });
+  });
   await page.goto('/?page=dashboard');
-  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  await page.getByRole('button', { name: /جوجو، مدیر تیم حسابداری/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس').fill('وضعیت نقدینگی چطور است؟');
-  await dialog.getByRole('button', { name: 'بپرس', exact: true }).click();
-  await expect(dialog.getByText('پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.')).toBeVisible();
-  await expect(dialog).toContainText('پاسخ قطعی سرور + توضیح Viora');
-  await expect(dialog).toContainText('توضیح تکمیلی Viora — غیرقطعی');
-  await expect(dialog).toContainText('توضیح آزمایشی Viora دربارهٔ نقدینگی؛ فقط بازنویسی.');
-  await expect(dialog).toContainText('شاهد قطعی آزمایشی سرور');
-  await expect(dialog).toContainText('تذکر آزمایشی حسابرس داخلی');
+  await expect(dialog).toContainText('کنترل‌های مدیر تیم حسابداری');
+  await expect(dialog).toContainText('نیازمند رسیدگی فوری');
+  await expect(dialog).toContainText('مغایرت آزمایشی در تراز');
+  await expect(dialog).toContainText('محدودهٔ بررسی');
   await expect(dialog).toContainText('نسخهٔ دفتر: 1');
-  expect(mock.lastJojoQuestion()).toContain('نقدینگی');
-  expect(mock.requests).toContainEqual({ path: '/api/jojo-finance/ask', method: 'POST' });
+  await expect(dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'بپرس', exact: true })).toHaveCount(0);
+  expect(reportRequests).toBe(1);
+  expect(mock.requests.some(request => request.path.includes('jojo'))).toBe(false);
 });
 
-test('finance JoJo ignores a late answer after the guide page changes', async ({ page }) => {
+test('JoJo accounting manager reports unknown when supervisor coverage is incomplete', async ({ page }) => {
   await fixture(page);
+  await page.route('**/api/supervisor/report', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ revision: 1, checkedAt: '2026-12-27T00:00:00Z', complete: false, checked: 2, coverage: ['پوشش آزمایشی ناقص'], findings: [] }),
+  }));
   await page.goto('/?page=dashboard');
-  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  await page.getByRole('button', { name: /جوجو، مدیر تیم حسابداری/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس').fill('سؤال دیرهنگام دربارهٔ نقدینگی');
-  await dialog.getByRole('button', { name: 'بپرس', exact: true }).click();
-  await dialog.getByRole('button', { name: /رفتن به ناظر مالی/ }).click();
-  await page.waitForTimeout(1200);
-  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
-  const nextDialog = page.getByRole('dialog');
-  await expect(nextDialog).toBeVisible();
-  await expect(nextDialog).not.toContainText('پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.');
-  await expect(nextDialog).not.toContainText('توضیح تکمیلی Viora');
+  await expect(dialog).toContainText('نامعلوم — پوشش کنترل کامل نیست');
+  await expect(dialog).toContainText('نتیجه را «سالم» تفسیر نکن');
 });
 
-test('finance JoJo renders a structured open-cheque list from a named query', async ({ page }) => {
+test('JoJo accounting manager does not claim safety when the supervisor report is unavailable', async ({ page }) => {
   await fixture(page);
+  await page.route('**/api/supervisor/report', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'ارتباط آزمایشی قطع است' }) }));
   await page.goto('/?page=dashboard');
-  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  await page.getByRole('button', { name: /جوجو، مدیر تیم حسابداری/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس').fill('چک‌های وصول‌نشده را لیست کن');
-  await dialog.getByRole('button', { name: 'بپرس', exact: true }).click();
-  await expect(dialog).toContainText('چک‌های دریافتنی باز (وصول‌نشده)');
-  await expect(dialog).toContainText('شمارهٔ چک: 101');
-  await expect(dialog).toContainText('طرف حساب آزمایشی');
-  await expect(dialog).toContainText('۵۰۰ ریال');
-  await expect(dialog).toContainText('سررسید: 1404/12/11');
-  await expect(dialog).toContainText('این فهرست استعلام بانکی نیست.');
+  await expect(dialog).toContainText('گزارش ناظر مالی اکنون در دسترس نیست؛ وضعیت کنترل قابل تأیید نیست.');
+  await expect(dialog).toContainText('نامعلوم — گزارش در دسترس نیست');
 });
 
 test('clicking the unassigned balance fills an empty settlement amount without saving', async ({ page }) => {
