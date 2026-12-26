@@ -95,7 +95,7 @@ func TestSupervisorPageGuideContainsSourceBackedExplanation(t *testing.T) {
 	if envelope.RuleSetVersion != "jojo-page-guide-0.1.0" || envelope.Mode != "guide" || envelope.AsOf == "" {
 		t.Fatalf("guide metadata missing: %+v", envelope)
 	}
-	if envelope.GraphVersion != "0.11.0" || len(envelope.WorkflowIDs) == 0 {
+	if envelope.GraphVersion != "0.12.0" || len(envelope.WorkflowIDs) == 0 {
 		t.Fatalf("guide is not linked to the graph: %+v", envelope)
 	}
 	if len(envelope.Guide.Prerequisites) == 0 || len(envelope.Guide.Steps) == 0 {

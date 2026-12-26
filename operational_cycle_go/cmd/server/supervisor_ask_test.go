@@ -79,7 +79,7 @@ func TestSupervisorAskKnowledgeSearchRequiresAuth(t *testing.T) {
 	if record.Code != http.StatusOK || !response.Success || response.Mode != "knowledge-search" {
 		t.Fatalf("authenticated q search = %d %s", record.Code, record.Body.String())
 	}
-	if response.Query != "گره" || response.GraphVersion != "0.11.0" || len(response.Matches) == 0 {
+	if response.Query != "گره" || response.GraphVersion != "0.12.0" || len(response.Matches) == 0 {
 		t.Fatalf("q search metadata/results missing: %+v", response)
 	}
 

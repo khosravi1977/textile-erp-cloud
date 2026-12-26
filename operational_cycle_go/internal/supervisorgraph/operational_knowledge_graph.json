@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.11.0",
+  "graph_version": "0.12.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,20 +69,20 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 738,
-    "edges": 1309,
+    "nodes": 742,
+    "edges": 1310,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 257,
+      "Function": 260,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
       "Evaluator": 17,
-      "ReasonCode": 69,
+      "ReasonCode": 70,
       "Step": 67,
       "State": 25,
       "Gap": 5,
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.11.0",
+        "graph_version": "0.12.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3033,35 +3033,27 @@
       }
     },
     {
-      "id": "function:supervisorEvaluate",
-      "type": "Function",
-      "label_fa": "supervisorEvaluate",
-      "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:20"
-      }
-    },
-    {
       "id": "function:evaluateSupervisorChelle",
       "type": "Function",
       "label_fa": "evaluateSupervisorChelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:245"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_chelle_coach.go:52"
       }
     },
     {
-      "id": "function:evaluateSupervisorGere",
+      "id": "function:supervisorChelleWarperYarnAmounts",
       "type": "Function",
-      "label_fa": "evaluateSupervisorGere",
+      "label_fa": "supervisorChelleWarperYarnAmounts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:382"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_chelle_coach.go:268"
       }
     },
     {
-      "id": "function:evaluateSupervisorNakhSalon",
+      "id": "function:supervisorEvaluate",
       "type": "Function",
-      "label_fa": "evaluateSupervisorNakhSalon",
+      "label_fa": "supervisorEvaluate",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:522"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:15"
       }
     },
     {
@@ -3105,6 +3097,14 @@
       }
     },
     {
+      "id": "function:evaluateSupervisorGere",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorGere",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_gere_coach.go:46"
+      }
+    },
+    {
       "id": "function:evaluateSupervisorInitial",
       "type": "Function",
       "label_fa": "evaluateSupervisorInitial",
@@ -3126,6 +3126,30 @@
       "label_fa": "evaluateSupervisorMiscMovement",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_misc_movement_coach.go:114"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorNakhSalon",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorNakhSalon",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:55"
+      }
+    },
+    {
+      "id": "function:supervisorNakhSalonWarehouseBalance",
+      "type": "Function",
+      "label_fa": "supervisorNakhSalonWarehouseBalance",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:319"
+      }
+    },
+    {
+      "id": "function:supervisorNakhSalonMachineBalance",
+      "type": "Function",
+      "label_fa": "supervisorNakhSalonMachineBalance",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_nakh_salon_coach.go:335"
       }
     },
     {
@@ -5936,6 +5960,12 @@
       "attrs": {}
     },
     {
+      "id": "reason:WARP_STOCK_SHORTAGE",
+      "type": "ReasonCode",
+      "label_fa": "WARP_STOCK_SHORTAGE",
+      "attrs": {}
+    },
+    {
       "id": "reason:DUPLICATE_CHELLE",
       "type": "ReasonCode",
       "label_fa": "DUPLICATE_CHELLE",
@@ -6008,18 +6038,6 @@
       "attrs": {}
     },
     {
-      "id": "reason:INVALID_GEREZAN",
-      "type": "ReasonCode",
-      "label_fa": "INVALID_GEREZAN",
-      "attrs": {}
-    },
-    {
-      "id": "reason:INVALID_CHELLE",
-      "type": "ReasonCode",
-      "label_fa": "INVALID_CHELLE",
-      "attrs": {}
-    },
-    {
       "id": "reason:NOT_FOUND",
       "type": "ReasonCode",
       "label_fa": "NOT_FOUND",
@@ -6071,6 +6089,18 @@
       "id": "reason:INVALID_PAY_ACCOUNT",
       "type": "ReasonCode",
       "label_fa": "INVALID_PAY_ACCOUNT",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_GEREZAN",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_GEREZAN",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_CHELLE",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_CHELLE",
       "attrs": {}
     },
     {
@@ -7573,7 +7603,7 @@
       "type": "handled_by",
       "to": "function:supervisorEvaluate",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:20"
+      "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:15"
     },
     {
       "from": "module:operational",
@@ -14097,6 +14127,12 @@
       "certainty": "HIGH"
     },
     {
+      "from": "rule:B-002",
+      "type": "emits_reason",
+      "to": "reason:WARP_STOCK_SHORTAGE",
+      "certainty": "HIGH"
+    },
+    {
       "from": "rule:B-003",
       "type": "emits_reason",
       "to": "reason:DUPLICATE_CHELLE",
@@ -14189,18 +14225,6 @@
     {
       "from": "rule:E-002",
       "type": "emits_reason",
-      "to": "reason:INVALID_GEREZAN",
-      "certainty": "HIGH"
-    },
-    {
-      "from": "rule:E-002",
-      "type": "emits_reason",
-      "to": "reason:INVALID_CHELLE",
-      "certainty": "HIGH"
-    },
-    {
-      "from": "rule:E-002",
-      "type": "emits_reason",
       "to": "reason:NOT_FOUND",
       "certainty": "HIGH"
     },
@@ -14256,6 +14280,18 @@
       "from": "rule:E-002",
       "type": "emits_reason",
       "to": "reason:INVALID_PAY_ACCOUNT",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_GEREZAN",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_CHELLE",
       "certainty": "HIGH"
     },
     {
@@ -15662,8 +15698,6 @@
         "DRAFT_INCOMPLETE",
         "INVALID_MACHINE",
         "INVALID_PRODUCT",
-        "INVALID_GEREZAN",
-        "INVALID_CHELLE",
         "NOT_FOUND",
         "INVALID_BEAM",
         "INVALID_WARPER",
@@ -15674,6 +15708,8 @@
         "INVALID_OPERATOR",
         "INVALID_WEAVER",
         "INVALID_PAY_ACCOUNT",
+        "INVALID_GEREZAN",
+        "INVALID_CHELLE",
         "INVALID_KIND",
         "DUPLICATE_NAME",
         "MACHINERY_SERVICE_NOT_FOUND",
@@ -15719,7 +15755,12 @@
       ],
       "B-002": [
         "YARN_NOT_SENT",
-        "YARN_BALANCE_SHORTAGE"
+        "YARN_BALANCE_SHORTAGE",
+        "WARP_STOCK_SHORTAGE"
+      ],
+      "E-008": [
+        "INVALID_APPLY_SCOPE",
+        "APPLY_EXISTING_REWRITES_HISTORY"
       ],
       "C-001": [
         "CHELLE_ACTIVE_ON_ANOTHER_MACHINE"
@@ -15742,10 +15783,6 @@
       "D-003": [
         "WAREHOUSE_SHORTAGE",
         "MACHINE_WEFT_SHORTAGE"
-      ],
-      "E-008": [
-        "INVALID_APPLY_SCOPE",
-        "APPLY_EXISTING_REWRITES_HISTORY"
       ],
       "I-001": [
         "TAGHE_NOT_FOUND"
