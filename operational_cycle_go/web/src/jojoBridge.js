@@ -38,6 +38,19 @@ export function draftFromCrudForm(endpoint, form, editing) {
   return { surface, ...form };
 }
 
+// Announces a successful post-save outcome for JoJo's per-surface memory.
+// Only the canonical evaluation surface and action leave the form; record
+// names, ids, amounts and server messages never pass through this event.
+export function emitJojoOutcome(endpointOrSurface, action) {
+  if (!['create', 'update', 'delete'].includes(action)) return false;
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return false;
+  const raw = String(endpointOrSurface || '').trim().split('?')[0].replace(/\/+$/, '');
+  const surface = draftFromCrudForm(raw, {}, false).surface;
+  if (!surface) return false;
+  window.dispatchEvent(new window.CustomEvent('jojo:outcome', { detail: { surface, action } }));
+  return true;
+}
+
 export function draftFromUserForm(form) {
   return { surface: 'users', username: String(form.username || ''), role: String(form.role || 'operator'), editing_id: 0 };
 }
