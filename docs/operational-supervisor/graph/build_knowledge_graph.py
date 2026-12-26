@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.10.0"
+GRAPH_VERSION = "0.11.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 
@@ -593,7 +593,7 @@ ACTIVE_BY_EVALUATOR = {
     "evaluator:coach-formula": ["E-002", "E-003", "E-008", "G-002"],
     "evaluator:coach-outbound": ["E-002", "G-002", "I-001", "I-002", "I-003", "I-004", "PILOT-EDIT-001"],
     "evaluator:coach-yarn-in": ["A-001", "A-003", "A-005", "E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-yarn-out": ["A-002", "A-004", "A-005", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-yarn-out": ["A-002", "A-004", "A-005", "E-002", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-empty-beam": ["B-001", "B-006", "B-007", "E-002", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-expense": ["E-002", "F-002", "F-003", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-spare-part": ["E-002", "G-002", "PILOT-EDIT-001"],
