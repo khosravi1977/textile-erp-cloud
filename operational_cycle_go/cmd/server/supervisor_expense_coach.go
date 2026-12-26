@@ -26,6 +26,7 @@ type supervisorExpenseDraft struct {
 	Tarikh         string  `json:"tarikh"`
 	PayAccount     string  `json:"pay_account"`
 	PayAccountName string  `json:"pay_account_name"`
+	Delete         bool    `json:"delete"`
 }
 
 // supervisorExpenseAccount is one entry of the payment-account list that the
@@ -147,6 +148,9 @@ func supervisorExpenseAccountName(accounts []supervisorExpenseAccount, payAccoun
 // above stays a summary WARN for edits. Every read error becomes G-002
 // UNKNOWN. Nothing is written.
 func (a *app) evaluateSupervisorExpense(graph *supervisorgraph.Graph, draft supervisorExpenseDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorExpenseDelete(graph, draft)
+	}
 	// expenses() switches to its UPDATE branch on id > 0 and reads only `id`
 	// from the POST body; editing_id is the draft-only marker the form bridge
 	// sends. Prefer id (the handler's choice) and fall back to editing_id so
@@ -337,5 +341,63 @@ func (a *app) evaluateSupervisorExpense(graph *supervisorgraph.Graph, draft supe
 	if editID > 0 {
 		evaluation.Summary = strings.TrimSpace(evaluation.Summary + " " + supervisorExpenseEditFinanceNote)
 	}
+	return evaluation
+}
+
+// evaluateSupervisorExpenseDelete is the read-only delete preflight for the
+// Expenses form. expenseByID() runs only
+// `DELETE FROM h_rozmare WHERE id_h_rozmare=?`: it has no existence check,
+// status lock or dependency guard, and the finance sync in
+// operational_expense_auto_sync.go is an upsert that never removes or voids the
+// expense/movement projection of a deleted h_rozmare row. There is therefore no
+// handler-blocked dependency to mirror. This evaluator still verifies that the
+// target row exists (a delete of a missing row must not be presented as a
+// successful candidate), then reports the handler's unconditional delete and
+// its financial side effect in the summary. It never calls DELETE: the final
+// delete remains the user's confirmed action and the handler's own decision.
+func (a *app) evaluateSupervisorExpenseDelete(graph *supervisorgraph.Graph, draft supervisorExpenseDraft) supervisorEvaluation {
+	editID := draft.ID
+	if editID <= 0 {
+		editID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "expenses", "expense.delete")
+	if editID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "EXPENSE_NOT_FOUND",
+			Message:    "شناسهٔ رکورد هزینه برای حذف مشخص نیست؛ رکورد موجود را از فهرست هزینه‌ها انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "expenses", Label: "انتخاب رکورد هزینه برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	var existingID int64
+	err := a.queryRow(`SELECT id_h_rozmare FROM h_rozmare WHERE id_h_rozmare=?`, editID).Scan(&existingID)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "EXPENSE_NOT_FOUND",
+			Message:    fmt.Sprintf("رکورد هزینهٔ در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره انتخاب کن.", editID),
+			Numbers:    map[string]float64{"edit_id": float64(editID)},
+			NextAction: &supervisorNext{Tab: "expenses", Label: "تازه‌سازی فهرست هزینه‌ها", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن رکورد هزینهٔ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true expense_id=%d exists=true handler=expenseByID", editID))
+	setSupervisorStep(&evaluation, "amount_account", "done",
+		"delete=true amount_account=not_applicable_for_delete handler_has_no_field_guard=true")
+	setSupervisorStep(&evaluation, "sync_effect", "done",
+		fmt.Sprintf("delete=true expense_id=%d finance_projection_cleanup=none warn=F-002 handler_finance_guard=none", editID))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true expense_id=%d final_delete=user_confirmed handler_final_check=expenseByID awaits_handler=true; coach_deleted=false", editID))
+	evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف هزینهٔ شمارهٔ %d: رکورد در h_rozmare وجود دارد. handler هزینه (expenseByID) فقط «DELETE FROM h_rozmare WHERE id_h_rozmare=?» را اجرا می‌کند و هیچ گارد وابستگی، وضعیت یا قفل مالی ندارد. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند. هشدار WARN (F-002): همگام‌سازی مالی این حذف را دنبال نمی‌کند و projection هزینه/گردش ساخته‌شده از این رکورد را پاک یا ابطال نمی‌کند؛ سند هستهٔ مالی هم دست‌نخورده می‌ماند، پس پیش از حذف با حسابدار هماهنگ کن.", editID)
 	return evaluation
 }

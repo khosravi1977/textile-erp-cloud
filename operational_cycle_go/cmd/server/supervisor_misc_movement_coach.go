@@ -28,6 +28,7 @@ type supervisorMiscMovementDraft struct {
 	Status         string `json:"status"`
 	Tozih          string `json:"tozih"`
 	TarikhBazgasht string `json:"tarikh_bazgasht"`
+	Delete         bool   `json:"delete"`
 }
 
 // supervisorMiscMovementOperationValid reports whether an operation type is
@@ -112,6 +113,9 @@ func supervisorMiscMovementDateValid(value string) bool {
 // an unreadable table the last open field step stays current instead of being
 // reported as done.
 func (a *app) evaluateSupervisorMiscMovement(graph *supervisorgraph.Graph, draft supervisorMiscMovementDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorMiscMovementDelete(graph, draft)
+	}
 	// vKhMoto() switches to its UPDATE branch only on id > 0 and reads only
 	// `id` from the POST body; editing_id is the draft-only marker the form
 	// bridge may send. Prefer id (the handler's choice) and fall back to
@@ -299,5 +303,59 @@ func (a *app) evaluateSupervisorMiscMovement(graph *supervisorgraph.Graph, draft
 	setSupervisorStep(&evaluation, "status", "done",
 		fmt.Sprintf("%s %s v_kh_moto_readable=true rows=%d", statusEvidence, returnEvidence, trackedRows))
 	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}
+
+// evaluateSupervisorMiscMovementDelete is the read-only delete preflight for
+// the "ورودی/خروجی متفرقه" form. vKhMotoByID() runs only
+// `DELETE FROM v_kh_moto WHERE id=?`: it has no existence check, status guard
+// or dependency guard, and v_kh_moto is a tracking table with no stock effect.
+// This evaluator therefore verifies that the target row exists and mirrors the
+// handler's unconditional delete; it never calls DELETE. The final delete
+// remains the user's confirmed action and the handler's own decision.
+func (a *app) evaluateSupervisorMiscMovementDelete(graph *supervisorgraph.Graph, draft supervisorMiscMovementDraft) supervisorEvaluation {
+	editID := draft.ID
+	if editID <= 0 {
+		editID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "v-kh-moto", "misc_movement.delete")
+	if editID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "MISC_MOVEMENT_NOT_FOUND",
+			Message:    "شناسهٔ رکورد گردش متفرقه برای حذف مشخص نیست؛ رکورد موجود را از فهرست گردش‌های متفرقه انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "v-kh-moto", Label: "انتخاب رکورد گردش متفرقه برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	var existingID int64
+	err := a.queryRow(`SELECT id FROM v_kh_moto WHERE id=?`, editID).Scan(&existingID)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "MISC_MOVEMENT_NOT_FOUND",
+			Message:    fmt.Sprintf("رکورد گردش متفرقهٔ در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره انتخاب کن.", editID),
+			Numbers:    map[string]float64{"edit_id": float64(editID)},
+			NextAction: &supervisorNext{Tab: "v-kh-moto", Label: "تازه‌سازی فهرست گردش‌های متفرقه", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن رکورد گردش متفرقهٔ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true id=%d exists=true handler=vKhMotoByID", editID))
+	setSupervisorStep(&evaluation, "movement_type", "done",
+		"delete=true operation_fields=not_applicable_for_delete handler_has_no_field_guard=true")
+	setSupervisorStep(&evaluation, "status", "done",
+		fmt.Sprintf("delete=true id=%d handler_dependency_guard=none stock_effect=none", editID))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true id=%d final_delete=user_confirmed handler_final_check=vKhMotoByID awaits_handler=true; coach_deleted=false", editID))
+	evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف گردش متفرقهٔ شمارهٔ %d: رکورد در v_kh_moto وجود دارد. handler گردش متفرقه (vKhMotoByID) فقط «DELETE FROM v_kh_moto WHERE id=?» را اجرا می‌کند و هیچ گارد وابستگی، وضعیت یا موجودی ندارد؛ این جدول فقط پیگیری گردش کالاست و حذف آن موجودی انبار یا گردش دیگری را تغییر نمی‌دهد. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.", editID)
 	return evaluation
 }
