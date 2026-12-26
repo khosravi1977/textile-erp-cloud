@@ -113,6 +113,27 @@ func (a *app) supervisorEvaluate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		evaluation = a.evaluateSupervisorOutInvoice(r.Context(), graph, draft)
+	case "nakh-vor":
+		var draft supervisorYarnInDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorYarnIn(graph, draft)
+	case "yarn-out":
+		var draft supervisorYarnOutDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorYarnOut(graph, draft)
+	case "empty-beam-out":
+		var draft supervisorEmptyBeamDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorEmptyBeam(graph, draft)
 	default:
 		fail(w, http.StatusNotFound, "این صفحه ارزیابی زنده ندارد.")
 		return

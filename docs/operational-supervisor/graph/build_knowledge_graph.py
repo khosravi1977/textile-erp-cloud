@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.3.0"
+GRAPH_VERSION = "0.4.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 
@@ -592,6 +592,9 @@ ACTIVE_BY_EVALUATOR = {
     "evaluator:coach-waste": ["D-004", "E-002", "E-011", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-formula": ["E-002", "E-003", "E-008", "G-002"],
     "evaluator:coach-outbound": ["E-002", "G-002", "I-001", "I-002", "I-003", "I-004", "PILOT-EDIT-001"],
+    "evaluator:coach-yarn-in": ["A-001", "A-003", "A-005", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-yarn-out": ["A-002", "A-004", "A-005", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-empty-beam": ["B-001", "B-006", "B-007", "E-002", "G-002", "PILOT-EDIT-001"],
 }
 active_rule_ids = sorted({rid for ids in ACTIVE_BY_EVALUATOR.values() for rid in ids})
 
@@ -661,6 +664,24 @@ EVALUATOR_SPECS = {
     "evaluator:coach-outbound": {
         "label": "مربی زنده فاکتور خروج",
         "surface": "out-invoice", "workflow": "W-I01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-yarn-in": {
+        "label": "مربی زنده ورود نخ",
+        "surface": "nakh-vor", "workflow": "W-A01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-yarn-out": {
+        "label": "مربی زنده خروج نخ",
+        "surface": "yarn-out", "workflow": "W-A02",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-empty-beam": {
+        "label": "مربی زنده خروج نورد خالی",
+        "surface": "empty-beam-out", "workflow": "W-B01",
         "endpoint": "/api/operational-supervisor/evaluate",
         "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
     },
@@ -738,6 +759,24 @@ STEP_DEFS = {
         ("taghe_free", 3, "طاقه‌ها در فاکتور/رزرو دیگر نیستند"),
         ("loading_session", 4, "جلسهٔ بارگیری فعال"),
         ("ready", 5, "آماده برای ثبت نهایی"),
+    ]),
+    "W-A01": ("nakh-vor", [
+        ("draft_fields", 1, "اطلاعات ورود نخ کامل"),
+        ("owner_yarn", 2, "مالک، نوع و هم‌بافت معتبر"),
+        ("stock_effect", 3, "اثر روی موازنه"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-A02": ("yarn-out", [
+        ("draft_fields", 1, "اطلاعات خروج نخ کامل"),
+        ("owner_yarn", 2, "مالک، نوع و هم‌بافت معتبر"),
+        ("stock", 3, "مانده کافی و بدون تعارض"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-B01": ("empty-beam-out", [
+        ("draft_fields", 1, "اطلاعات نورد خالی کامل"),
+        ("beam_available", 2, "نورد و چله‌پیچ معتبر"),
+        ("duplicate_open", 3, "خروج باز تکراری نباشد"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
     ]),
 }
 for workflow_id, (step_namespace, defs) in STEP_DEFS.items():
@@ -875,8 +914,8 @@ RISKS = [
      "basic rename cascade روی چند ستون متنی؛ نگاشت ناقص/تاریخی نیازمند تأیید است."),
     ("R-06", "دلایل آزاد، نام ماشین و نقش‌ها/مدل شیفت محدودیت کامل ندارند", "support",
      "ماشین در برخی جدول‌ها متن است و جدول شیفت/تخصیص اپراتور دیده نشد."),
-    ("R-07", "ارزیابی زنده هفت سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج را پوشش می‌دهد", "reporting",
-     "۱۴ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن."),
+    ("R-07", "ارزیابی زنده ده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی را پوشش می‌دهد", "reporting",
+     "۱۱ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن."),
     ("R-08", "پرچم/کنترل مالی از عملیات جدا است و حذف هزینه می‌تواند projection مالی را ناهمگام کند", "finance-boundary",
      "W-J01 از GET فضای مالی فعال می‌شود؛ همگام‌سازی core/workspace نیازمند تأیید مالی است."),
 ]

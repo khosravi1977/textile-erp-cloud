@@ -1,0 +1,161 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"textile-operational-cycle/internal/supervisorgraph"
+)
+
+// supervisorYarnInDraft mirrors the fields the yarn-in form sends for pre-save
+// guidance. The coach only reads this draft; it never forwards it to nakhVor
+// and never inserts or updates a nakh_vor row.
+type supervisorYarnInDraft struct {
+	ID        int64   `json:"id"`
+	EditingID int64   `json:"editing_id"`
+	Hambaft   string  `json:"hambaft"`
+	Weight    float64 `json:"weight"`
+	MoshID    int64   `json:"mosh_id"`
+	NakhID    int64   `json:"nakh_id"`
+}
+
+// evaluateSupervisorYarnIn is read-only pre-save guidance for W-A01. It mirrors
+// the new-record checks in nakhVor(): a non-empty normalised hambaft, a finite
+// positive weight, and an owner (mosh_name) and yarn type (nakh_name) that
+// exist. A new inbound only raises the warehouse balance, so a valid draft is
+// ALLOW with its before/after balance shown as step evidence. Editing (id or
+// editing_id > 0) is UNKNOWN because the live draft cannot be checked safely
+// against the record it would replace. Every read error becomes G-002 UNKNOWN.
+func (a *app) evaluateSupervisorYarnIn(graph *supervisorgraph.Graph, draft supervisorYarnInDraft) supervisorEvaluation {
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "nakh-vor", "yarn_in.create")
+	if draft.ID > 0 || draft.EditingID > 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "PILOT-EDIT-001", Decision: "UNKNOWN", ReasonCode: "EDIT_NOT_SUPPORTED",
+			Message: "راهنمای زنده فعلاً فقط برای ثبت ورود نخ جدید است؛ برای ویرایش از اعتبارسنجی خود فرم و سرور استفاده کن.",
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	hambaft := strings.TrimSpace(machineDigits(strings.TrimSpace(draft.Hambaft)))
+	weightFinite := finiteSalonNumber(draft.Weight)
+	missing := make([]string, 0, 4)
+	invalid := make([]string, 0, 1)
+	if hambaft == "" {
+		missing = append(missing, "هم‌بافت نخ")
+	}
+	if draft.Weight == 0 {
+		missing = append(missing, "وزن")
+	}
+	if !weightFinite || draft.Weight < 0 {
+		invalid = append(invalid, "وزن (باید عددی متناهی و بیشتر از صفر باشد)")
+	}
+	if draft.MoshID <= 0 {
+		missing = append(missing, "مشتری")
+	}
+	if draft.NakhID <= 0 {
+		missing = append(missing, "نوع نخ")
+	}
+	if len(missing) > 0 || len(invalid) > 0 {
+		reasonCode := "DRAFT_INCOMPLETE"
+		parts := make([]string, 0, 2)
+		if len(missing) > 0 {
+			parts = append(parts, "این موارد را کامل کن: "+supervisorMissingList(missing))
+		}
+		if len(invalid) > 0 {
+			reasonCode = "INVALID_WEIGHT"
+			parts = append(parts, "این مقدار معتبر نیست: "+supervisorMissingList(invalid))
+		}
+		finding := supervisorSalonNumber{
+			RuleID: "A-001", Decision: "GUIDE", ReasonCode: reasonCode,
+			Message:    "برای بررسی ورود نخ " + strings.Join(parts, "؛ ") + ".",
+			NextAction: &supervisorNext{Tab: "nakh-vor", Label: "تکمیل فرم ورود نخ", Field: "form"},
+		}
+		if reasonCode == "INVALID_WEIGHT" {
+			if len(missing) == 0 {
+				finding.NextAction = &supervisorNext{Tab: "nakh-vor", Label: "اصلاح وزن ورود نخ", Field: "weight"}
+			}
+			if weightFinite {
+				// A non-finite weight is not representable in the JSON response,
+				// so only a finite (negative) value is echoed as a number.
+				finding.Numbers = map[string]float64{"weight": draft.Weight}
+			}
+		}
+		addSupervisorFinding(&evaluation, finding)
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("fields=complete hambaft=%s weight=%.3f mosh_id=%d nakh_id=%d",
+			hambaft, draft.Weight, draft.MoshID, draft.NakhID))
+
+	moshName, moshErr := a.nameByID("mosh_name", "id_mosh_name", "name_mosh", draft.MoshID)
+	nakhName, nakhErr := a.nameByID("nakh_name", "id_nakh_name", "name_nakh_name", draft.NakhID)
+	if (moshErr != nil && !errors.Is(moshErr, sql.ErrNoRows)) ||
+		(nakhErr != nil && !errors.Is(nakhErr, sql.ErrNoRows)) {
+		addSupervisorUnknown(&evaluation, "خواندن مشتری یا نوع نخ انتخاب‌شده انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	moshMissing := errors.Is(moshErr, sql.ErrNoRows)
+	nakhMissing := errors.Is(nakhErr, sql.ErrNoRows)
+	if moshMissing || nakhMissing {
+		reasonCode := "INVALID_OWNER_OR_YARN"
+		message := fmt.Sprintf("مشتری انتخاب‌شده با شناسهٔ %d و نوع نخ انتخاب‌شده با شناسهٔ %d در اطلاعات اولیه پیدا نشدند؛ آن‌ها را از فهرست‌های معتبر انتخاب کن.", draft.MoshID, draft.NakhID)
+		next := &supervisorNext{Tab: "nakh-vor", Label: "انتخاب مشتری و نوع نخ از اطلاعات اولیه", Field: "owner_yarn"}
+		switch {
+		case moshMissing && !nakhMissing:
+			reasonCode = "INVALID_OWNER"
+			message = fmt.Sprintf("مشتری انتخاب‌شده با شناسهٔ %d در اطلاعات اولیه پیدا نشد؛ آن را از فهرست معتبر انتخاب کن.", draft.MoshID)
+			next = &supervisorNext{Tab: "nakh-vor", Label: "انتخاب مجدد مشتری", Field: "mosh_id"}
+		case nakhMissing && !moshMissing:
+			reasonCode = "INVALID_YARN"
+			message = fmt.Sprintf("نوع نخ انتخاب‌شده با شناسهٔ %d در اطلاعات اولیه پیدا نشد؛ آن را از فهرست معتبر انتخاب کن.", draft.NakhID)
+			next = &supervisorNext{Tab: "nakh-vor", Label: "انتخاب مجدد نوع نخ", Field: "nakh_id"}
+		}
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "A-001", Decision: "GUIDE", ReasonCode: reasonCode,
+			Message: message,
+			Numbers: map[string]float64{
+				"mosh_id": float64(draft.MoshID), "nakh_id": float64(draft.NakhID),
+			},
+			NextAction: next,
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	setSupervisorStep(&evaluation, "owner_yarn", "done",
+		fmt.Sprintf("mosh_id=%d owner=%s nakh_id=%d yarn=%s hambaft=%s",
+			draft.MoshID, moshName, draft.NakhID, nakhName, hambaft))
+
+	balanceBefore, inbound, outbound, salonNet, err := a.supervisorYarnInWarehouseBalance(moshName, hambaft, nakhName)
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن موجودی انبار این نخ انجام نشد؛ اثر ورود بر موازنه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	balanceAfter := balanceBefore + draft.Weight
+	setSupervisorStep(&evaluation, "stock_effect", "done",
+		fmt.Sprintf("stock_before=%.3f stock_after=%.3f delta=+%.3f weight=%.3f inbound=%.3f outbound=%.3f salon_net=%.3f",
+			balanceBefore, balanceAfter, draft.Weight, draft.Weight, inbound, outbound, salonNet))
+	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}
+
+// supervisorYarnInWarehouseBalance repeats the aggregate warehouse balance
+// (owner + hambaft + yarn) that warehouseYarnBalance computes, but surfaces
+// read errors so the coach can return G-002 instead of treating a failed read
+// as zero. It only SELECTs.
+func (a *app) supervisorYarnInWarehouseBalance(owner, hambaft, yarn string) (balance, inbound, outbound, salonNet float64, err error) {
+	err = a.queryRow(`SELECT
+		(SELECT COALESCE(SUM(w_vor_nakh_vor),0) FROM nakh_vor WHERE moshname_nakh_vor=? AND hambaft_nakh_vor=? AND nakh_name_nakh_vor=?),
+		(SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor WHERE COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=? AND id_nakh_khor<>0),
+		(SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon WHERE mosh_name_nakh_salon=? AND ham_nakh_salon=? AND COALESCE(nakh_name_nakh_salon,'')=? AND id_nakh_salon<>0)`,
+		owner, hambaft, yarn, owner, hambaft, yarn, owner, hambaft, yarn).Scan(&inbound, &outbound, &salonNet)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	return inbound - outbound - salonNet, inbound, outbound, salonNet, nil
+}

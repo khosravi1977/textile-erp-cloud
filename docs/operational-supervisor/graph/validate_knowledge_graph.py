@@ -20,7 +20,7 @@ def fail(message: str) -> None:
 
 
 graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
-if graph.get("graph_version") != "0.3.0":
+if graph.get("graph_version") != "0.4.0":
     fail("unexpected graph_version")
 if graph.get("language") != "fa":
     fail("language must be fa")
@@ -57,9 +57,9 @@ def by_type(kind: str) -> list[dict]:
 
 
 expected_types = {
-    "Module": 1, "Domain": 9, "Page": 24, "Workflow": 27, "Step": 31, "State": 25,
+    "Module": 1, "Domain": 9, "Page": 24, "Workflow": 27, "Step": 43, "State": 25,
     "Route": 68, "Permission": 26, "Table": 64, "Rule": 71,
-    "Evaluator": 8, "ReasonCode": 39, "Gap": 5, "Risk": 8,
+    "Evaluator": 11, "ReasonCode": 44, "Gap": 5, "Risk": 8,
 }
 actual_types = Counter(node_type.values())
 for kind, expected in expected_types.items():
@@ -73,7 +73,7 @@ if graph["counts"]["workflows_core"] != 18 or graph["counts"]["workflows_total"]
     fail("workflow core count wrong")
 if graph["counts"]["tables_server"] != 50 or graph["counts"]["tables_browser_sqlite"] != 14:
     fail("table count wrong")
-if graph["counts"]["rule_catalog"] != 70 or graph["counts"]["implemented_rule_ids"] != 25:
+if graph["counts"]["rule_catalog"] != 70 or graph["counts"]["implemented_rule_ids"] != 32:
     fail("rule count wrong")
 if graph["counts"]["gaps"] != 5 or graph["counts"]["risks"] != 8:
     fail("gap/risk count wrong")
@@ -106,7 +106,7 @@ for rule in by_type("Rule"):
         fail("rule without domain: " + rid)
 if not any(e["to"] == "evaluator:salon-state" and e["type"] == "active_in_pilot" for e in edges):
     fail("no implemented rule linked to salon evaluator")
-if len([e for e in edges if e["type"] == "active_in_pilot"]) != 44:
+if len([e for e in edges if e["type"] == "active_in_pilot"]) != 60:
     fail("implemented rule layer incomplete")
 for surface, page, evaluator_id in (
     ("chelle", "chelle", "evaluator:coach-chel"),
@@ -116,6 +116,9 @@ for surface, page, evaluator_id in (
     ("waste", "consumption", "evaluator:coach-waste"),
     ("formulas", "formulas", "evaluator:coach-formula"),
     ("out-invoice", "out-invoice", "evaluator:coach-outbound"),
+    ("nakh-vor", "nakh-vor", "evaluator:coach-yarn-in"),
+    ("yarn-out", "yarn-out", "evaluator:coach-yarn-out"),
+    ("empty-beam-out", "empty-beam-out", "evaluator:coach-empty-beam"),
 ):
     if not any(e["from"] == "page:" + page and e["type"] == "offered_by" and e["to"] == evaluator_id for e in edges):
         fail("live evaluator is not offered on " + surface)
@@ -143,14 +146,14 @@ for key in ("nodes", "edges", "baseline", "authority"):
 # Coverage manifest: every recorded file is present, hashed, and line-counted.
 with MANIFEST_PATH.open(encoding="utf-8", newline="") as stream:
     rows = list(csv.DictReader(stream))
-if len(rows) != 112:
-    fail(f"manifest rows={len(rows)}, expected 112")
+if len(rows) != 115:
+    fail(f"manifest rows={len(rows)}, expected 115")
 source_groups = Counter(row["group"] for row in rows)
-if source_groups["server_production_go"] != 36:
+if source_groups["server_production_go"] != 39:
     fail("server production file count wrong")
 if source_groups["web_react_source"] != 18:
     fail("web source file count wrong")
-if sum(int(row["lines"]) for row in rows) != 35274:
+if sum(int(row["lines"]) for row in rows) != 35828:
     fail("manifest line total wrong")
 for row in rows:
     path = REPO / row["path"]
