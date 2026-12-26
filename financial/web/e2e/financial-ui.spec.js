@@ -315,3 +315,18 @@ test('customer overpayment is accepted and shown as a credit balance', async ({ 
   expect(state.movements[0].amount).toBe(600000);
   await expect(page.getByText(/بستانکار ۱۰۰٬۰۰۰/)).toBeVisible();
 });
+
+test('payment plan nets customer credit against other invoices', async ({ page }) => {
+  const mock = await fixture(page);
+  mock.state().invoices.push(
+    { id: 'credit-plan-1', number: 'CP-1', customer: 'مشتری آزمایشی', date: '1405/10/01', item: 'پارچه', total: 100000, payments: [{ id: 'cp-pay', type: 'cash', amount: 120000 }], paymentTerms: { cashPercent: 30, checkPercent: 70, checkMonths: 3 } },
+    { id: 'credit-plan-2', number: 'CP-2', customer: 'مشتری آزمایشی', date: '1405/10/02', item: 'پارچه', total: 500000, payments: [], paymentTerms: { cashPercent: 30, checkPercent: 70, checkMonths: 3 } },
+  );
+  await page.goto('/?page=dashboard');
+  const card = page.locator('h3').filter({ hasText: 'برنامه پرداخت بدهي مشتريان طبق قرار' }).locator('..');
+  await expect(card).toContainText('مشتری آزمایشی');
+  const normalized = (await card.innerText()).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[,٬\s]/g, '');
+  expect(normalized).toContain('480000');
+  expect(normalized).toContain('144000');
+  expect(normalized).toContain('336000');
+});
