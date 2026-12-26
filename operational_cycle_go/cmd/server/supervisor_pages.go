@@ -408,7 +408,6 @@ func (a *app) supervisorKnowledgeSearch(w http.ResponseWriter, session sessionIn
 }
 
 func (a *app) supervisorCanAccessTab(session sessionInfo, tab string) (bool, error) {
-	menuKey := tab
 	if tab == "offline-salon" {
 		if session.Portal {
 			return session.MenuKeys["*"] || session.MenuKeys["salon"] || session.MenuKeys["offline-salon"], nil
@@ -419,6 +418,7 @@ func (a *app) supervisorCanAccessTab(session sessionInfo, tab string) (bool, err
 		}
 		return a.userHasMenuAccess(session.UserID, session.Role, "offline-salon")
 	}
+	menuKey := supervisorRequiredMenu(tab)
 	if session.Portal {
 		if menuKey == "users" {
 			return false, nil
@@ -426,4 +426,20 @@ func (a *app) supervisorCanAccessTab(session sessionInfo, tab string) (bool, err
 		return session.MenuKeys["*"] || session.MenuKeys[menuKey], nil
 	}
 	return a.userHasMenuAccess(session.UserID, session.Role, menuKey)
+}
+
+// supervisorRequiredMenu maps a JoJo surface to the menu key the real API route
+// checks. The expense API (including /api/expenses/) is guarded by reports, not
+// the restricted expenses menu; waste is a surface on the consumption page.
+// Every other surface keeps its own menu key, including the offline-salon
+// special case handled above.
+func supervisorRequiredMenu(surface string) string {
+	switch surface {
+	case "waste":
+		return "consumption"
+	case "expenses":
+		return "reports"
+	default:
+		return surface
+	}
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import jojoAvatar from './assets/jojo-avatar.png';
+import { jojoMemoryUsername, jojoStorageKey } from './jojoBridge.js';
 
 const STATUS_LABELS = {
   ALLOW: 'از دید قواعد پایلوت مانعی دیده نشد',
@@ -63,40 +64,82 @@ function errorMessage(err, fallback) {
   return (err && typeof err.message === 'string' && err.message) || fallback;
 }
 
-const MEMORY_KEY = 'jojo-coach-memory-v1';
+function focusableIn(container) {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'))
+    .filter((element) => !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true');
+}
 
-function readEvaluationMemory(tab) {
+// The dialog renders inside the app tree, so mark each sibling branch along
+// the ancestor chain as inert/aria-hidden. Remember exact prior values so the
+// cleanup can restore the background without touching unrelated state.
+function hideModalBackground(stage) {
+  const hidden = [];
+  let node = stage;
+  while (node && node.parentElement && node !== document.body) {
+    const parent = node.parentElement;
+    Array.from(parent.children).forEach((sibling) => {
+      if (sibling === node) return;
+      if (['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE'].includes(sibling.tagName)) return;
+      hidden.push({
+        element: sibling,
+        inert: sibling.hasAttribute('inert') ? sibling.getAttribute('inert') : null,
+        ariaHidden: sibling.hasAttribute('aria-hidden') ? sibling.getAttribute('aria-hidden') : null,
+      });
+      if (!sibling.hasAttribute('inert')) sibling.setAttribute('inert', '');
+      if (sibling.getAttribute('aria-hidden') !== 'true') sibling.setAttribute('aria-hidden', 'true');
+    });
+    node = parent;
+  }
+  return hidden;
+}
+
+function restoreModalBackground(hidden) {
+  hidden.forEach(({ element, inert, ariaHidden }) => {
+    if (inert === null) element.removeAttribute('inert');
+    else element.setAttribute('inert', inert);
+    if (ariaHidden === null) element.removeAttribute('aria-hidden');
+    else element.setAttribute('aria-hidden', ariaHidden);
+  });
+}
+
+function readEvaluationMemory(tab, username) {
   try {
-    const all = JSON.parse(window.localStorage.getItem(MEMORY_KEY) || '{}');
+    const key = jojoStorageKey('memory', username);
+    if (!key) return null;
+    const all = JSON.parse(window.localStorage.getItem(key) || '{}');
     return all[tab] || null;
   } catch {
     return null;
   }
 }
 
-function rememberEvaluation(tab, evaluation) {
+function rememberEvaluation(tab, evaluation, username) {
   const memory = {
     status: evaluation.global_status || 'UNKNOWN',
     workflow_id: evaluation.workflow_id || '',
     graph_version: evaluation.graph_version || '',
     as_of: evaluation.as_of || '',
   };
+  const key = jojoStorageKey('memory', username);
+  if (!key) return memory;
   try {
-    const all = JSON.parse(window.localStorage.getItem(MEMORY_KEY) || '{}');
+    const all = JSON.parse(window.localStorage.getItem(key) || '{}');
     all[tab] = memory;
-    window.localStorage.setItem(MEMORY_KEY, JSON.stringify(all));
+    window.localStorage.setItem(key, JSON.stringify(all));
   } catch {
     // Browser storage may be unavailable in privacy mode; live evaluation still works.
   }
   return memory;
 }
 
-const OUTCOME_KEY = 'jojo-coach-outcome-v1';
 const OUTCOME_LABELS = { create: 'ثبت', update: 'ویرایش', delete: 'حذف' };
 
-function readOutcomeMemory(surface) {
+function readOutcomeMemory(surface, username) {
   try {
-    const all = JSON.parse(window.localStorage.getItem(OUTCOME_KEY) || '{}');
+    const key = jojoStorageKey('outcome', username);
+    if (!key) return null;
+    const all = JSON.parse(window.localStorage.getItem(key) || '{}');
     const saved = all && typeof all === 'object' && !Array.isArray(all) ? all[surface] : null;
     if (!saved || !OUTCOME_LABELS[saved.action] || typeof saved.at !== 'string' || Number.isNaN(new Date(saved.at).getTime())) return null;
     return { action: saved.action, at: saved.at };
@@ -105,13 +148,15 @@ function readOutcomeMemory(surface) {
   }
 }
 
-function rememberOutcome(surface, action) {
+function rememberOutcome(surface, action, username) {
   if (!OUTCOME_LABELS[action]) return null;
   const memory = { action, at: new Date().toISOString() };
+  const key = jojoStorageKey('outcome', username);
+  if (!key) return memory;
   try {
     let all = {};
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(OUTCOME_KEY) || '{}');
+      const parsed = JSON.parse(window.localStorage.getItem(key) || '{}');
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         Object.keys(parsed).forEach((key) => {
           const item = parsed[key];
@@ -122,7 +167,7 @@ function rememberOutcome(surface, action) {
       all = {};
     }
     all[surface] = memory;
-    window.localStorage.setItem(OUTCOME_KEY, JSON.stringify(all));
+    window.localStorage.setItem(key, JSON.stringify(all));
   } catch {
     // Browser storage may be unavailable in privacy mode; the in-tab footnote still updates.
   }
@@ -176,26 +221,29 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const [searchState, setSearchState] = useState({ loading: false, results: null, error: '' });
   const closeRef = useRef(null);
   const openerRef = useRef(null);
+  const dialogRef = useRef(null);
+  const stageRef = useRef(null);
   const searchSeqRef = useRef(0);
   const evaluationSurface = liveSurfaceForTab(tab);
   const contextKey = context && context.surface === evaluationSurface ? JSON.stringify(context) : '';
+  const memoryUser = jojoMemoryUsername();
 
-  useEffect(() => { setMemory(readEvaluationMemory(tab)); }, [tab]);
+  useEffect(() => { setMemory(readEvaluationMemory(tab, memoryUser)); }, [tab, memoryUser]);
   useEffect(() => {
-    const saved = readOutcomeMemory(evaluationSurface);
+    const saved = readOutcomeMemory(evaluationSurface, memoryUser);
     setOutcome(saved ? { surface: evaluationSurface, ...saved } : null);
-  }, [evaluationSurface]);
+  }, [evaluationSurface, memoryUser]);
 
   useEffect(() => {
     const onOutcome = (event) => {
       const detail = event && event.detail;
       if (!detail || !LIVE_SURFACES.includes(detail.surface) || !OUTCOME_LABELS[detail.action]) return;
-      const saved = rememberOutcome(detail.surface, detail.action);
+      const saved = rememberOutcome(detail.surface, detail.action, memoryUser);
       if (saved && detail.surface === evaluationSurface) setOutcome({ surface: detail.surface, ...saved });
     };
     window.addEventListener('jojo:outcome', onOutcome);
     return () => window.removeEventListener('jojo:outcome', onOutcome);
-  }, [evaluationSurface]);
+  }, [evaluationSurface, memoryUser]);
 
   useEffect(() => {
     searchSeqRef.current += 1;
@@ -236,7 +284,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
         const evaluation = await api('/operational-supervisor/evaluate', { method: 'POST', body: { surface: evaluationSurface, draft: context } });
         if (alive) {
           setEvaluationState({ loading: false, evaluation, error: '' });
-          setMemory(rememberEvaluation(tab, evaluation));
+          setMemory(rememberEvaluation(tab, evaluation, memoryUser));
         }
       } catch (err) {
         if (alive) setEvaluationState({ loading: false, evaluation: null, error: errorMessage(err, 'امکان دریافت وضعیت وجود ندارد.') });
@@ -246,19 +294,48 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
       alive = false;
       clearTimeout(timer);
     };
-  }, [tab, evaluationSurface, contextKey, api]);
+  }, [tab, evaluationSurface, contextKey, api, memoryUser]);
 
   useEffect(() => {
     if (!open) return undefined;
     const previousFocus = document.activeElement;
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      const focusables = focusableIn(dialog);
+      if (!dialog) return;
+      if (focusables.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (!dialog.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     if (closeRef.current) closeRef.current.focus();
+    const hiddenBackground = hideModalBackground(stageRef.current);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
+      restoreModalBackground(hiddenBackground);
+      if (previousFocus && typeof previousFocus.focus === 'function' && document.contains(previousFocus)) previousFocus.focus();
     };
   }, [open]);
 
@@ -338,10 +415,13 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
 
       {open && (
         <div
+          ref={stageRef}
           className="jojo-stage"
           onMouseDown={(event) => { if (event.target === event.currentTarget) closePanel(); }}
         >
           <section
+            ref={dialogRef}
+            tabIndex={-1}
             className={`jojo-dialog jojo-tone-${tone}`}
             role="dialog"
             aria-modal="true"

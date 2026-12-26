@@ -16,7 +16,7 @@ import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPo
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
 import JoJoHost from './JoJoHost.jsx';
-import { draftFromBasicDataForm, draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge, emitJojoOutcome, confirmJojoDelete } from './jojoBridge.js';
+import { draftFromBasicDataForm, draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge, emitJojoOutcome, confirmJojoDelete, clearJojoMemory } from './jojoBridge.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -395,7 +395,7 @@ function App() {
 
     const handleAuthExpired = () => {
 
-      localStorage.removeItem('operationalUser');
+      localStorage.removeItem('operationalUser'); clearJojoMemory();
 
       setSession(null);
 
@@ -441,7 +441,7 @@ function App() {
 
     }
 
-    localStorage.removeItem('operationalUser');
+    localStorage.removeItem('operationalUser'); clearJojoMemory();
 
     setSession(null);
 
@@ -4039,7 +4039,7 @@ function UsersManager({ notify, onJojoContext }) {
 
   const toggle = async (id) => { await api(`/users/${id}/toggle`, { method: 'POST' }); await load(); notify('وضعیت کاربر تغییر کرد'); };
 
-  const del = async (id) => { if (!(await confirmJojoDelete(api, '/users', { id }))) return; await api(`/users/${id}`, { method: 'DELETE' }); emitJojoOutcome('users', 'delete'); await load(); notify('کاربر حذف شد'); };
+  const del = async (id) => { try { if (!(await confirmJojoDelete(api, '/users', { id }))) return; await api(`/users/${id}`, { method: 'DELETE' }); emitJojoOutcome('users', 'delete'); await load(); notify('کاربر حذف شد'); } catch (err) { notify(err?.message || 'حذف کاربر انجام نشد'); } };
 
   const loadAccess = async (user) => {
 

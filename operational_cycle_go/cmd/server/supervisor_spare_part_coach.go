@@ -44,7 +44,8 @@ func supervisorSparePartConditionValid(condition string) bool {
 // repeats the checks spareParts() performs for a new record and validates an
 // edit against the inventory row the handler will change:
 //
-//   - part_name and part_number must not be blank;
+//   - part_name is required only when spare_part_id is zero, exactly like
+//     spareParts(); part_number is never required;
 //   - condition_status, when supplied, must be one of the select's values
 //     (a blank value is accepted because the handler stores «سالم» for it);
 //   - quantity must be a finite, non-negative whole number, matching the
@@ -53,7 +54,11 @@ func supervisorSparePartConditionValid(condition string) bool {
 //   - vendor_name and description are optional;
 //   - a supplied spare_part_id (>0) must exist in spare_part. With no
 //     spare_part_id the handler resolves the part by name and creates the
-//     spare_part when it is new, so both an existing and a new name are valid.
+//     spare_part when it is new, so both an existing and a new name are valid;
+//   - on the create path, if the resolved spare_part already owns a
+//     spare_parts_inventory row, the handler UPDATES that row instead of
+//     inserting a new one. The coach emits WARN E-002 so the user does not
+//     believe a second inventory row will be added.
 //
 // For an edit (id or editing_id > 0) the draft must also target an existing
 // spare_parts_inventory row. spareParts() updates that row only when its `id`
@@ -88,12 +93,9 @@ func (a *app) evaluateSupervisorSparePart(graph *supervisorgraph.Graph, draft su
 		condition = "سالم"
 	}
 
-	missing := make([]string, 0, 2)
-	if partName == "" {
+	missing := make([]string, 0, 1)
+	if partName == "" && draft.SparePartID == 0 {
 		missing = append(missing, "نام قطعه")
-	}
-	if partNumber == "" {
-		missing = append(missing, "شماره قطعه")
 	}
 	if len(missing) > 0 {
 		addSupervisorFinding(&evaluation, supervisorSalonNumber{
@@ -230,40 +232,59 @@ func (a *app) evaluateSupervisorSparePart(graph *supervisorgraph.Graph, draft su
 	}
 
 	if resolvedSparePartID > 0 {
-		if editing {
-			// spare_parts_inventory.spare_part_id is UNIQUE. The handler updates
-			// the row by id and would hit that constraint when the selected part
-			// already belongs to another inventory row.
-			var ownerID int64
-			err := txQueryRow(a.dialect, tx,
-				`SELECT id_spare_inventory FROM spare_parts_inventory WHERE spare_part_id=? ORDER BY id_spare_inventory LIMIT 1`, resolvedSparePartID).Scan(&ownerID)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-			case err != nil:
-				addSupervisorUnknown(&evaluation, "خواندن اطلاعات موجودی قطعه انجام نشد؛ نتیجه نامعلوم است.")
-				finishSupervisorEvaluation(&evaluation)
-				return evaluation
-			case ownerID != editID:
-				addSupervisorFinding(&evaluation, supervisorSalonNumber{
-					RuleID: "E-002", Decision: "GUIDE", ReasonCode: "INVALID_SPARE_PART",
-					Message: fmt.Sprintf("قطعهٔ انتخاب‌شده با شناسهٔ %d از قبل به ردیف موجودی دیگری با شناسهٔ %d متصل است؛ سرور نمی‌تواند ردیف در حال ویرایش را به آن قطعه منتقل کند. ردیف همان قطعه را ویرایش کن یا قطعهٔ دیگری انتخاب کن.", resolvedSparePartID, ownerID),
-					Numbers: map[string]float64{
-						"spare_part_id":      float64(resolvedSparePartID),
-						"inventory_id":       float64(ownerID),
-						"existing_inventory": float64(ownerID),
-					},
-					NextAction: &supervisorNext{Tab: "spare-parts", Label: "انتخاب قطعهٔ دیگر", Field: "spare_part_id"},
-				})
-				finishSupervisorEvaluation(&evaluation)
-				return evaluation
+		// spare_parts_inventory.spare_part_id is UNIQUE. On an edit the handler
+		// updates the row by id and would hit that constraint when the selected
+		// part already belongs to another inventory row. On a create (no id)
+		// the handler looks up the row by spare_part_id and UPDATEs it when it
+		// exists instead of inserting a second inventory row.
+		var ownerID, ownerQuantity int64
+		err := txQueryRow(a.dialect, tx,
+			`SELECT id_spare_inventory, COALESCE(quantity,0) FROM spare_parts_inventory WHERE spare_part_id=? ORDER BY id_spare_inventory LIMIT 1`, resolvedSparePartID).Scan(&ownerID, &ownerQuantity)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			if !editing {
+				evidence += " existing_inventory_id=0 will_update_existing_inventory=false"
 			}
+		case err != nil:
+			addSupervisorUnknown(&evaluation, "خواندن اطلاعات موجودی قطعه انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		case editing && ownerID != editID:
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "INVALID_SPARE_PART",
+				Message: fmt.Sprintf("قطعهٔ انتخاب‌شده با شناسهٔ %d از قبل به ردیف موجودی دیگری با شناسهٔ %d متصل است؛ سرور نمی‌تواند ردیف در حال ویرایش را به آن قطعه منتقل کند. ردیف همان قطعه را ویرایش کن یا قطعهٔ دیگری انتخاب کن.", resolvedSparePartID, ownerID),
+				Numbers: map[string]float64{
+					"spare_part_id":      float64(resolvedSparePartID),
+					"inventory_id":       float64(ownerID),
+					"existing_inventory": float64(ownerID),
+				},
+				NextAction: &supervisorNext{Tab: "spare-parts", Label: "انتخاب قطعهٔ دیگر", Field: "spare_part_id"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		case !editing:
+			// handler behavior: `SELECT id_spare_inventory ... WHERE
+			// spare_part_id=? LIMIT 1` then UPDATE that row, not INSERT.
+			evidence += fmt.Sprintf(" existing_inventory_id=%d existing_inventory_quantity=%d will_update_existing_inventory=true", ownerID, ownerQuantity)
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "WARN", ReasonCode: "EXISTING_INVENTORY_WILL_UPDATE",
+				Message: fmt.Sprintf("این قطعه از قبل یک ردیف موجودی با شناسهٔ %d و موجودی %d دارد؛ ذخیرهٔ این فرم به‌جای افزودن ردیف جدید، همان ردیف موجودی را به‌روزرسانی (UPDATE) می‌کند و مقدارهای نام قطعه، شماره قطعه، موجودی، وضعیت قطعه، تأمین‌کننده و توضیح آن را جایگزین می‌کند. اگر قصد افزودن ردیف جداگانه‌ای داری، ابتدا قطعه/ردیف موجودی را در فهرست بررسی کن.", ownerID, ownerQuantity),
+				Numbers: map[string]float64{
+					"spare_part_id":      float64(resolvedSparePartID),
+					"inventory_id":       float64(ownerID),
+					"existing_inventory": float64(ownerID),
+					"existing_quantity":  float64(ownerQuantity),
+				},
+			})
 		}
 
 		// spareParts() writes inventory.part_name but does not update
 		// spare_part.name_spare_part. The list reads a linked part's name from
 		// spare_part first, so a different name would not be the name shown
 		// after save. Guide that field limitation instead of allowing silence.
-		if linkedPartName != partName {
+		// When spare_part_id is supplied without a part_name the handler accepts
+		// the draft, so there is no name to compare or guide.
+		if partName != "" && linkedPartName != partName {
 			addSupervisorFinding(&evaluation, supervisorSalonNumber{
 				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "INVALID_SPARE_PART",
 				Message:    fmt.Sprintf("نام قطعه («%s») با نام ثبت‌شدهٔ قطعهٔ انتخاب‌شده («%s») یکسان نیست. این فرم فقط ردیف موجودی را به‌روز می‌کند و نام قطعه را از اطلاعات اصلی قطعه می‌خواند؛ یا نام را با قطعهٔ انتخابی هماهنگ کن یا قطعهٔ دیگری انتخاب کن.", partName, linkedPartName),

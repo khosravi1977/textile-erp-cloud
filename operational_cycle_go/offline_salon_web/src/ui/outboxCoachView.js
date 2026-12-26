@@ -59,6 +59,9 @@ export function createOutboxCoachPanel() {
     lastSignature = signature;
 
     element.dataset.tone = String(model.tone || 'info');
+    const snapshotStatus = model.snapshotStatus || (model.snapshot && model.snapshot.status) || '';
+    if (snapshotStatus) element.dataset.snapshotStatus = String(snapshotStatus);
+    else delete element.dataset.snapshotStatus;
 
     for (const state of model.states || []) {
       const target = stateNodes.get(state.key);

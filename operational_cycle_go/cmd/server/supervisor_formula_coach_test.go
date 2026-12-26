@@ -168,7 +168,7 @@ func TestSupervisorFormulaGuidesMachinePercentagesAndScope(t *testing.T) {
 	}
 
 	for name, percentages := range map[string][2]float64{
-		"zero":      {0, 100},
+		"zero sum":  {0, 99},
 		"negative":  {-10, 110},
 		"nan":       {math.NaN(), 40},
 		"infinite":  {math.Inf(1), 40},
@@ -178,6 +178,23 @@ func TestSupervisorFormulaGuidesMachinePercentagesAndScope(t *testing.T) {
 		evaluation = application.evaluateSupervisorFormula(graph, invalid)
 		if evaluation.GlobalStatus != "GUIDE" || !hasCoachRule(evaluation, "E-003") {
 			t.Fatalf("%s percentages should be GUIDE E-003: %+v", name, evaluation)
+		}
+	}
+
+	// formulas() only requires non-negative finite percentages summing to 100,
+	// so a zero share (with the other side at 100) must be ALLOW. This is the
+	// handler's actual rule and differs from the >0 rule for salon rolls.
+	for name, percentages := range map[string][2]float64{
+		"zero pod": {100, 0},
+		"zero tar": {0, 100},
+	} {
+		zeroShare := supervisorFormulaDraft{Machine: "5", TarPercent: percentages[0], PodPercent: percentages[1], ApplyExisting: "none"}
+		evaluation = application.evaluateSupervisorFormula(graph, zeroShare)
+		if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s percentages should be ALLOW like formulas(): %+v", name, evaluation)
+		}
+		if states := []string{evaluation.Steps[0].State, evaluation.Steps[1].State, evaluation.Steps[2].State, evaluation.Steps[3].State}; strings.Join(states, ",") != "done,done,done,current" {
+			t.Fatalf("%s percentages should finish the percentage steps: %+v", name, evaluation.Steps)
 		}
 	}
 

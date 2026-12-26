@@ -209,6 +209,43 @@ func TestSupervisorSalonStateAllowsReadyDraftWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestSupervisorSalonEvaluateNormalizesMachineDigitsLikeSalon(t *testing.T) {
+	application, mux, token := newSupervisorSalonTestApp(t)
+	kalaID := seedSupervisorSalonFixture(t, application)
+	rowID := seedSupervisorSalonEditRow(t, application, 10)
+	beforeCounts := supervisorSalonFixtureCounts(t, application)
+
+	// The JSON evaluate route skips parseSupervisorSalonDraft(), so the
+	// evaluator itself must apply salon()'s machineDigits() to the three
+	// chelle-related text fields before comparing or looking up a formula.
+	for _, tc := range []struct {
+		name   string
+		shom   string
+		editID int64
+		op     string
+	}{
+		{"create with Persian digits", " CH-JOJO-۳۰۱ ", 0, "production_roll.create"},
+		{"create with Arabic-Indic digits", "\tCH-JOJO-٣٠١\n", 0, "production_roll.create"},
+		{"edit with Persian digits", " CH-JOJO-۳۰۱ ", rowID, "production_roll.update"},
+		{"edit with Arabic-Indic digits", "\tCH-JOJO-٣٠١\n", rowID, "production_roll.update"},
+	} {
+		draft := supervisorSalonEditDraft("5", 301, kalaID, 10, 50, 50)
+		draft.ID = tc.editID
+		draft.ShomChelle = tc.shom
+		draft.HamChelle = " هم‌بافت تار A "
+		draft.HamPod = " پود A "
+		record, evaluation := postSupervisorEvaluate(t, mux, token, "salon", draft)
+		if record.Code != http.StatusOK || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != tc.op {
+			t.Fatalf("%s: should normalise digits and whitespace like salon(): %d %s findings=%+v",
+				tc.name, record.Code, record.Body.String(), evaluation.Findings)
+		}
+	}
+
+	if after := supervisorSalonFixtureCounts(t, application); after != beforeCounts {
+		t.Fatalf("digit-normalising evaluations changed row counts: before=%s after=%s", beforeCounts, after)
+	}
+}
+
 func TestSupervisorSalonStateGuidesMaterialShortage(t *testing.T) {
 	application, mux, token := newSupervisorSalonTestApp(t)
 	kalaID := seedSupervisorSalonFixture(t, application)

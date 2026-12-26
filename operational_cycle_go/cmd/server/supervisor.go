@@ -281,6 +281,12 @@ func (a *app) evaluateSupervisorSalonCreate(ctx context.Context, draft superviso
 		Mode: "guide", AsOf: time.Now().UTC().Format(time.RFC3339), Steps: supervisorSalonSteps(),
 		Findings: []supervisorSalonNumber{},
 	}
+	// The JSON evaluate route does not pass through parseSupervisorSalonDraft,
+	// so repeat salon()'s digit normalisation before any comparison. The
+	// create-form GET path is normalised twice; machineDigits is idempotent.
+	draft.HamPod = machineDigits(draft.HamPod)
+	draft.HamChelle = machineDigits(draft.HamChelle)
+	draft.ShomChelle = machineDigits(draft.ShomChelle)
 
 	machine, machineErr := canonicalMachineNumber(draft.Machine)
 	if draft.Machine == "" {

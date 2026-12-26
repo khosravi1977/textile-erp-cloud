@@ -56,56 +56,71 @@ const supervisorExpenseEditFinanceNote = "هشدار WARN (F-002 — ویرای�
 // supervisorExpenseAccountLookup returns the accounts the Expenses form can
 // choose from. The default implementation mirrors the account list behind
 // GET /api/financial-accounts (public.financial_workspace_states.state.accounts)
-// for the tenant of a.defaultSchema. It is a variable so the SQLite-only server
+// for the caller's tenant/session. It is a variable so the SQLite-only server
 // tests - where the real handler always returns an empty list - can supply a
 // deterministic account list; production always uses the real lookup below.
-var supervisorExpenseAccountLookup = func(a *app) ([]supervisorExpenseAccount, error) {
-	return a.supervisorExpenseWorkspaceAccounts()
+var supervisorExpenseAccountLookup = func(a *app, session sessionInfo) ([]supervisorExpenseAccount, error) {
+	return a.supervisorExpenseWorkspaceAccounts(session)
 }
 
 // supervisorExpenseWorkspaceAccounts repeats the read side of
-// loadFinancialAccounts, but surfaces errors so a failed read becomes G-002
-// UNKNOWN instead of "account not found".
+// loadFinancialAccounts and the financialAccounts handler, but surfaces errors
+// so a failed read becomes G-002 UNKNOWN instead of "account not found".
 //
-// /api/financial-accounts resolves the company from the session. This
-// evaluator has no session in its signature, so it resolves the company for
-// the default schema. For local admin sessions that is the same company the
-// handler uses; a portal session whose company has its own workspace accounts
-// may need the wiring to pass session context for an exact match.
-func (a *app) supervisorExpenseWorkspaceAccounts() ([]supervisorExpenseAccount, error) {
+// The caller's session is the tenant source of truth: its company id wins, and
+// otherwise the company is resolved from the session's schema. Like
+// loadFinancialAccounts, the default schema is only a fallback when the
+// session carries no schema; it must never override another tenant's schema.
+func (a *app) supervisorExpenseWorkspaceAccounts(session sessionInfo) ([]supervisorExpenseAccount, error) {
 	if a.dialect != "postgres" {
 		// financialAccounts returns {"accounts":[]} for every non-Postgres
 		// deployment, so the same empty list is the truthful lookup result.
 		return nil, nil
 	}
-	schema := strings.TrimSpace(a.defaultSchema)
-	if schema == "" {
-		return nil, fmt.Errorf("default schema is not configured")
+	schema := a.defaultSchema
+	if strings.TrimSpace(session.Schema) != "" {
+		schema = session.Schema
 	}
-	var companyID sql.NullInt64
-	if err := a.queryRow(`SELECT external_company_id FROM public.operational_tenants WHERE schema_name=? AND active=1 ORDER BY id LIMIT 1`, schema).Scan(&companyID); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			// loadFinancialAccounts answers an empty list in this situation.
+	companyID := session.CompanyID
+	if companyID <= 0 {
+		// Portal sessions carry the company id; a local login session does not,
+		// so resolve it from the tenant registry by the session's schema, using
+		// the same precedence as loadFinancialAccounts.
+		if strings.TrimSpace(schema) == "" {
+			return nil, fmt.Errorf("session and default schema are not configured")
+		}
+		var resolvedCompanyID sql.NullInt64
+		if err := a.queryRow(`SELECT external_company_id FROM public.operational_tenants WHERE schema_name=? AND active=1 ORDER BY id LIMIT 1`, schema).Scan(&resolvedCompanyID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				// loadFinancialAccounts answers an empty list in this situation.
+				return nil, nil
+			}
+			return nil, err
+		}
+		if !resolvedCompanyID.Valid || resolvedCompanyID.Int64 <= 0 {
+			// The legacy internal tenant has no external company: the handler
+			// cannot read a financial workspace for it either and returns [].
 			return nil, nil
 		}
-		return nil, err
-	}
-	if !companyID.Valid || companyID.Int64 <= 0 {
-		// The legacy internal tenant has no external company: the handler
-		// cannot read a financial workspace for it either and returns [].
-		return nil, nil
+		companyID = resolvedCompanyID.Int64
 	}
 	var raw []byte
-	if err := a.queryRow(`SELECT COALESCE(state->'accounts','[]'::jsonb) FROM public.financial_workspace_states WHERE company_id=?`, companyID.Int64).Scan(&raw); err != nil {
+	if err := a.queryRow(`SELECT state FROM public.financial_workspace_states WHERE company_id=?`, companyID).Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	var rows []map[string]any
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "null" {
+		return nil, nil
+	}
+	var state struct {
+		Accounts []map[string]any `json:"accounts"`
+	}
+	if err := json.Unmarshal(raw, &state); err != nil {
 		return nil, fmt.Errorf("financial workspace accounts: %w", err)
 	}
+	rows := state.Accounts
 	out := make([]supervisorExpenseAccount, 0, len(rows))
 	for _, row := range rows {
 		id, name := strings.TrimSpace(fmt.Sprint(row["id"])), strings.TrimSpace(fmt.Sprint(row["name"]))
@@ -147,7 +162,7 @@ func supervisorExpenseAccountName(accounts []supervisorExpenseAccount, payAccoun
 // restriction (no status or finance lock); the finance-core staleness noted
 // above stays a summary WARN for edits. Every read error becomes G-002
 // UNKNOWN. Nothing is written.
-func (a *app) evaluateSupervisorExpense(graph *supervisorgraph.Graph, draft supervisorExpenseDraft) supervisorEvaluation {
+func (a *app) evaluateSupervisorExpense(graph *supervisorgraph.Graph, session sessionInfo, draft supervisorExpenseDraft) supervisorEvaluation {
 	if draft.Delete {
 		return a.evaluateSupervisorExpenseDelete(graph, draft)
 	}
@@ -305,7 +320,7 @@ func (a *app) evaluateSupervisorExpense(graph *supervisorgraph.Graph, draft supe
 	payAccount := strings.TrimSpace(draft.PayAccount)
 	accountEvidence := "pay_account=not_set"
 	if payAccount != "" {
-		accounts, err := supervisorExpenseAccountLookup(a)
+		accounts, err := supervisorExpenseAccountLookup(a, session)
 		if err != nil {
 			addSupervisorUnknown(&evaluation, "خواندن فهرست حساب‌های مالی انجام نشد؛ تطبیق حساب پرداخت‌کننده نامعلوم است.")
 			finishSupervisorEvaluation(&evaluation)

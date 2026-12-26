@@ -215,12 +215,19 @@ func TestSupervisorSparePartReadyDraftAllowsWithoutWriting(t *testing.T) {
 	}
 	requireCoachSparePartRowsUnchanged(t, application, before)
 
-	// A supplied spare_part_id must exist and an existing part name resolves to
-	// the existing spare_part. Both branches remain ALLOW and write nothing.
+	// A supplied spare_part_id must exist. If the resolved spare_part already
+	// owns an inventory row, the handler's create branch UPDATEs that row
+	// instead of adding a new one: the coach must WARN about that behavior and
+	// still write nothing.
 	existingName := "بلبرینگ موجود جوجو-انبار قطعات"
 	existingID := insertCoachLookup(t, application, "spare_part", "id_spare_part", "name_spare_part", existingName)
-	if _, err := application.exec(`INSERT INTO spare_parts_inventory (spare_part_id, part_name, quantity, condition_status) VALUES (?,?,?,?)`,
-		existingID, existingName, 9, "سالم"); err != nil {
+	existingResult, err := application.exec(`INSERT INTO spare_parts_inventory (spare_part_id, part_name, quantity, condition_status) VALUES (?,?,?,?)`,
+		existingID, existingName, 9, "سالم")
+	if err != nil {
+		t.Fatal(err)
+	}
+	existingInventoryID, err := existingResult.LastInsertId()
+	if err != nil {
 		t.Fatal(err)
 	}
 	before = coachSparePartRowCounts(t, application)
@@ -229,28 +236,46 @@ func TestSupervisorSparePartReadyDraftAllowsWithoutWriting(t *testing.T) {
 	withID.SparePartID = existingID
 	withID.PartName = existingName
 	evaluation = evaluateCoachSparePart(t, application, graph, withID)
-	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
-		t.Fatalf("existing spare_part_id should be allowed: status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	if evaluation.GlobalStatus != "WARN" || len(evaluation.Findings) != 1 {
+		t.Fatalf("existing spare_part_id with an inventory row should WARN: status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 	}
 	if states := coachSparePartStepStates(evaluation); states != "done,done,done,current" {
 		t.Fatalf("existing spare_part_id step states=%s", states)
 	}
 	if !strings.Contains(evaluation.Steps[2].Evidence, "existing=true") ||
 		!strings.Contains(evaluation.Steps[2].Evidence, fmt.Sprintf("spare_part_id=%d", existingID)) ||
-		!strings.Contains(evaluation.Steps[2].Evidence, existingName) {
+		!strings.Contains(evaluation.Steps[2].Evidence, existingName) ||
+		!strings.Contains(evaluation.Steps[2].Evidence, "will_update_existing_inventory=true") ||
+		!strings.Contains(evaluation.Steps[2].Evidence, fmt.Sprintf("existing_inventory_id=%d", existingInventoryID)) {
 		t.Fatalf("existing spare_part_id evidence=%q", evaluation.Steps[2].Evidence)
+	}
+	warned := requireCoachSparePartFinding(t, graph, evaluation, "E-002")
+	if warned.Decision != "WARN" || warned.ReasonCode != "EXISTING_INVENTORY_WILL_UPDATE" ||
+		warned.Numbers["spare_part_id"] != float64(existingID) ||
+		warned.Numbers["inventory_id"] != float64(existingInventoryID) ||
+		warned.Numbers["existing_inventory"] != float64(existingInventoryID) ||
+		warned.Numbers["existing_quantity"] != 9 ||
+		!strings.Contains(warned.Message, "UPDATE") || !strings.Contains(warned.Message, "به‌جای افزودن") ||
+		!strings.Contains(warned.Message, "به‌روزرسانی") {
+		t.Fatalf("existing inventory update warning=%+v", warned)
 	}
 	requireCoachSparePartRowsUnchanged(t, application, before)
 
 	byName := draft
 	byName.PartName = "  " + existingName + "  "
 	evaluation = evaluateCoachSparePart(t, application, graph, byName)
-	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
-		t.Fatalf("existing part name should resolve without writing: status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	if evaluation.GlobalStatus != "WARN" || len(evaluation.Findings) != 1 {
+		t.Fatalf("existing part name with an inventory row should WARN: status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 	}
 	if !strings.Contains(evaluation.Steps[2].Evidence, "existing=true") ||
-		!strings.Contains(evaluation.Steps[2].Evidence, fmt.Sprintf("spare_part_id=%d", existingID)) {
+		!strings.Contains(evaluation.Steps[2].Evidence, fmt.Sprintf("spare_part_id=%d", existingID)) ||
+		!strings.Contains(evaluation.Steps[2].Evidence, "will_update_existing_inventory=true") {
 		t.Fatalf("existing part name evidence=%q", evaluation.Steps[2].Evidence)
+	}
+	warned = requireCoachSparePartFinding(t, graph, evaluation, "E-002")
+	if warned.Decision != "WARN" || warned.ReasonCode != "EXISTING_INVENTORY_WILL_UPDATE" ||
+		warned.Numbers["inventory_id"] != float64(existingInventoryID) || warned.Numbers["existing_quantity"] != 9 {
+		t.Fatalf("existing part name warning=%+v", warned)
 	}
 	requireCoachSparePartRowsUnchanged(t, application, before)
 }
@@ -269,25 +294,25 @@ func TestSupervisorSparePartGuidesMissingAndInvalidFields(t *testing.T) {
 		finding.NextAction == nil || finding.NextAction.Tab != "spare-parts" || finding.NextAction.Field != "form" {
 		t.Fatalf("missing fields guidance=%+v", finding)
 	}
-	for _, want := range []string{"نام قطعه", "شماره قطعه"} {
-		if !strings.Contains(finding.Message, want) {
-			t.Fatalf("missing fields message=%q does not mention %q", finding.Message, want)
-		}
+	if !strings.Contains(finding.Message, "نام قطعه") {
+		t.Fatalf("missing fields message=%q does not mention the part name", finding.Message)
+	}
+	if strings.Contains(finding.Message, "شماره قطعه") {
+		t.Fatalf("part_number is optional in spareParts(); it must not be reported missing: %q", finding.Message)
 	}
 	if states := coachSparePartStepStates(evaluation); states != "current,remaining,remaining,remaining" {
 		t.Fatalf("empty draft step states=%s: %+v", states, evaluation.Steps)
 	}
 
+	// spareParts() never checks part_number, so a blank number is ALLOW.
 	noNumber := draft
 	noNumber.PartNumber = "   "
 	evaluation = evaluateCoachSparePart(t, application, graph, noNumber)
-	finding = requireCoachSparePartFinding(t, graph, evaluation, "E-002")
-	if finding.ReasonCode != "DRAFT_INCOMPLETE" || !strings.Contains(finding.Message, "شماره قطعه") ||
-		strings.Contains(finding.Message, "نام قطعه") {
-		t.Fatalf("missing part number guidance=%+v", finding)
+	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("blank part number should match the handler and ALLOW: status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 	}
-	if states := coachSparePartStepStates(evaluation); states != "current,remaining,remaining,remaining" {
-		t.Fatalf("missing part number step states=%s", states)
+	if states := coachSparePartStepStates(evaluation); states != "done,done,done,current" {
+		t.Fatalf("blank part number step states=%s", states)
 	}
 
 	noName := draft
@@ -552,6 +577,24 @@ func TestSupervisorSparePartEditingAllowsWithoutWriting(t *testing.T) {
 	if after := coachSparePartInventorySnapshot(t, application, inventoryID); after != beforeRow {
 		t.Fatalf("name-resolved evaluator changed the inventory row:\nbefore=%s\nafter=%s", beforeRow, after)
 	}
+
+	// spareParts() requires part_name only when spare_part_id==0 and never
+	// requires part_number. With the linked id supplied, both text fields may
+	// be blank and the save must still be ALLOW.
+	withoutNames := draft
+	withoutNames.PartName = "   "
+	withoutNames.PartNumber = ""
+	evaluation = evaluateCoachSparePart(t, application, graph, withoutNames)
+	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("edit with a spare_part_id and blank name/number should ALLOW: status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	}
+	if states := coachSparePartStepStates(evaluation); states != "done,done,done,current" {
+		t.Fatalf("blank optional name/number step states=%s: %+v", states, evaluation.Steps)
+	}
+	requireCoachSparePartRowsUnchanged(t, application, before)
+	if after := coachSparePartInventorySnapshot(t, application, inventoryID); after != beforeRow {
+		t.Fatalf("blank-name evaluator changed the inventory row:\nbefore=%s\nafter=%s", beforeRow, after)
+	}
 }
 
 func TestSupervisorSparePartEditingGuidesMissingInventoryRow(t *testing.T) {
@@ -603,10 +646,6 @@ func TestSupervisorSparePartEditingGuidesInvalidFields(t *testing.T) {
 		wantStates    string
 		echoesInvalid bool
 	}{
-		{name: "blank part name", mutate: func(d *supervisorSparePartDraft) { d.PartName = "   " },
-			reasonCode: "DRAFT_INCOMPLETE", field: "form", messagePart: "نام قطعه", wantStates: "current,remaining,remaining,remaining"},
-		{name: "blank part number", mutate: func(d *supervisorSparePartDraft) { d.PartNumber = "   " },
-			reasonCode: "DRAFT_INCOMPLETE", field: "form", messagePart: "شماره قطعه", wantStates: "current,remaining,remaining,remaining"},
 		{name: "bad condition status", mutate: func(d *supervisorSparePartDraft) { d.ConditionStatus = "نامعتبر" },
 			reasonCode: "INVALID_CONDITION_STATUS", field: "condition_status", messagePart: "وضعیت", wantStates: "current,remaining,remaining,remaining"},
 		{name: "negative quantity", mutate: func(d *supervisorSparePartDraft) { d.Quantity = -3 },
@@ -1134,6 +1173,9 @@ func TestSupervisorSparePartDeletePreflight(t *testing.T) {
 			t.Fatalf("delete=false update should still report missing fields: %+v", guided.Findings)
 		}
 		createApp, createDraft := newCoachSparePartFixture(t)
+		// The fixture DB already holds the edit fixture's part and inventory
+		// row, so use a distinct name to exercise the INSERT branch.
+		createDraft.PartName = "بلبرینگ تازهٔ جوجو-مسیر ایجاد"
 		created := evaluateCoachSparePart(t, createApp, graph, createDraft)
 		if created.Operation != "spare_part.create" || created.GlobalStatus != "ALLOW" || len(created.Findings) != 0 {
 			t.Fatalf("create path changed: %+v", created)

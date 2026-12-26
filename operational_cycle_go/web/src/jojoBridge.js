@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export function salonEmpty() {
   return { metr: '', weight: '', machine: '', kala_id: '', ham_pod: '', ham_chelle: '', shom_chelle: '', chelle_id: '', user: 'admin', tar_percent: 50, pod_percent: 50, skip_print: false };
@@ -57,28 +57,33 @@ export function emitJojoOutcome(endpointOrSurface, action) {
 const JOJO_DELETE_SURFACES = ['expenses', 'spare-parts', 'v-kh-moto', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'machinery-services', 'chelle', 'gere', 'nakh-salon', 'salon', 'formulas', 'out-invoice', 'users', 'initial', 'waste'];
 
 // Runs JoJo's read-only delete preflight for the supported CRUD surfaces.
-// Any warning, or an unreachable supervisor, leaves the final choice to the user.
+// The evaluator never deletes: every supported surface, including ALLOW,
+// asks the user. An unreachable or UNKNOWN evaluation asks with an explicit
+// unknown-result message; unsupported surfaces leave the existing flow alone.
 export async function confirmJojoDelete(api, endpoint, item) {
   const path = String(endpoint || '').trim().split('?')[0].replace(/\/+$/, '');
   const draft = draftFromCrudForm(path, item || {}, true);
   if (!JOJO_DELETE_SURFACES.includes(draft.surface)) return true;
   const id = Number((item && item.id) || 0);
   const payload = { ...draft, editing_id: id, delete: true, id };
+  const confirmUnknown = (response) => {
+    const detail = response && response.summary_fa ? `\n\nخلاصهٔ ارزیابی: ${String(response.summary_fa)}` : '';
+    return window.confirm('جوجو: نتیجهٔ بررسی این حذف نامعلوم است؛ امکان ارزیابی قطعی وجود ندارد.' + detail + '\n\nبا این حال حذف انجام شود؟');
+  };
   let response;
   try {
     response = await api('/operational-supervisor/evaluate', { method: 'POST', body: { surface: payload.surface, draft: payload } });
   } catch (err) {
-    return window.confirm('جوجو: امکان بررسی این حذف وجود ندارد؛ نتیجه نامعلوم است.\n\nبا این حال حذف شود؟');
+    return confirmUnknown(null);
   }
-  if (response && response.global_status === 'ALLOW' && !/(WARN|هشدار)/.test(response.summary_fa || '')) return true;
-  if (!response || !response.global_status) {
-    return window.confirm('جوجو: امکان بررسی این حذف وجود ندارد؛ نتیجه نامعلوم است.\n\nبا این حال حذف شود؟');
-  }
-  return window.confirm('جوجو: ' + (response.summary_fa || 'درباره این حذف هشدار وجود دارد.') + '\n\nبا این حال حذف شود؟');
+  const status = response && typeof response.global_status === 'string' ? response.global_status.toUpperCase() : '';
+  if (!status || status === 'UNKNOWN') return confirmUnknown(response);
+  const summary = response.summary_fa ? String(response.summary_fa).trim() : '';
+  return window.confirm('جوجو: قصد حذف این مورد را دارید. خلاصهٔ ارزیابی سرپرست: ' + (summary || 'خلاصه‌ای ارائه نشده است.') + '\n\nبا این حال حذف انجام شود؟');
 }
 
 export function draftFromUserForm(form) {
-  return { surface: 'users', username: String(form.username || ''), role: String(form.role || 'operator'), editing_id: 0 };
+  return { surface: 'users', username: String(form.username || ''), role: String(form.role || 'viewer'), password_present: Boolean(form.password), editing_id: 0 };
 }
 
 export function draftFromWasteForm(form, editing) {
@@ -86,8 +91,19 @@ export function draftFromWasteForm(form, editing) {
   return { surface: 'waste', editing_id: editing ? Number(f.id || 0) : 0, machine: String(f.machine || ''), chelle_id: Number(f.chelle_id || 0), shom_chelle: String(f.shom_chelle || ''), waste_type: String(f.waste_type || ''), weight: Number(f.weight || 0), reason: String(f.reason || ''), description: String(f.description || ''), corrective_action: String(f.corrective_action || '') };
 }
 
-export function draftFromBasicDataForm(kind, name) {
-  return { surface: 'initial', kind: String(kind || ''), name: String(name || ''), editing_id: 0, original_name: '' };
+// `editing` is the selected row while inline editing: its id targets the
+// update and its original name is the evidence marker expected by the
+// evaluator. Without it the draft stays the add-form context.
+export function draftFromBasicDataForm(kind, name, editing) {
+  const original = editing ? String(editing.original_name ?? editing.name ?? '') : '';
+  const editingId = editing ? Number(editing.id ?? editing.editing_id ?? 0) : 0;
+  return {
+    surface: 'initial',
+    kind: String(kind || ''),
+    name: String(name ?? ''),
+    editing_id: Number.isFinite(editingId) && editingId > 0 ? editingId : 0,
+    original_name: original,
+  };
 }
 
 export function draftFromOutInvoiceForm(form, editing, loadingSession) {
@@ -111,15 +127,71 @@ export function initialSalonJojoState(salonDraft, emptyForm) {
   };
 }
 
+const JOJO_MEMORY_KEY = 'jojo-coach-memory-v1';
+const JOJO_OUTCOME_KEY = 'jojo-coach-outcome-v1';
+
+function jojoSessionUsername(session) {
+  const user = session && session.user;
+  const value = user && (typeof user === 'string' ? user : (user.username || user.name));
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+// The authenticated username scopes both read-only memories. No extra record
+// fields are stored; only the existing status/action metadata and timestamp.
+export function jojoMemoryUsername() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const storage = window.localStorage;
+    if (!storage) return '';
+    return jojoSessionUsername(JSON.parse(storage.getItem('operationalUser') || 'null'));
+  } catch {
+    return '';
+  }
+}
+
+export function jojoStorageKey(kind, username) {
+  const base = kind === 'outcome' ? JOJO_OUTCOME_KEY : JOJO_MEMORY_KEY;
+  const raw = username === undefined ? jojoMemoryUsername() : username;
+  const owner = typeof raw === 'string' ? raw.trim() : '';
+  return owner ? `${base}:${encodeURIComponent(owner)}` : '';
+}
+
+// Removes both legacy unscoped keys and every per-user namespace.
+export function clearJojoMemory() {
+  if (typeof window === 'undefined') return;
+  try {
+    const storage = window.localStorage;
+    if (!storage) return;
+    const keys = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key) continue;
+      const scoped = key.startsWith(`${JOJO_MEMORY_KEY}:`) || key.startsWith(`${JOJO_OUTCOME_KEY}:`);
+      if (key === JOJO_MEMORY_KEY || key === JOJO_OUTCOME_KEY || scoped) keys.push(key);
+    }
+    keys.forEach(key => storage.removeItem(key));
+  } catch {
+    // Storage may be unavailable in privacy mode; nothing else to clear.
+  }
+}
+
 // Keeps the read-only guide's in-memory draft/context at the app shell level
-// without growing the already-size-capped App.jsx file.
+// without growing the already-size-capped App.jsx file. Both review memories
+// belong to the signed-in username, so a different user never inherits them.
 export function useJoJoAppBridge(session) {
   const [jojoContext, setJojoContext] = useState(null);
   const [salonDraft, setSalonDraft] = useState(null);
+  const owner = jojoSessionUsername(session);
+  const previousOwner = useRef(owner);
   useEffect(() => {
     setJojoContext(null);
     setSalonDraft(null);
   }, [session]);
+  useEffect(() => {
+    if (previousOwner.current === owner) return;
+    clearJojoMemory();
+    previousOwner.current = owner;
+  }, [owner]);
   return { jojoContext, setJojoContext, salonDraft, setSalonDraft };
 }
 

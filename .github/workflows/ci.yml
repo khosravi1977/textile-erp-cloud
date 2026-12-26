@@ -50,6 +50,8 @@ jobs:
       - name: Operational tests
         run: go test ./...
         working-directory: operational_cycle_go
+      - name: JoJo knowledge graph artifact validation
+        run: python3 docs/operational-supervisor/graph/validate_knowledge_graph.py
       - name: Factory-lease prototype invariant tests with race detector
         run: go test -race -count=1 ./internal/factorylease
         working-directory: operational_cycle_go
@@ -75,6 +77,9 @@ jobs:
           retention-days: 7
       - name: Operational web production build
         run: npm ci && npm run build
+        working-directory: operational_cycle_go/web
+      - name: JoJo frontend adapter and pre-delete tests
+        run: npm test
         working-directory: operational_cycle_go/web
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
