@@ -32,6 +32,9 @@ export function draftFromCrudForm(endpoint, form, editing) {
   if (surface === 'spare-parts') {
     return { surface, editing_id: editing ? n('id') : 0, spare_part_id: n('spare_part_id'), part_name: String(form.part_name || ''), part_number: String(form.part_number || ''), quantity: n('quantity'), condition_status: String(form.condition_status || ''), vendor_name: String(form.vendor_name || ''), description: String(form.description || '') };
   }
+  if (surface === 'v-kh-moto') {
+    return { ...form, surface, editing_id: editing ? n('id') : 0 };
+  }
   if (surface === 'machinery-services') {
     return { surface, editing_id: editing ? n('id') : 0, machinery_name: String(form.machinery_name || ''), service_date: String(form.service_date || ''), service_type_id: n('service_type_id'), spare_part_id: n('spare_part_id'), quantity: n('quantity'), description: String(form.description || ''), operator_name: String(form.operator_name || '') };
   }
@@ -49,6 +52,29 @@ export function emitJojoOutcome(endpointOrSurface, action) {
   if (!surface) return false;
   window.dispatchEvent(new window.CustomEvent('jojo:outcome', { detail: { surface, action } }));
   return true;
+}
+
+const JOJO_DELETE_SURFACES = ['expenses', 'spare-parts', 'v-kh-moto'];
+
+// Runs JoJo's read-only delete preflight for the supported CRUD surfaces.
+// Any warning, or an unreachable supervisor, leaves the final choice to the user.
+export async function confirmJojoDelete(api, endpoint, item) {
+  const path = String(endpoint || '').trim().split('?')[0].replace(/\/+$/, '');
+  const draft = draftFromCrudForm(path, item || {}, true);
+  if (!JOJO_DELETE_SURFACES.includes(draft.surface)) return true;
+  const id = Number((item && item.id) || 0);
+  const payload = { ...draft, editing_id: id, delete: true, id };
+  let response;
+  try {
+    response = await api('/operational-supervisor/evaluate', { method: 'POST', body: { surface: payload.surface, draft: payload } });
+  } catch (err) {
+    return window.confirm('جوجو: امکان بررسی این حذف وجود ندارد؛ نتیجه نامعلوم است.\n\nبا این حال حذف شود؟');
+  }
+  if (response && response.global_status === 'ALLOW' && !/(WARN|هشدار)/.test(response.summary_fa || '')) return true;
+  if (!response || !response.global_status) {
+    return window.confirm('جوجو: امکان بررسی این حذف وجود ندارد؛ نتیجه نامعلوم است.\n\nبا این حال حذف شود؟');
+  }
+  return window.confirm('جوجو: ' + (response.summary_fa || 'درباره این حذف هشدار وجود دارد.') + '\n\nبا این حال حذف شود؟');
 }
 
 export function draftFromUserForm(form) {

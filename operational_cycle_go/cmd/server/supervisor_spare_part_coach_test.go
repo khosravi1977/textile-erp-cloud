@@ -881,3 +881,262 @@ func TestSupervisorSparePartReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		}
 	})
 }
+
+func TestSupervisorSparePartDeletePreflight(t *testing.T) {
+	t.Run("valid inventory row is allowed without writing", func(t *testing.T) {
+		application, graph, _, partID, inventoryID := newCoachSparePartEditFixture(t)
+		before := coachSparePartRowCounts(t, application)
+		beforeRow := coachSparePartInventorySnapshot(t, application, inventoryID)
+
+		// A delete draft carries only the target id: create/update field checks
+		// must not run on this path.
+		evaluation := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{ID: inventoryID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("valid spare-part delete should be ALLOW without findings: %+v", evaluation)
+		}
+		if evaluation.Operation != "spare_part.delete" || evaluation.Surface != "spare-parts" ||
+			evaluation.EvaluatorID != "evaluator:coach-spare-part" || evaluation.WorkflowID != "W-S04" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.Mode != "coach-readonly" {
+			t.Fatalf("spare-part delete metadata: %+v", evaluation)
+		}
+		if states := coachSparePartStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("spare-part delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "delete=true") || !strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "sparePartByID") {
+			t.Fatalf("spare-part delete target evidence=%q", evidence)
+		}
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "stock_quantity=5") || !strings.Contains(evidence, "stock_restored=false") {
+			t.Fatalf("spare-part delete stock evidence=%q", evidence)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "spare_part_id=") || !strings.Contains(evidence, "machinery_service_refs=0") || !strings.Contains(evidence, "handler_dependency_guard=none") {
+			t.Fatalf("spare-part delete part evidence=%q", evidence)
+		}
+		if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, "final_delete=user_confirmed") || !strings.Contains(evidence, "handler_final_check=sparePartByID") {
+			t.Fatalf("spare-part delete ready evidence=%q", evidence)
+		}
+		for _, want := range []string{"حذف", "تأیید", "handler", "sparePartByID", "machinery_service", "موجودی"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("spare-part delete summary=%q is missing %q", evaluation.Summary, want)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("spare-part delete evaluation is not JSON-safe: %v", err)
+		}
+		requireCoachSparePartRowsUnchanged(t, application, before)
+		if after := coachSparePartInventorySnapshot(t, application, inventoryID); after != beforeRow {
+			t.Fatalf("spare-part delete evaluator changed the inventory row: before=%s after=%s", beforeRow, after)
+		}
+		if count := rowCount(t, application, "machinery_service"); count != 0 {
+			t.Fatalf("spare-part delete evaluator wrote machinery_service rows: %d", count)
+		}
+		if count := rowCount(t, application, "spare_part"); count != 1 {
+			t.Fatalf("spare-part delete evaluator changed spare_part rows: %d", count)
+		}
+
+		// The handler's DELETE has no dependency guard: machinery_service rows
+		// still reference spare_part_id after the inventory row is removed.
+		var partIDStillLinked int
+		if err := application.queryRow(`SELECT COUNT(*) FROM spare_part WHERE id_spare_part=?`, partID).Scan(&partIDStillLinked); err != nil {
+			t.Fatal(err)
+		}
+		if partIDStillLinked != 1 {
+			t.Fatalf("spare_part row should remain untouched by the evaluator: %d", partIDStillLinked)
+		}
+	})
+
+	t.Run("machinery_service references and stock are reported but stay allowed", func(t *testing.T) {
+		application, graph, _, partID, inventoryID := newCoachSparePartEditFixture(t)
+		if _, err := application.exec(
+			`INSERT INTO machinery_service (machinery_name, service_date, spare_part_id, quantity_spare) VALUES (?,?,?,?)`,
+			"ماشین آزمایشی جوجو", "1405/10/01", partID, 2); err != nil {
+			t.Fatal(err)
+		}
+		before := coachSparePartRowCounts(t, application)
+		beforeRow := coachSparePartInventorySnapshot(t, application, inventoryID)
+
+		evaluation := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{ID: inventoryID, Delete: true})
+		// sparePartByID() does not block a delete because of machinery_service
+		// references or remaining stock, so mirroring it must stay ALLOW.
+		if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("referenced spare-part delete should stay ALLOW: %+v", evaluation)
+		}
+		for _, want := range []string{"1 رکورد machinery_service", "sparePartByID", "برنمی‌گردد", "موجودی", "تأیید", "حذف نهایی"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("referenced spare-part delete summary=%q is missing %q", evaluation.Summary, want)
+			}
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "machinery_service_refs=1") || !strings.Contains(evidence, "handler_dependency_guard=none") {
+			t.Fatalf("referenced spare-part delete part evidence=%q", evidence)
+		}
+		if strings.Contains(evaluation.Summary, "هیچ رکورد machinery_service") {
+			t.Fatalf("referenced spare-part delete summary wrongly says there are no references: %q", evaluation.Summary)
+		}
+		requireCoachSparePartRowsUnchanged(t, application, before)
+		if after := coachSparePartInventorySnapshot(t, application, inventoryID); after != beforeRow {
+			t.Fatalf("referenced spare-part delete evaluator changed the inventory row: before=%s after=%s", beforeRow, after)
+		}
+		var refs int
+		if err := application.queryRow(`SELECT COUNT(*) FROM machinery_service WHERE spare_part_id=?`, partID).Scan(&refs); err != nil {
+			t.Fatal(err)
+		}
+		if refs != 1 {
+			t.Fatalf("referenced spare-part delete evaluator changed machinery_service rows: refs=%d", refs)
+		}
+	})
+
+	t.Run("editing_id is the fallback target and id wins when both are set", func(t *testing.T) {
+		application, graph, _, _, inventoryID := newCoachSparePartEditFixture(t)
+		fallback := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{EditingID: inventoryID, Delete: true})
+		if fallback.GlobalStatus != "ALLOW" || fallback.Operation != "spare_part.delete" || len(fallback.Findings) != 0 {
+			t.Fatalf("editing_id delete fallback should be ALLOW: %+v", fallback)
+		}
+		preferred := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{ID: inventoryID, EditingID: 987654, Delete: true})
+		if preferred.GlobalStatus != "ALLOW" || preferred.Operation != "spare_part.delete" || len(preferred.Findings) != 0 {
+			t.Fatalf("id must take precedence over editing_id: %+v", preferred)
+		}
+		missingPreferred := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{ID: 987654, EditingID: inventoryID, Delete: true})
+		if missingPreferred.GlobalStatus != "GUIDE" || missingPreferred.Operation != "spare_part.delete" {
+			t.Fatalf("missing id must win over a valid editing_id: %+v", missingPreferred)
+		}
+		finding := requireCoachSparePartFinding(t, graph, missingPreferred, "E-002")
+		if finding.Decision != "GUIDE" || finding.NextAction == nil || finding.NextAction.Field != "id" {
+			t.Fatalf("missing preferred inventory id guidance=%+v", finding)
+		}
+	})
+
+	t.Run("missing inventory row is guided", func(t *testing.T) {
+		application, graph, _, _, inventoryID := newCoachSparePartEditFixture(t)
+		before := coachSparePartRowCounts(t, application)
+		evaluation := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{ID: inventoryID + 1000, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "spare_part.delete" {
+			t.Fatalf("missing spare-part delete target status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 {
+			t.Fatalf("missing spare-part delete target should be one GUIDE: %+v", evaluation.Findings)
+		}
+		finding := requireCoachSparePartFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "INVALID_SPARE_PART" ||
+			finding.NextAction == nil || finding.NextAction.Tab != "spare-parts" || finding.NextAction.Field != "id" ||
+			finding.Numbers["inventory_id"] != float64(inventoryID+1000) {
+			t.Fatalf("missing spare-part delete guidance=%+v", finding)
+		}
+		if states := coachSparePartStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("missing spare-part delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachSparePartRowsUnchanged(t, application, before)
+	})
+
+	t.Run("absent ids are guided", func(t *testing.T) {
+		application, graph, _, _, _ := newCoachSparePartEditFixture(t)
+		for name, draft := range map[string]supervisorSparePartDraft{
+			"editing_id": {EditingID: 987654, Delete: true},
+			"no id":      {Delete: true},
+		} {
+			evaluation := evaluateCoachSparePart(t, application, graph, draft)
+			if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "spare_part.delete" {
+				t.Fatalf("%s: status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+			}
+			finding := requireCoachSparePartFinding(t, graph, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.NextAction == nil || finding.NextAction.Field != "id" {
+				t.Fatalf("%s: guidance=%+v", name, finding)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") {
+				t.Fatalf("%s: delete without target must be one E-002 GUIDE: %+v", name, evaluation.Findings)
+			}
+		}
+	})
+
+	t.Run("closed database is unknown", func(t *testing.T) {
+		application, graph, _, _, inventoryID := newCoachSparePartEditFixture(t)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{ID: inventoryID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "spare_part.delete" {
+			t.Fatalf("closed database spare-part delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachSparePartFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database spare-part delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("closed database spare-part delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if states := coachSparePartStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database spare-part delete step states=%s: %+v", states, evaluation.Steps)
+		}
+	})
+
+	t.Run("missing spare_parts_inventory table is unknown", func(t *testing.T) {
+		application, graph, _, _, inventoryID := newCoachSparePartEditFixture(t)
+		partRows := rowCount(t, application, "spare_part")
+		if _, err := application.exec(`DROP TABLE spare_parts_inventory`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{ID: inventoryID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "spare_part.delete" {
+			t.Fatalf("missing spare_parts_inventory delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachSparePartFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing spare_parts_inventory delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("missing spare_parts_inventory delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if after := rowCount(t, application, "spare_part"); after != partRows {
+			t.Fatalf("missing spare_parts_inventory delete changed spare_part rows: before=%d after=%d", partRows, after)
+		}
+	})
+
+	t.Run("missing machinery_service table is unknown", func(t *testing.T) {
+		application, graph, _, _, inventoryID := newCoachSparePartEditFixture(t)
+		beforeRow := coachSparePartInventorySnapshot(t, application, inventoryID)
+		if _, err := application.exec(`DROP TABLE machinery_service`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachSparePart(t, application, graph, supervisorSparePartDraft{ID: inventoryID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "spare_part.delete" {
+			t.Fatalf("missing machinery_service delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachSparePartFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing machinery_service delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("missing machinery_service delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if after := coachSparePartInventorySnapshot(t, application, inventoryID); after != beforeRow {
+			t.Fatalf("missing machinery_service delete evaluator changed the inventory row: before=%s after=%s", beforeRow, after)
+		}
+	})
+
+	t.Run("delete flag decodes and create/update paths are unchanged", func(t *testing.T) {
+		var decoded supervisorSparePartDraft
+		if err := json.Unmarshal([]byte(`{"id":11,"editing_id":12,"delete":true}`), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if !decoded.Delete || decoded.ID != 11 || decoded.EditingID != 12 {
+			t.Fatalf("spare-part delete JSON flag did not decode: %+v", decoded)
+		}
+
+		application, graph, draft, _, inventoryID := newCoachSparePartEditFixture(t)
+		updated := evaluateCoachSparePart(t, application, graph, draft)
+		if updated.Operation != "spare_part.update" || updated.GlobalStatus != "ALLOW" || len(updated.Findings) != 0 {
+			t.Fatalf("update path changed: %+v", updated)
+		}
+		invalid := supervisorSparePartDraft{ID: inventoryID}
+		guided := evaluateCoachSparePart(t, application, graph, invalid)
+		if guided.Operation != "spare_part.update" || guided.GlobalStatus != "GUIDE" {
+			t.Fatalf("delete=false update validation changed: %+v", guided)
+		}
+		if finding := requireCoachSparePartFinding(t, graph, guided, "E-002"); finding.ReasonCode != "DRAFT_INCOMPLETE" {
+			t.Fatalf("delete=false update should still report missing fields: %+v", guided.Findings)
+		}
+		createApp, createDraft := newCoachSparePartFixture(t)
+		created := evaluateCoachSparePart(t, createApp, graph, createDraft)
+		if created.Operation != "spare_part.create" || created.GlobalStatus != "ALLOW" || len(created.Findings) != 0 {
+			t.Fatalf("create path changed: %+v", created)
+		}
+	})
+}

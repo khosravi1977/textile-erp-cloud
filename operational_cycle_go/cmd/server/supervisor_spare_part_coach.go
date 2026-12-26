@@ -26,6 +26,7 @@ type supervisorSparePartDraft struct {
 	ConditionStatus string  `json:"condition_status"`
 	VendorName      string  `json:"vendor_name"`
 	Description     string  `json:"description"`
+	Delete          bool    `json:"delete"`
 }
 
 // supervisorSparePartConditionValid reports whether a condition is one of the
@@ -66,6 +67,9 @@ func supervisorSparePartConditionValid(condition string) bool {
 // Every read error becomes G-002 UNKNOWN; only SELECTs run, inside a read-only
 // transaction. Steps are marked done only after their facts were verified.
 func (a *app) evaluateSupervisorSparePart(graph *supervisorgraph.Graph, draft supervisorSparePartDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorSparePartDelete(graph, draft)
+	}
 	editID := draft.ID
 	if editID <= 0 {
 		editID = draft.EditingID
@@ -276,5 +280,83 @@ func (a *app) evaluateSupervisorSparePart(graph *supervisorgraph.Graph, draft su
 	}
 	setSupervisorStep(&evaluation, "part", "done", evidence)
 	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}
+
+// evaluateSupervisorSparePartDelete is the read-only delete preflight for the
+// spare-parts inventory form. sparePartByID() runs only
+// `DELETE FROM spare_parts_inventory WHERE id_spare_inventory=?`: it has no
+// existence check, no stock check and no machinery_service dependency guard.
+// machinery_service rows reference spare_part_id (not the inventory id), so
+// deleting the inventory row leaves those service rows pointing at a part whose
+// stock row is gone and does not restore the removed quantity. Because the
+// handler still accepts that delete, this evaluator reports the reference count
+// and the stock effect in the summary instead of turning them into a GUIDE.
+// It verifies that the target inventory row exists and never calls DELETE: the
+// final delete remains the user's confirmed action and the handler's decision.
+func (a *app) evaluateSupervisorSparePartDelete(graph *supervisorgraph.Graph, draft supervisorSparePartDraft) supervisorEvaluation {
+	editID := draft.ID
+	if editID <= 0 {
+		editID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "spare-parts", "spare_part.delete")
+	if editID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "INVALID_SPARE_PART",
+			Message:    "شناسهٔ ردیف موجودی انبار قطعات برای حذف مشخص نیست؛ ردیف موجود را از فهرست انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "spare-parts", Label: "انتخاب ردیف موجودی برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	var existingID, sparePartID, quantity int64
+	err := a.queryRow(
+		`SELECT id_spare_inventory, COALESCE(spare_part_id,0), COALESCE(quantity,0) FROM spare_parts_inventory WHERE id_spare_inventory=?`,
+		editID).Scan(&existingID, &sparePartID, &quantity)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "INVALID_SPARE_PART",
+			Message: fmt.Sprintf("ردیف موجودی انبار قطعات با شناسهٔ %d برای حذف پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و ردیف موجود را دوباره انتخاب کن.", editID),
+			Numbers: map[string]float64{
+				"id":             float64(editID),
+				"inventory_id":   float64(editID),
+				"editing_target": float64(editID),
+			},
+			NextAction: &supervisorNext{Tab: "spare-parts", Label: "تازه‌سازی فهرست موجودی قطعات", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن ردیف موجودی در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	references := int64(0)
+	if sparePartID > 0 {
+		if err := a.queryRow(`SELECT COUNT(*) FROM machinery_service WHERE spare_part_id=?`, sparePartID).Scan(&references); err != nil {
+			addSupervisorUnknown(&evaluation, "خواندن ارجاع‌های سرویس ماشین به قطعهٔ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+	}
+
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true inventory_id=%d exists=true handler=sparePartByID", editID))
+	setSupervisorStep(&evaluation, "quantity", "done",
+		fmt.Sprintf("delete=true stock_quantity=%d stock_removed_by_handler=true stock_restored=false", quantity))
+	setSupervisorStep(&evaluation, "part", "done",
+		fmt.Sprintf("delete=true spare_part_id=%d machinery_service_refs=%d handler_dependency_guard=none", sparePartID, references))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true inventory_id=%d final_delete=user_confirmed handler_final_check=sparePartByID awaits_handler=true; coach_deleted=false", editID))
+	if references > 0 {
+		evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف ردیف موجودی قطعهٔ شمارهٔ %d (spare_part_id=%d): ردیف وجود دارد. handler موجودی قطعات (sparePartByID) فقط «DELETE FROM spare_parts_inventory WHERE id_spare_inventory=?» را اجرا می‌کند و هیچ گارد وابستگی یا بررسی موجودی ندارد. با این حال %d رکورد machinery_service به همین spare_part_id ارجاع می‌دهد؛ این handler آن‌ها را حذف یا قفل نمی‌کند و ردیف موجودی با موجودی %d حذف می‌شود و موجودی برنمی‌گردد، پس سابقهٔ سرویس‌ها بدون ردیف موجودی می‌ماند. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.", editID, sparePartID, references, quantity)
+	} else {
+		evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف ردیف موجودی قطعهٔ شمارهٔ %d (spare_part_id=%d): ردیف وجود دارد. handler موجودی قطعات (sparePartByID) فقط «DELETE FROM spare_parts_inventory WHERE id_spare_inventory=?» را اجرا می‌کند و هیچ گارد وابستگی یا بررسی موجودی ندارد. هیچ رکورد machinery_service به این spare_part_id ارجاع نمی‌دهد. ردیف موجودی با موجودی %d حذف می‌شود و این handler موجودی را برنمی‌گرداند. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.", editID, sparePartID, quantity)
+	}
 	return evaluation
 }

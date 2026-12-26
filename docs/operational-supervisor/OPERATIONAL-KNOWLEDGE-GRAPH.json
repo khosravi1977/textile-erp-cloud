@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.13.0",
+  "graph_version": "0.14.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,14 +69,14 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 746,
+    "nodes": 749,
     "edges": 1297,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 263,
+      "Function": 266,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.13.0",
+        "graph_version": "0.14.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3077,7 +3077,7 @@
       "type": "Function",
       "label_fa": "supervisorExpenseWorkspaceAccounts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:74"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:75"
       }
     },
     {
@@ -3085,7 +3085,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorExpense",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:149"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:150"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorExpenseDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorExpenseDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:358"
       }
     },
     {
@@ -3133,7 +3141,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorMiscMovement",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_misc_movement_coach.go:114"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_misc_movement_coach.go:115"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorMiscMovementDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorMiscMovementDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_misc_movement_coach.go:316"
       }
     },
     {
@@ -3213,7 +3229,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorSparePart",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:68"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:69"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorSparePartDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorSparePartDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:297"
       }
     },
     {

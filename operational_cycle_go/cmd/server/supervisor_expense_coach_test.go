@@ -940,3 +940,186 @@ func TestSupervisorExpenseAccountNameLookup(t *testing.T) {
 		t.Fatal("no accounts means no match (SQLite financial-accounts response)")
 	}
 }
+
+func TestSupervisorExpenseDeletePreflight(t *testing.T) {
+	t.Run("valid target via id is allowed without writing", func(t *testing.T) {
+		application, graph, _ := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+		before := coachExpenseRowCounts(t, application)
+		beforeRow := coachExpenseRowSnapshot(t, application, rowID)
+
+		// A delete draft carries only the target id: create/update field checks
+		// must not run on this path.
+		evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("valid expense delete should be ALLOW without findings: %+v", evaluation)
+		}
+		if evaluation.Operation != "expense.delete" || evaluation.Surface != "expenses" ||
+			evaluation.EvaluatorID != "evaluator:coach-expense" || evaluation.WorkflowID != "W-J01" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.Mode != "coach-readonly" {
+			t.Fatalf("expense delete metadata: %+v", evaluation)
+		}
+		if states := coachExpenseStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("expense delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "delete=true") || !strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "expenseByID") {
+			t.Fatalf("expense delete target evidence=%q", evidence)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "finance_projection_cleanup=none") || !strings.Contains(evidence, "F-002") {
+			t.Fatalf("expense delete sync evidence=%q", evidence)
+		}
+		if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, "final_delete=user_confirmed") || !strings.Contains(evidence, "handler_final_check=expenseByID") {
+			t.Fatalf("expense delete ready evidence=%q", evidence)
+		}
+		for _, want := range []string{"حذف", "تأیید", "handler", "expenseByID", "F-002", "مالی", "projection"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("expense delete summary=%q is missing %q", evaluation.Summary, want)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("expense delete evaluation is not JSON-safe: %v", err)
+		}
+		requireCoachExpenseRowsUnchanged(t, application, before)
+		if after := coachExpenseRowSnapshot(t, application, rowID); after != beforeRow {
+			t.Fatalf("expense delete evaluator changed the target row: before=%s after=%s", beforeRow, after)
+		}
+	})
+
+	t.Run("editing_id is the fallback target and id wins when both are set", func(t *testing.T) {
+		application, graph, _ := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+
+		fallback := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{EditingID: rowID, Delete: true})
+		if fallback.GlobalStatus != "ALLOW" || fallback.Operation != "expense.delete" || len(fallback.Findings) != 0 {
+			t.Fatalf("editing_id delete fallback should be ALLOW: %+v", fallback)
+		}
+		preferred := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID, EditingID: 987654, Delete: true})
+		if preferred.GlobalStatus != "ALLOW" || preferred.Operation != "expense.delete" || len(preferred.Findings) != 0 {
+			t.Fatalf("id must take precedence over editing_id: %+v", preferred)
+		}
+		missingPreferred := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: 987654, EditingID: rowID, Delete: true})
+		if missingPreferred.GlobalStatus != "GUIDE" || missingPreferred.Operation != "expense.delete" {
+			t.Fatalf("missing id must win over a valid editing_id: %+v", missingPreferred)
+		}
+		requireCoachExpenseReason(t, missingPreferred, "EXPENSE_NOT_FOUND")
+	})
+
+	t.Run("missing target is guided", func(t *testing.T) {
+		application, graph, _ := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+		before := coachExpenseRowCounts(t, application)
+
+		evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID + 1000, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "expense.delete" {
+			t.Fatalf("missing expense delete target status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 {
+			t.Fatalf("missing expense delete target should be one GUIDE: %+v", evaluation.Findings)
+		}
+		finding := requireCoachExpenseFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "EXPENSE_NOT_FOUND" ||
+			finding.NextAction == nil || finding.NextAction.Tab != "expenses" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(rowID+1000) {
+			t.Fatalf("missing expense delete guidance=%+v", finding)
+		}
+		if states := coachExpenseStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("missing expense delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachExpenseRowsUnchanged(t, application, before)
+		if after := coachExpenseRowSnapshot(t, application, rowID); after == "" {
+			t.Fatal("missing expense delete target test lost the existing row")
+		}
+	})
+
+	t.Run("missing editing_id target and absent ids are guided", func(t *testing.T) {
+		application, graph, _ := newCoachExpenseFixture(t)
+		for name, draft := range map[string]supervisorExpenseDraft{
+			"editing_id": {EditingID: 987654, Delete: true},
+			"no id":      {Delete: true},
+		} {
+			evaluation := application.evaluateSupervisorExpense(graph, draft)
+			if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "expense.delete" {
+				t.Fatalf("%s: status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+			}
+			finding := requireCoachExpenseFinding(t, graph, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "EXPENSE_NOT_FOUND" || finding.NextAction == nil || finding.NextAction.Field != "id" {
+				t.Fatalf("%s: guidance=%+v", name, finding)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") {
+				t.Fatalf("%s: delete without target must be one E-002 GUIDE: %+v", name, evaluation.Findings)
+			}
+		}
+	})
+
+	t.Run("closed database is unknown", func(t *testing.T) {
+		application, graph, _ := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "expense.delete" {
+			t.Fatalf("closed database expense delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachExpenseFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database expense delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("closed database expense delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if states := coachExpenseStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database expense delete step states=%s: %+v", states, evaluation.Steps)
+		}
+	})
+
+	t.Run("missing h_rozmare table is unknown", func(t *testing.T) {
+		application, graph, _ := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+		if _, err := application.exec(`DROP TABLE h_rozmare`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "expense.delete" {
+			t.Fatalf("missing h_rozmare delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachExpenseFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing h_rozmare delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("missing h_rozmare delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+	})
+
+	t.Run("delete flag decodes and create/update paths are unchanged", func(t *testing.T) {
+		var decoded supervisorExpenseDraft
+		if err := json.Unmarshal([]byte(`{"id":7,"editing_id":8,"delete":true}`), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if !decoded.Delete || decoded.ID != 7 || decoded.EditingID != 8 {
+			t.Fatalf("expense delete JSON flag did not decode: %+v", decoded)
+		}
+
+		application, graph, draft := newCoachExpenseFixture(t)
+		created := application.evaluateSupervisorExpense(graph, draft)
+		if created.Operation != "expense.create" || created.GlobalStatus != "ALLOW" || len(created.Findings) != 0 {
+			t.Fatalf("create path changed: %+v", created)
+		}
+		rowID := insertCoachExpenseRow(t, application)
+		edit := draft
+		edit.ID = rowID
+		updated := application.evaluateSupervisorExpense(graph, edit)
+		if updated.Operation != "expense.update" || updated.GlobalStatus != "ALLOW" || len(updated.Findings) != 0 {
+			t.Fatalf("update path changed: %+v", updated)
+		}
+		invalid := supervisorExpenseDraft{ID: rowID}
+		guided := application.evaluateSupervisorExpense(graph, invalid)
+		if guided.Operation != "expense.update" || guided.GlobalStatus != "GUIDE" {
+			t.Fatalf("delete=false update validation changed: %+v", guided)
+		}
+		if _, ok := coachExpenseFindingByReason(guided, "DRAFT_INCOMPLETE"); !ok {
+			t.Fatalf("delete=false update should still report missing fields: %+v", guided.Findings)
+		}
+	})
+}

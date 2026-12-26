@@ -16,7 +16,7 @@ import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPo
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
 import JoJoHost from './JoJoHost.jsx';
-import { draftFromBasicDataForm, draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge, emitJojoOutcome } from './jojoBridge.js';
+import { draftFromBasicDataForm, draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge, emitJojoOutcome, confirmJojoDelete } from './jojoBridge.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -4188,9 +4188,9 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
   };
 
   const del = async (id) => {
-
+    const record = items.find(x => Number(x.id) === Number(id)) || { id };
+    if (!(await confirmJojoDelete(api, endpoint, { ...record, id }))) return;
     try { await api(`${endpoint}/${id}`, { method: 'DELETE' }); emitJojoOutcome(endpoint, 'delete'); await load(); afterSave && afterSave(); notify('رکورد حذف شد'); } catch (err) { notify(err?.message || 'حذف رکورد انجام نشد'); }
-
   };
 
   const edit = (row) => { setForm(mapEdit ? mapEdit(row) : row); setEditing(true); window.scrollTo({ top: 0, behavior: 'smooth' }); };
