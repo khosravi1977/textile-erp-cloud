@@ -50,6 +50,16 @@ func TestFinanceJojoAskIsPortalOnlyReadPermissionPost(t *testing.T) {
 	if authorizeRequest(req, deniedModule) {
 		t.Fatal("user without allow_financial must not access finance JoJo")
 	}
+	missingModule := viewer
+	missingModule.claims = map[string]any{"portal_role": "viewer"}
+	if authorizeRequest(req, missingModule) {
+		t.Fatal("missing allow_financial must fail closed for finance JoJo")
+	}
+	wrongTypeModule := viewer
+	wrongTypeModule.claims = map[string]any{"allow_financial": "true", "portal_role": "viewer"}
+	if authorizeRequest(req, wrongTypeModule) {
+		t.Fatal("non-boolean allow_financial must fail closed for finance JoJo")
+	}
 	legacy := viewer
 	legacy.portal = false
 	legacy.role = "admin"

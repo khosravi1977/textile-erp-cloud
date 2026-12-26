@@ -248,6 +248,7 @@
 .jojo-answer-block h4 { margin: 0 0 0.35rem; color: #bfdcff; font-size: 0.85rem; }
 .jojo-answer-block ul { margin: 0; padding-inline-start: 1.15rem; line-height: 1.9; }
 .jojo-answer-warnings { border-inline-start: 2px solid #c69645; padding-inline-start: 0.65rem; }
+.jojo-answer-explanation { border-inline-start: 2px solid #4a85c7; padding-inline-start: 0.65rem; }
 .jojo-finding { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem; margin-bottom: 0.28rem; }
 .jojo-severity { border-radius: 999px; padding: 0.08rem 0.45rem; font-size: 0.68rem; white-space: nowrap; }
 .jojo-severity-critical { background: #542832; color: #ffd6dd; }

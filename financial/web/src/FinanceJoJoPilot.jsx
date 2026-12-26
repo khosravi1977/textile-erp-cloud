@@ -33,8 +33,8 @@ function GuideList({ title, items, className = '' }) {
 
 function TeamAnswer({ answer, onPick }) {
   if (!answer) return null;
-  const keyFindings = stringList(answer.key_findings_fa);
   const trustedFacts = stringList(answer.trusted_facts_fa);
+  const explanation = typeof answer.explanation_fa === 'string' ? answer.explanation_fa.trim() : '';
   const warnings = stringList(answer.warnings_fa);
   const needs = stringList(answer.needs_more_data_fa);
   const suggestions = stringList(answer.suggested_questions_fa);
@@ -44,7 +44,7 @@ function TeamAnswer({ answer, onPick }) {
       <div className="jojo-answer-meta">
         <span className={`jojo-mode-badge jojo-mode-${answer.mode || 'local'}`}>
           {answer.mode === 'provider'
-            ? 'پاسخ Viora با شواهد داخلی'
+            ? 'پاسخ قطعی سرور + توضیح Viora'
             : answer.mode === 'local-fallback'
               ? 'پاسخ قطعی داخلی — Viora در دسترس نبود'
               : 'پاسخ از موتور قطعی داخلی'}
@@ -53,7 +53,7 @@ function TeamAnswer({ answer, onPick }) {
         <span>اعتماد: {CONFIDENCE_LABELS[answer.confidence] || 'نامشخص'}</span>
       </div>
 
-      <h3>پاسخ مدیر حسابداری</h3>
+      <h3>{answer.mode === 'provider' ? 'پاسخ قطعی مدیر حسابداری' : 'پاسخ مدیر حسابداری'}</h3>
       <p className="jojo-answer-text">{answer.answer_fa}</p>
 
       {trustedFacts.length > 0 && (
@@ -63,10 +63,13 @@ function TeamAnswer({ answer, onPick }) {
         </div>
       )}
 
-      {keyFindings.length > 0 && answer.mode === 'provider' && (
-        <div className="jojo-answer-block">
-          <h4>نکات کلیدی مدیر</h4>
-          <ul>{keyFindings.map((item, index) => <li key={`key-${index}`}>{item}</li>)}</ul>
+      {explanation && (
+        <div className="jojo-answer-block jojo-answer-explanation">
+          <h4>توضیح تکمیلی Viora — غیرقطعی</h4>
+          <p className="jojo-answer-text">{explanation}</p>
+          <p className="jojo-footnote">
+            این متن فقط بازنویسی و توضیح است؛ اعداد، اعتماد و هشدارهای این کارت از شواهد قطعی سرور می‌آیند و ملاک‌اند.
+          </p>
         </div>
       )}
 
@@ -139,15 +142,22 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate, api
   const [askError, setAskError] = useState('');
   const closeRef = useRef(null);
   const openerRef = useRef(null);
+  const askSeq = useRef(0);
   const guide = financeJojoGuideFor(page);
   const pageAllowed = Boolean(page && Array.isArray(allowedPageIds) && allowedPageIds.includes(page));
 
   useEffect(() => {
+    askSeq.current += 1;
     setOpen(false);
     setQuestion('');
     setAnswer(null);
     setAskError('');
+    setAsking(false);
   }, [page]);
+
+  useEffect(() => () => {
+    askSeq.current += 1;
+  }, []);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -181,21 +191,24 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate, api
     event.preventDefault();
     const text = question.trim();
     if (!text || asking || typeof api !== 'function') return;
+    const seq = ++askSeq.current;
     setAsking(true);
     setAskError('');
     try {
       const result = await api('/jojo-finance/ask', { method: 'POST', body: { question: text, page } });
+      if (seq !== askSeq.current) return;
       if (!result || result.success !== true || typeof result.answer_fa !== 'string') {
         throw new Error('پاسخ معتبری از سرور نرسید');
       }
       setAnswer(result);
     } catch (error) {
+      if (seq !== askSeq.current) return;
       setAnswer(null);
       setAskError(error?.status === 403
         ? 'برای پرسش از تیم مالی به دسترسی خواندنی بخش مالی نیاز است.'
         : 'پاسخ‌گویی مالی اکنون در دسترس نیست؛ عدد یا تشخیصی از خودم نمی‌سازم.');
     } finally {
-      setAsking(false);
+      if (seq === askSeq.current) setAsking(false);
     }
   }
 

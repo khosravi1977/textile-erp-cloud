@@ -3,8 +3,11 @@ package handler
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/erpsystem/textile-erp/internal/application/intelligence"
 )
 
 func TestFinanceJojoLocalAnswerUsesDeterministicFacts(t *testing.T) {
@@ -71,5 +74,37 @@ func TestFinanceJojoAskRejectsNonPostAndInvalidBodyBeforeReadingLedger(t *testin
 	h.FinanceJojoAsk(recorder, bad)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("empty question status=%d", recorder.Code)
+	}
+}
+
+func TestTrustedFinanceTeamAnswerIgnoresProviderAuthority(t *testing.T) {
+	local := intelligence.FinanceTeamAnswer{
+		AnswerFA: "پاسخ قطعی سرور: سود ۴۰۰۰۰۰ ریال", Confidence: "low",
+		KeyFindingsFA: []string{"شاهد سرور"}, WarningsFA: []string{"هشدار سرور"},
+		SuggestedQuestionsFA: []string{"سؤال بعدی سرور"}, NeedsMoreDataFA: []string{"دادهٔ نامعلوم"},
+	}
+	provider := &intelligence.FinanceTeamAnswer{
+		AnswerFA: "پاسخ آزمایشی Viora", Confidence: "high",
+		KeyFindingsFA: []string{"عدد ساختگی ۹۹۹۹۹۹"}, WarningsFA: []string{"هشدار ساختگی"},
+		SuggestedQuestionsFA: []string{"سؤال ساختگی"}, NeedsMoreDataFA: nil,
+	}
+	answer, explanation := trustedFinanceTeamAnswer(local, provider)
+	if !reflect.DeepEqual(answer, local) {
+		t.Fatalf("provider must not replace server-authored answer fields: %+v", answer)
+	}
+	if explanation != provider.AnswerFA {
+		t.Fatalf("provider prose was not exposed as explanation: %q", explanation)
+	}
+	answer, explanation = trustedFinanceTeamAnswer(local, nil)
+	if !reflect.DeepEqual(answer, local) || explanation != "" {
+		t.Fatalf("nil provider must leave the deterministic answer untouched: %+v %q", answer, explanation)
+	}
+}
+
+func TestFinanceTeamExplanationSeedUsesOnlyTheServerDraft(t *testing.T) {
+	local := intelligence.FinanceTeamAnswer{AnswerFA: "پاسخ قطعی سرور ۴۰۰۰۰۰ ریال"}
+	seed := financeTeamExplanationSeed(local)
+	if !strings.Contains(seed, local.AnswerFA) || !strings.Contains(seed, "عدد، منبع، علت یا نتیجهٔ تازه نساز") {
+		t.Fatalf("server draft missing from explanation seed: %s", seed)
 	}
 }
