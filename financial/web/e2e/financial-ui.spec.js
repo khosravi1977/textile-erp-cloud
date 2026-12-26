@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { financialPageIds } from '../src/audit/financialIntegrity.js';
+import { toGregorianDate } from '../src/documentDate.js';
 
 // UI fixtures do not contact production. Actual PostgreSQL commit/replay/tenant
 // isolation is covered separately by tests/integration/supervisor_persistence.
@@ -288,4 +289,36 @@ test('floating Windows Calculator shortcut uses the registered ms-calculator pro
   await page.screenshot({ path: 'test-results/floating-calculator.png', fullPage: true });
   await page.goto('/?page=invoices');
   await expect(shortcut).toBeVisible();
+});
+
+test('settling a delayed invoice keeps its original document date on invoice and cash receipt', async ({ page }) => {
+  const mock = await fixture(page);
+  const sourceDate = '1405/09/15';
+  const row = { id_f_khor: 'op-old-1', shom_f_khor: 'OP-OLD-1', tarikh_f_khor: sourceDate, mosh_f_khor: 'مشتری آزمایشی', kala_name: 'پارچه آزمایشی', metr_salon: 1, w_salon: 2 };
+  await page.route('**/api/operational/out-invoices**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: [row] }) }));
+  await page.goto('/?page=invoices');
+  await expect(page.getByRole('heading', { name: /ثبت و تعيين تکليف فاکتور/ })).toBeVisible();
+  await page.locator('select').filter({ has: page.locator('option[value="cash"]') }).selectOption('cash');
+  await page.locator('select').filter({ has: page.locator('option[value="test-bank"]') }).selectOption('test-bank');
+  await page.getByRole('button', { name: /مانده تعيين نشده/ }).click();
+  await page.getByRole('button', { name: 'ثبت فاکتور و اعمال اسناد، بانک و انبار مالکي' }).click();
+  await expect.poll(() => mock.state().invoices.length).toBe(1);
+  const state = mock.state();
+  expect(state.invoices[0].date).toBe(toGregorianDate(sourceDate));
+  expect(state.invoices[0].operationalDate).toBe(sourceDate);
+  expect(state.invoices[0].date).not.toBe(new Date().toISOString().slice(0, 10));
+  expect(state.movements[0].date).toBe(state.invoices[0].date);
+  expect(state.movements[0].transactionType).toBe('customer_receipt');
+});
+
+test('an operational incoming invoice is prefilled with its original document date', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/operational/yarn-incoming**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ rows: [{ id: 'yin-old-1', date: '1405/09/15', customer_name: 'فروشنده آزمایشی', yarn_name: 'نخ آزمایشی', weight: 2, doc_no: 'YIN-OLD-1' }] }),
+  }));
+  await page.goto('/?page=incomingInvoices');
+  await page.getByRole('button', { name: /ورود نخ: نخ آزمایشی/ }).click();
+  await expect(page.locator('form').first().locator('input').first()).toHaveValue('1405/09/15');
 });
