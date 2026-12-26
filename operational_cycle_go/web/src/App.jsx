@@ -16,7 +16,7 @@ import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPo
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
 import JoJoHost from './JoJoHost.jsx';
-import { draftFromCrudForm, draftFromOutInvoiceForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
+import { draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -587,7 +587,7 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
 
     case 'reports': return <ReportsPro2 lookups={lookups} />;
 
-    case 'v-kh-moto': return <MiscMovement lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'v-kh-moto': return <MiscMovement lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
     case 'yarn-out': return <YarnOut lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
@@ -596,7 +596,7 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
     case 'out-invoice': return <OutInvoicePro lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
     case 'expenses': return <Expenses lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
-    case 'users': return <UsersManager notify={notify} />;
+    case 'users': return <UsersManager notify={notify} onJojoContext={onJojoContext} />;
 
     case 'database': return <DatabaseManager notify={notify} />;
 
@@ -2002,7 +2002,7 @@ function Reports() {
 
 
 
-function MiscMovement({ lookups, notify, refreshLookups }) {
+function MiscMovement({ lookups, notify, refreshLookups, onJojoContext }) {
 
   const locationOptions = [
     'انبار اصلی',
@@ -2025,7 +2025,7 @@ function MiscMovement({ lookups, notify, refreshLookups }) {
 
   return <CrudPage
     title="ورودی/خروجی متفرقه"
-    endpoint="/v-kh-moto"
+    endpoint="/v-kh-moto" onJojoContext={onJojoContext}
     empty={{ tarikh: '', operation_type: 'vorud', name_kala: '', shomare_kala: '', from_location: '', to_location: '', person: '', status: '', tozih: '', tarikh_bazgasht: '' }}
     notify={notify}
     filters={[
@@ -4010,7 +4010,7 @@ function MachineryServices({ lookups, notify, refreshLookups, onJojoContext }) {
 
 
 
-function UsersManager({ notify }) {
+function UsersManager({ notify, onJojoContext }) {
 
   const [users, setUsers] = useState([]);
 
@@ -4023,6 +4023,7 @@ function UsersManager({ notify }) {
   const load = async () => setUsers(await api('/users'));
 
   useEffect(() => { load().catch(() => {}); }, []);
+  useEffect(() => { if (typeof onJojoContext === 'function') onJojoContext(draftFromUserForm(form)); }, [onJojoContext, form]);
 
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }));
 
@@ -4129,7 +4130,6 @@ function UsersManager({ notify }) {
   </Page>;
 
 }
-
 
 
 function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSave, mapEdit, beforeSave, filters = [], extraSections = null, onJojoContext }) {

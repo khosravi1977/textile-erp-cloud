@@ -97,7 +97,7 @@ func TestSupervisorEvaluateChelleIsReadOnlyGraphGrounded(t *testing.T) {
 	before := []int{rowCount(t, application, "chelle"), rowCount(t, application, "empty_beam_out"), rowCount(t, application, "nakh_khor")}
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "chelle", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.5.0" || evaluation.EvaluatorID != "evaluator:coach-chel" ||
+	if evaluation.GraphVersion != "0.6.0" || evaluation.EvaluatorID != "evaluator:coach-chel" ||
 		evaluation.WorkflowID != "W-B02" || evaluation.Mode != "coach-readonly" ||
 		evaluation.RuleSetVersion != "jojo-coach-0.1.0" {
 		t.Fatalf("graph metadata missing: %+v", evaluation)
@@ -172,7 +172,7 @@ func TestSupervisorEvaluateGereGraphGroundedAndWarnDuplicate(t *testing.T) {
 	before := rowCount(t, application, "gere")
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "gere", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.5.0" || evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" {
+	if evaluation.GraphVersion != "0.6.0" || evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" {
 		t.Fatalf("gere graph metadata missing: %+v", evaluation)
 	}
 	if len(evaluation.Steps) != 4 || evaluation.Steps[3].State != "current" {
@@ -246,7 +246,7 @@ func TestSupervisorEvaluateNakhSalonIsReadOnlyAndGuidesStockOwnerAndActiveChelle
 	before := []int{rowCount(t, application, "nakh_salon"), rowCount(t, application, "offline_weft_reservations")}
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "nakh-salon", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.5.0" || evaluation.EvaluatorID != "evaluator:coach-weft" ||
+	if evaluation.GraphVersion != "0.6.0" || evaluation.EvaluatorID != "evaluator:coach-weft" ||
 		evaluation.WorkflowID != "W-D01" || evaluation.RuleSetVersion != "jojo-coach-0.1.0" {
 		t.Fatalf("weft graph metadata missing: %+v", evaluation)
 	}
@@ -357,7 +357,7 @@ func TestSupervisorEvaluateSalonUsesGraphEndpoint(t *testing.T) {
 	}
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "salon", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.5.0" || evaluation.WorkflowID != "W-E01" ||
+	if evaluation.GraphVersion != "0.6.0" || evaluation.WorkflowID != "W-E01" ||
 		evaluation.EvaluatorID != "evaluator:salon-state" || evaluation.RuleSetVersion != supervisorGuideRuleSet {
 		t.Fatalf("salon graph metadata missing: %+v", evaluation)
 	}

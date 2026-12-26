@@ -155,6 +155,20 @@ func (a *app) supervisorEvaluate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		evaluation = a.evaluateSupervisorMachineryService(graph, draft)
+	case "v-kh-moto":
+		var draft supervisorMiscMovementDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorMiscMovement(graph, draft)
+	case "users":
+		var draft supervisorUserDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorUser(graph, draft)
 	default:
 		fail(w, http.StatusNotFound, "این صفحه ارزیابی زنده ندارد.")
 		return

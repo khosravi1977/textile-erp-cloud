@@ -38,6 +38,10 @@ export function draftFromCrudForm(endpoint, form, editing) {
   return { surface, ...form };
 }
 
+export function draftFromUserForm(form) {
+  return { surface: 'users', username: String(form.username || ''), role: String(form.role || 'operator'), editing_id: 0 };
+}
+
 export function draftFromWasteForm(form, editing) {
   const f = form || {};
   return { surface: 'waste', editing_id: editing ? Number(f.id || 0) : 0, machine: String(f.machine || ''), chelle_id: Number(f.chelle_id || 0), shom_chelle: String(f.shom_chelle || ''), waste_type: String(f.waste_type || ''), weight: Number(f.weight || 0), reason: String(f.reason || ''), description: String(f.description || ''), corrective_action: String(f.corrective_action || '') };

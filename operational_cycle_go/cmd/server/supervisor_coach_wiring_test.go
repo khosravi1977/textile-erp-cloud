@@ -20,13 +20,15 @@ func TestSupervisorEvaluateWiredForAdditionalCoaches(t *testing.T) {
 		{"expenses", "evaluator:coach-expense", "W-J01", 4},
 		{"spare-parts", "evaluator:coach-spare-part", "W-S04", 4},
 		{"machinery-services", "evaluator:coach-machinery-service", "W-S03", 4},
+		{"v-kh-moto", "evaluator:coach-misc-movement", "W-S02", 4},
+		{"users", "evaluator:coach-user", "W-S05", 4},
 	}
 	for _, tc := range cases {
 		record, evaluation := postSupervisorEvaluate(t, mux, token, tc.surface, map[string]any{})
 		if record.Code != http.StatusOK || !evaluation.Success {
 			t.Fatalf("%s dispatch failed: %d %s", tc.surface, record.Code, record.Body.String())
 		}
-		if evaluation.GraphVersion != "0.5.0" || evaluation.Surface != tc.surface ||
+		if evaluation.GraphVersion != "0.6.0" || evaluation.Surface != tc.surface ||
 			evaluation.EvaluatorID != tc.evaluator || evaluation.WorkflowID != tc.workflow ||
 			evaluation.RuleSetVersion != "jojo-coach-0.1.0" {
 			t.Fatalf("%s graph metadata wrong: %+v", tc.surface, evaluation)

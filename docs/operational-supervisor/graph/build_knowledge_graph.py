@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.5.0"
+GRAPH_VERSION = "0.6.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 
@@ -598,6 +598,8 @@ ACTIVE_BY_EVALUATOR = {
     "evaluator:coach-expense": ["E-002", "F-002", "F-003", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-spare-part": ["E-002", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-machinery-service": ["E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-misc-movement": ["E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-user": ["E-002", "G-002", "PILOT-EDIT-001"],
 }
 active_rule_ids = sorted({rid for ids in ACTIVE_BY_EVALUATOR.values() for rid in ids})
 
@@ -703,6 +705,18 @@ EVALUATOR_SPECS = {
     "evaluator:coach-machinery-service": {
         "label": "مربی زنده خدمات ماشین‌آلات",
         "surface": "machinery-services", "workflow": "W-S03",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-misc-movement": {
+        "label": "مربی زنده گردش متفرقه",
+        "surface": "v-kh-moto", "workflow": "W-S02",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-user": {
+        "label": "مربی زنده ایجاد کاربر",
+        "surface": "users", "workflow": "W-S05",
         "endpoint": "/api/operational-supervisor/evaluate",
         "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
     },
@@ -815,6 +829,18 @@ STEP_DEFS = {
         ("draft_fields", 1, "ماشین، تاریخ و نوع سرویس"),
         ("service", 2, "شرح و اپراتور معتبر"),
         ("spare_parts", 3, "قطعه و مقدار مصرفی معتبر"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-S02": ("v-kh-moto", [
+        ("draft_fields", 1, "نام کالا، تاریخ و نوع گردش"),
+        ("movement_type", 2, "نوع عملیات و مبدأ/مقصد"),
+        ("status", 3, "وضعیت و اطلاعات بازگشت"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-S05": ("users", [
+        ("draft_fields", 1, "نام کاربری و نقش"),
+        ("role", 2, "نقش کاربر معتبر"),
+        ("access", 3, "دسترسی و ایمنی حساب"),
         ("ready", 4, "آماده برای ثبت نهایی"),
     ]),
 }
@@ -953,8 +979,8 @@ RISKS = [
      "basic rename cascade روی چند ستون متنی؛ نگاشت ناقص/تاریخی نیازمند تأیید است."),
     ("R-06", "دلایل آزاد، نام ماشین و نقش‌ها/مدل شیفت محدودیت کامل ندارند", "support",
      "ماشین در برخی جدول‌ها متن است و جدول شیفت/تخصیص اپراتور دیده نشد."),
-    ("R-07", "ارزیابی زنده سیزده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات ماشین‌آلات را پوشش می‌دهد", "reporting",
-     "۸ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن."),
+    ("R-07", "ارزیابی زنده پانزده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات ماشین‌آلات/گردش متفرقه/کاربران را پوشش می‌دهد", "reporting",
+     "۶ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن."),
     ("R-08", "پرچم/کنترل مالی از عملیات جدا است و حذف هزینه می‌تواند projection مالی را ناهمگام کند", "finance-boundary",
      "W-J01 از GET فضای مالی فعال می‌شود؛ همگام‌سازی core/workspace نیازمند تأیید مالی است."),
 ]
