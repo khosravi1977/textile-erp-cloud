@@ -28,6 +28,11 @@ type supervisorOutInvoiceDraft struct {
 	Items               []supervisorOutInvoiceItem `json:"items"`
 	OldInvoiceNo        string                     `json:"old_invoice_no"`
 	LoadingSessionToken string                     `json:"loading_session_token"`
+	// Delete selects the read-only pre-delete preflight instead of the
+	// create/update guidance. In that mode InvoiceNo is the only target,
+	// because the list page sends it as the DELETE URL's final path segment
+	// and outInvoiceByPath() deletes f_khor rows by that exact invoice number.
+	Delete bool `json:"delete"`
 }
 
 // supervisorOutInvoiceItem is one tagged roll of the draft. The form stores
@@ -127,7 +132,14 @@ func supervisorOutInvoiceTaghes(items []supervisorOutInvoiceItem) []supervisorOu
 //
 // Every query runs inside a read-only transaction and only SELECTs. The
 // writable outInvoice handler stays the sole authority for the final save.
+//
+// When Delete is true the evaluator runs the delete preflight in
+// evaluateSupervisorOutInvoiceDelete instead: only InvoiceNo matters and the
+// create/update field, taghe and loading-session checks do not apply.
 func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *supervisorgraph.Graph, draft supervisorOutInvoiceDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorOutInvoiceDelete(graph, draft)
+	}
 	oldInvoice := strings.TrimSpace(draft.OldInvoiceNo)
 	isEdit := draft.EditingID > 0 || oldInvoice != ""
 	operation := "out_invoice.create"
@@ -408,5 +420,89 @@ func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *superviso
 		setSupervisorStep(&evaluation, "loading_session", "done", "loading_session=not_required")
 	}
 	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}
+
+// evaluateSupervisorOutInvoiceDelete is the read-only pre-delete preflight
+// for one out-invoice. outInvoiceByPath() is the only handler for the list
+// page's delete request; its DELETE branch is:
+//
+//	writeSave(w, execErr(a.exec(`DELETE FROM f_khor WHERE shom_f_khor=?`, pathLast(r.URL.Path))))
+//
+// The list page calls DELETE /api/out-invoice/<invoice_no>, so the target is
+// the invoice number itself (InvoiceNo), not editing_id or old_invoice_no:
+// the handler reads no body, ignores the edit marker and deletes every f_khor
+// row whose shom_f_khor equals the invoice number exactly.
+//
+// That DELETE branch has no field, status, dependency or stock guard: it does
+// not read or write salon, loading_sessions or loading_reservations, and it
+// does not touch stock. Deleting an invoice therefore frees its taghes from
+// this invoice only; other invoices, loading sessions, reservations and salon
+// rows stay exactly as they were. The handler also answers success when zero
+// rows match, so the coach deliberately reports a missing invoice as GUIDE
+// E-002 (NOT_FOUND) rather than presenting a stale list row as a safe delete.
+//
+// Every read runs inside one read-only transaction and only issues SELECTs.
+// This never calls outInvoice()/outInvoiceByPath() or any INSERT, UPDATE or
+// DELETE: the final delete remains the user's confirmed action and the
+// writable handler's own decision.
+func (a *app) evaluateSupervisorOutInvoiceDelete(graph *supervisorgraph.Graph, draft supervisorOutInvoiceDraft) supervisorEvaluation {
+	invoiceNo := strings.TrimSpace(draft.InvoiceNo)
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "out-invoice", "out_invoice.delete")
+	if invoiceNo == "" {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    "شمارهٔ فاکتور خروج برای حذف مشخص نیست؛ فاکتور موجود را از فهرست فاکتورهای خروج انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "out-invoice", Label: "انتخاب فاکتور خروج برای حذف", Field: "invoice_no"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن فاکتور خروج در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	defer tx.Rollback()
+
+	// The handler has no existence check of its own; count the f_khor rows
+	// its DELETE would remove and the distinct taghes in them. Zero rows is a
+	// stale target, never an allowed delete.
+	var rows, taghes int64
+	err = txQueryRow(a.dialect, tx,
+		`SELECT COUNT(*), COUNT(DISTINCT taghe_cod_f_khor) FROM f_khor WHERE shom_f_khor=?`, invoiceNo).
+		Scan(&rows, &taghes)
+	switch {
+	case err != nil:
+		addSupervisorUnknown(&evaluation, "خواندن ردیف‌های فاکتور خروج در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	case rows == 0:
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    fmt.Sprintf("فاکتور خروج در حال حذف با شمارهٔ «%s» پیدا نشد یا قبلاً حذف شده است؛ فهرست فاکتورهای خروج را تازه‌سازی کن و فاکتور موجود را دوباره برای حذف انتخاب کن.", invoiceNo),
+			NextAction: &supervisorNext{Tab: "out-invoice", Label: "تازه‌سازی فهرست فاکتورهای خروج", Field: "invoice_no"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true invoice_no=%s exists=true handler=outInvoiceByPath rows=%d taghes=%d",
+			invoiceNo, rows, taghes))
+	setSupervisorStep(&evaluation, "taghe_available", "done",
+		fmt.Sprintf("delete=true invoice_no=%s f_khor_rows=%d distinct_taghes=%d field_guard=not_applicable_for_delete taghe_guard=not_applicable_for_delete handler_has_no_kala_guard=true",
+			invoiceNo, rows, taghes))
+	setSupervisorStep(&evaluation, "taghe_free", "done",
+		fmt.Sprintf("delete=true invoice_no=%s f_khor_rows_deleted=%d taghes_released=%d handler_dependency_guard=none other_invoice_rows=not_checked_by_handler",
+			invoiceNo, rows, taghes))
+	setSupervisorStep(&evaluation, "loading_session", "done",
+		"delete=true loading_session_guard=none loading_session_cleanup=none loading_reservation_cleanup=none stock_guard=none")
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true invoice_no=%s final_delete=user_confirmed handler_final_check=outInvoiceByPath awaits_handler=true; coach_deleted=false", invoiceNo))
+	evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف فاکتور خروج «%s»: %d ردیف f_khor با %d طاقهٔ متمایز برای همین شمارهٔ فاکتور وجود دارد. handler حذف فاکتور خروج (outInvoiceByPath) فقط «DELETE FROM f_khor WHERE shom_f_khor=?» را اجرا می‌کند و هیچ گاردی برای فیلدها، طاقه‌ها، فاکتور دیگر، جلسهٔ بارگیری، رزرو بارگیری یا موجودی ندارد. این حذف ردیف‌های همین فاکتور را برمی‌دارد؛ طاقه‌های آزادشده که در فاکتور دیگری نیستند دوباره در فهرست موجودی قابل خروج فاکتور خروج دیده می‌شوند. جلسه‌های بارگیری، رزروهای بارگیری و رکوردهای salon دست‌نخورده می‌مانند؛ اگر جلسهٔ بارگیری مرتبط هنوز باز است، آن را جداگانه بررسی کن. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.", invoiceNo, rows, taghes)
 	return evaluation
 }

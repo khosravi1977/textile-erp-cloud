@@ -16,6 +16,7 @@ import (
 type supervisorFormulaDraft struct {
 	ID            int64   `json:"id"`
 	EditingID     int64   `json:"editing_id"`
+	Delete        bool    `json:"delete"`
 	Machine       string  `json:"machine"`
 	TarPercent    float64 `json:"tar_percent"`
 	PodPercent    float64 `json:"pod_percent"`
@@ -53,6 +54,9 @@ func supervisorFormulaApplyScope(value string) (scope, chelleShom string, ok boo
 // rewrite recorded beams or rolls is WARN E-008 and is backed by read-only
 // probes of the affected rows and offline weft reservations.
 func (a *app) evaluateSupervisorFormula(graph *supervisorgraph.Graph, draft supervisorFormulaDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorFormulaDelete(graph, draft)
+	}
 	evaluation, _ := newSupervisorCoachEvaluation(graph, "formulas", "production_formula.save")
 
 	if strings.TrimSpace(draft.Machine) == "" {
@@ -146,6 +150,132 @@ func (a *app) evaluateSupervisorFormula(graph *supervisorgraph.Graph, draft supe
 		NextAction: &supervisorNext{Tab: "formulas", Label: "بازبینی دامنهٔ اعمال و رزرو پود آفلاین", Field: "apply_existing"},
 	})
 	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}
+
+// evaluateSupervisorFormulaDelete is the read-only pre-delete preflight for a
+// machine default formula. formulaByID() takes the target only from the URL id;
+// draft.ID is its direct counterpart and editing_id is the form-bridge
+// fallback. The handler has no existence or dependency guard: it reads
+// machine_formul by id (ignoring a missing row), deletes that row, then calls
+// rebuildMachineConsumptionTx(tx, machine), which rebuilds the derived
+// machine_consumption rows for the distinct chelle numbers recorded in salon
+// for that machine. It does not lock materials, does not check offline weft
+// reservations and does not archive the deleted default.
+//
+// The coach therefore never blocks a delete for usages or offline
+// reservations. It verifies that the target row exists, because the handler
+// would silently report success for a stale id, and describes the rows the
+// handler leaves untouched: chelle_formul and salon formula snapshots,
+// offline_weft_reservations, and machine_formul_archive. After the default is
+// gone, new beams resolve their default formula as 50/50 until a new default
+// is saved. A missing target is GUIDE E-002 (NOT_FOUND); any read error is
+// UNKNOWN G-002. Only SELECTs run in a read-only transaction: this never calls
+// formulaByID() and never INSERTs, UPDATEs or DELETEs a row.
+func (a *app) evaluateSupervisorFormulaDelete(graph *supervisorgraph.Graph, draft supervisorFormulaDraft) supervisorEvaluation {
+	targetID := draft.ID
+	if targetID <= 0 {
+		targetID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "formulas", "production_formula.delete")
+	if targetID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    "شناسهٔ فرمول پیش‌فرض ماشین برای حذف مشخص نیست؛ فرمول موجود را از فهرست فرمول‌ها انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "formulas", Label: "انتخاب فرمول ماشین برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن فرمول ماشین در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	defer tx.Rollback()
+
+	var machine, tozih string
+	var tarPercent, podPercent float64
+	err = txQueryRow(a.dialect, tx, `SELECT COALESCE(machine,''),COALESCE(tar_percent,50),COALESCE(pod_percent,50),COALESCE(tozih_formul,'')
+		FROM machine_formul WHERE id_formul=?`, targetID).Scan(&machine, &tarPercent, &podPercent, &tozih)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message: fmt.Sprintf("فرمول پیش‌فرض ماشین در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و فرمول موجود را دوباره برای حذف انتخاب کن.", targetID),
+			Numbers: map[string]float64{
+				"id": float64(targetID), "edit_id": float64(targetID), "delete_id": float64(targetID),
+			},
+			NextAction: &supervisorNext{Tab: "formulas", Label: "تازه‌سازی فهرست فرمول‌های ماشین", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن فرمول ماشین در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	machine = strings.TrimSpace(machine)
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true edit_id=%d exists=true handler=formulaByID machine=%s tar_percent=%.3f pod_percent=%.3f tozih=%s",
+			targetID, machine, tarPercent, podPercent, tozih))
+	setSupervisorStep(&evaluation, "percent_total", "done",
+		fmt.Sprintf("delete=true edit_id=%d percent_guard=not_applicable_for_delete saved_usage_snapshots_unchanged=true", targetID))
+
+	// formulaByID() has no lock, usage or offline guard. These counts only
+	// explain the rows the handler would leave alone; none of them can block
+	// the delete. A read failure still makes the outcome UNKNOWN.
+	machineWhereSQL, machineWhereArgs := machineWhere("machine", machine)
+	rollWhereSQL, rollWhereArgs := machineWhere("machin_salon", machine)
+	var beams, rolls, reservationCount, consumptionRows, rebuiltChelleCount int64
+	var lockedKg float64
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COUNT(DISTINCT shom_chelle) FROM chelle_formul WHERE `+machineWhereSQL,
+		machineWhereArgs...).Scan(&beams); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن فرمول‌های ثبت‌شدهٔ چله‌ها برای بررسی حذف فرمول ماشین انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COUNT(*) FROM salon WHERE `+rollWhereSQL,
+		rollWhereArgs...).Scan(&rolls); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن طاقه‌های ثبت‌شده برای بررسی حذف فرمول ماشین انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COUNT(*),COALESCE(SUM(locked_kg),0) FROM offline_weft_reservations WHERE `+machineWhereSQL,
+		machineWhereArgs...).Scan(&reservationCount, &lockedKg); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن رزروهای پود آفلاین این ماشین برای بررسی حذف فرمول انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COUNT(DISTINCT shom_chelle_salon) FROM salon WHERE TRIM(COALESCE(machin_salon,''))=? AND COALESCE(shom_chelle_salon,'')<>''`,
+		machine).Scan(&rebuiltChelleCount); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن چله‌هایی که handler پس از حذف فرمول بازسازی می‌کند انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COUNT(*) FROM machine_consumption WHERE TRIM(COALESCE(machine,''))=?`,
+		machine).Scan(&consumptionRows); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن مصرف بازسازی‌شدهٔ ماشین برای بررسی حذف فرمول انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "scope", "done",
+		fmt.Sprintf("delete=true edit_id=%d apply_scope=not_applicable_for_delete handler_dependency_guard=none handler_lock_guard=none handler_offline_guard=none machine=%s beams=%d rolls=%d offline_reservations=%d offline_locked_kg=%.3f machine_consumption_rows=%d rebuilds_salon_chelles=%d handler_rebuilds_consumption=true",
+			targetID, machine, beams, rolls, reservationCount, lockedKg, consumptionRows, rebuiltChelleCount))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true edit_id=%d final_delete=user_confirmed handler_final_check=formulaByID awaits_handler=true; coach_deleted=false", targetID))
+	evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف فرمول پیش‌فرض ماشین %s (شناسهٔ %d): این رکورد در machine_formul وجود دارد و درصدهای ذخیره‌شده‌اش %.3f تار و %.3f پود است. handler حذف فرمول (formulaByID) فقط همین ردیف machine_formul را حذف می‌کند و سپس machine_consumption را برای %d چلهٔ دارای طاقه در سالن همین ماشین بازسازی می‌کند (%d ردیف فعلی machine_consumption). handler هیچ گارد وابستگی، قفل مواد یا بررسی رزرو پود آفلاین ندارد، پس این حذف را نمی‌تواند به‌خاطر استفادهٔ ثبت‌شده متوقف کند: %d چله در chelle_formul، %d طاقه در salon و %d رزرو پود آفلاین با مجموع %.3f کیلوگرم روی این ماشین باقی می‌مانند و درصدهای ثبت‌شدهٔ آن‌ها، ردیف‌های machine_formul_archive و رزروهای آفلاین دست‌نخورده می‌مانند. پس از حذف، تا وقتی فرمول پیش‌فرض تازه‌ای برای این ماشین ذخیره نشود، فرمول پیش‌فرض چله‌های جدید ۵۰/۵۰ خواهد بود. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.",
+		machine, targetID, tarPercent, podPercent, rebuiltChelleCount, consumptionRows, beams, rolls, reservationCount, lockedKg)
 	return evaluation
 }
 

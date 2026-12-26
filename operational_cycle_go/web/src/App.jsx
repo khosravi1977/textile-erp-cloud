@@ -3082,11 +3082,9 @@ function OutInvoicePro({ lookups, notify, refreshLookups, onJojoContext }) {
   };
 
   const del = async (row) => {
-
     const invoiceNo = typeof row === 'object' ? (row.invoice_no || row.id) : row;
-
+    if (!(await confirmJojoDelete(api, '/out-invoice', { invoice_no: String(invoiceNo ?? '') }))) return;
     try { await api(`/out-invoice/${encodeURIComponent(invoiceNo)}`, { method: 'DELETE' }); emitJojoOutcome('out-invoice', 'delete'); await load(); notify('فاکتور خروج حذف شد'); } catch (err) { notify(err?.message || 'حذف فاکتور خروج انجام نشد'); }
-
   };
 
   const removeItem = async (row) => {
@@ -4041,7 +4039,7 @@ function UsersManager({ notify, onJojoContext }) {
 
   const toggle = async (id) => { await api(`/users/${id}/toggle`, { method: 'POST' }); await load(); notify('وضعیت کاربر تغییر کرد'); };
 
-  const del = async (id) => { await api(`/users/${id}`, { method: 'DELETE' }); emitJojoOutcome('users', 'delete'); await load(); notify('کاربر حذف شد'); };
+  const del = async (id) => { if (!(await confirmJojoDelete(api, '/users', { id }))) return; await api(`/users/${id}`, { method: 'DELETE' }); emitJojoOutcome('users', 'delete'); await load(); notify('کاربر حذف شد'); };
 
   const loadAccess = async (user) => {
 

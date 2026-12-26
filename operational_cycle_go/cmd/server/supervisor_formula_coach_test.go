@@ -344,3 +344,242 @@ func TestSupervisorFormulaReadErrorsBecomeUnknownG002(t *testing.T) {
 		t.Fatalf("an unreadable scope must stay open, not done: %+v", evaluation.Steps)
 	}
 }
+
+func requireSupervisorFormulaDeleteEvaluation(t *testing.T, evaluation supervisorEvaluation, graph *supervisorgraph.Graph) {
+	t.Helper()
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("a valid delete preflight should be ALLOW without findings: %+v", evaluation)
+	}
+	if evaluation.Surface != "formulas" || evaluation.EvaluatorID != "evaluator:coach-formula" ||
+		evaluation.WorkflowID != "W-E03" || evaluation.Operation != "production_formula.delete" ||
+		evaluation.RuleSetVersion != "jojo-coach-0.1.0" || evaluation.Mode != "coach-readonly" ||
+		evaluation.GraphVersion != graph.GraphVersion {
+		t.Fatalf("formula delete metadata is not graph-grounded: %+v", evaluation)
+	}
+	if len(evaluation.Steps) != 4 {
+		t.Fatalf("expected four graph-defined steps, got %+v", evaluation.Steps)
+	}
+	wantKeys := []string{"draft_fields", "percent_total", "scope", "ready"}
+	for i, key := range wantKeys {
+		if evaluation.Steps[i].Key != key {
+			t.Fatalf("step %d key=%q want %q: %+v", i, evaluation.Steps[i].Key, key, evaluation.Steps)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		if evaluation.Steps[i].State != "done" {
+			t.Fatalf("step %s should be done: %+v", evaluation.Steps[i].Key, evaluation.Steps[i])
+		}
+	}
+	if evaluation.Steps[3].State != "current" {
+		t.Fatalf("ready step should be current: %+v", evaluation.Steps[3])
+	}
+	for _, want := range []string{"machine_formul", "machine_consumption", "formulaByID", "رزرو", "۵۰/۵۰"} {
+		if !strings.Contains(evaluation.Summary, want) {
+			t.Fatalf("delete ALLOW summary should explain %q: %q", want, evaluation.Summary)
+		}
+	}
+}
+
+func TestSupervisorFormulaDeleteAllowsWithoutWriting(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	seedSupervisorFormulaHistory(t, application)
+	graph := supervisorFormulaTestGraph(t)
+	var formulaID int64
+	if err := application.queryRow(`SELECT id_formul FROM machine_formul WHERE machine='5'`).Scan(&formulaID); err != nil {
+		t.Fatal(err)
+	}
+	before := supervisorFormulaTestSnapshot(t, application)
+
+	// Only the delete target matters. Create/update fields, including invalid
+	// percentages and an unknown apply scope, must not guide or block a delete.
+	byID := application.evaluateSupervisorFormula(graph, supervisorFormulaDraft{
+		ID: formulaID, Delete: true, Machine: " ", TarPercent: -1, PodPercent: 0, ApplyExisting: "everyone",
+	})
+	requireSupervisorFormulaDeleteEvaluation(t, byID, graph)
+
+	// id is preferred over a different editing_id, and editing_id is the
+	// fallback only when id is absent.
+	preferredID := application.evaluateSupervisorFormula(graph, supervisorFormulaDraft{
+		ID: formulaID, EditingID: formulaID + 987654, Delete: true,
+	})
+	requireSupervisorFormulaDeleteEvaluation(t, preferredID, graph)
+	byEditingID := application.evaluateSupervisorFormula(graph, supervisorFormulaDraft{EditingID: formulaID, Delete: true})
+	requireSupervisorFormulaDeleteEvaluation(t, byEditingID, graph)
+
+	// The handler deletes only the default row and rebuilds machine_consumption.
+	// It leaves the usages and offline weft reservations on this machine alone.
+	if evidence := byID.Steps[2].Evidence; !strings.Contains(evidence, "beams=3") ||
+		!strings.Contains(evidence, "rolls=3") || !strings.Contains(evidence, "offline_reservations=2") ||
+		!strings.Contains(evidence, "offline_locked_kg=13.000") || !strings.Contains(evidence, "rebuilds_salon_chelles=3") ||
+		!strings.Contains(evidence, "handler_dependency_guard=none") || !strings.Contains(evidence, "handler_lock_guard=none") ||
+		!strings.Contains(evidence, "handler_offline_guard=none") {
+		t.Fatalf("delete evidence should describe handler effects and absent guards: %q", evidence)
+	}
+
+	requireSupervisorFormulaUnchanged(t, application, before)
+	var machine, tozih string
+	var tar, pod float64
+	if err := application.queryRow(`SELECT machine,tar_percent,pod_percent,tozih_formul
+		FROM machine_formul WHERE id_formul=?`, formulaID).Scan(&machine, &tar, &pod, &tozih); err != nil {
+		t.Fatal(err)
+	}
+	if machine != "5" || tar != 50 || pod != 50 || tozih != "قبلی" {
+		t.Fatalf("delete preflight changed the target default: machine=%q tar=%v pod=%v tozih=%q", machine, tar, pod, tozih)
+	}
+	var beamTar, beamPod, rollTar, rollPod, locked float64
+	if err := application.queryRow(`SELECT tar_percent,pod_percent FROM chelle_formul WHERE chelle_id=301`).Scan(&beamTar, &beamPod); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.queryRow(`SELECT tar_percent_salon,pod_percent_salon FROM salon WHERE id_salon=1`).Scan(&rollTar, &rollPod); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.queryRow(`SELECT locked_kg FROM offline_weft_reservations WHERE device_id='dev-a'`).Scan(&locked); err != nil {
+		t.Fatal(err)
+	}
+	if beamTar != 50 || beamPod != 50 || rollTar != 50 || rollPod != 50 || locked != 10 {
+		t.Fatalf("delete preflight altered a usage or reservation: beam=%v/%v roll=%v/%v locked=%v",
+			beamTar, beamPod, rollTar, rollPod, locked)
+	}
+}
+
+func TestSupervisorFormulaDeleteDoesNotBlockOnUsagesOrOfflineReservations(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	seedSupervisorFormulaHistory(t, application)
+	graph := supervisorFormulaTestGraph(t)
+	var formulaID int64
+	if err := application.queryRow(`SELECT id_formul FROM machine_formul WHERE machine='5'`).Scan(&formulaID); err != nil {
+		t.Fatal(err)
+	}
+	before := supervisorFormulaTestSnapshot(t, application)
+
+	evaluation := application.evaluateSupervisorFormula(graph, supervisorFormulaDraft{ID: formulaID, Delete: true})
+	requireSupervisorFormulaDeleteEvaluation(t, evaluation, graph)
+	if hasCoachRule(evaluation, "E-008") || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "G-002") {
+		t.Fatalf("the current formula delete handler has no usage/offline guard or save-scope rule: %+v", evaluation.Findings)
+	}
+	if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "handler_dependency_guard=none") ||
+		!strings.Contains(evidence, "handler_offline_guard=none") || !strings.Contains(evidence, "beams=3") ||
+		!strings.Contains(evidence, "rolls=3") || !strings.Contains(evidence, "offline_reservations=2") {
+		t.Fatalf("dependency findings should explain that usages and offline reservations do not block: %q", evidence)
+	}
+	if !strings.Contains(evaluation.Summary, "دست‌نخورده") {
+		t.Fatalf("ALLOW summary should say usages and reservations stay unchanged: %q", evaluation.Summary)
+	}
+	requireSupervisorFormulaUnchanged(t, application, before)
+
+	// Both usage tables and the offline reservation table still contain the
+	// machine's rows after the read-only evaluation.
+	for table, want := range map[string]int{
+		"chelle_formul": 4, "salon": 4, "offline_weft_reservations": 3,
+	} {
+		if got := rowCount(t, application, table); got != want {
+			t.Fatalf("%s rows changed: got=%d want=%d", table, got, want)
+		}
+	}
+}
+
+func TestSupervisorFormulaDeleteMissingTargetGuidesE002(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	seedSupervisorFormulaHistory(t, application)
+	graph := supervisorFormulaTestGraph(t)
+	var formulaID int64
+	if err := application.queryRow(`SELECT id_formul FROM machine_formul WHERE machine='5'`).Scan(&formulaID); err != nil {
+		t.Fatal(err)
+	}
+	before := supervisorFormulaTestSnapshot(t, application)
+
+	cases := []struct {
+		name   string
+		draft  supervisorFormulaDraft
+		wantID float64
+	}{
+		{name: "no target id", draft: supervisorFormulaDraft{Delete: true}},
+		{name: "missing id", draft: supervisorFormulaDraft{ID: 4242, Delete: true}, wantID: 4242},
+		{name: "missing editing_id", draft: supervisorFormulaDraft{EditingID: 4243, Delete: true}, wantID: 4243},
+		{name: "both missing ids", draft: supervisorFormulaDraft{ID: 4244, EditingID: 4244, Delete: true}, wantID: 4244},
+		{name: "missing id wins over valid editing_id", draft: supervisorFormulaDraft{ID: 4245, EditingID: formulaID, Delete: true}, wantID: 4245},
+		{name: "missing id with complete create fields", draft: supervisorFormulaDraft{
+			ID: 4246, Delete: true, Machine: "5", TarPercent: 60, PodPercent: 40, ApplyExisting: "none",
+		}, wantID: 4246},
+	}
+	for _, tc := range cases {
+		evaluation := application.evaluateSupervisorFormula(graph, tc.draft)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || len(evaluation.Findings) != 1 ||
+			evaluation.Operation != "production_formula.delete" {
+			t.Fatalf("%s should be a single delete GUIDE: %+v", tc.name, evaluation)
+		}
+		finding, ok := coachFindingByRule(evaluation, "E-002")
+		if !ok || finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" {
+			t.Fatalf("%s should be GUIDE E-002 NOT_FOUND: %+v", tc.name, evaluation.Findings)
+		}
+		if tc.wantID > 0 && finding.Numbers["id"] != tc.wantID {
+			t.Fatalf("%s should report the preferred target id %v: %+v", tc.name, tc.wantID, finding.Numbers)
+		}
+		if evaluation.Steps[0].State != "current" || evaluation.Steps[1].State != "remaining" ||
+			evaluation.Steps[2].State != "remaining" || evaluation.Steps[3].State != "remaining" {
+			t.Fatalf("%s should stop at the missing target: %+v", tc.name, evaluation.Steps)
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "formulas" || finding.NextAction.Field != "id" {
+			t.Fatalf("%s should point back to the formula id: %+v", tc.name, finding.NextAction)
+		}
+		if hasCoachRule(evaluation, "E-003") || hasCoachRule(evaluation, "E-008") {
+			t.Fatalf("%s should not run create/update or scope guidance: %+v", tc.name, evaluation.Findings)
+		}
+	}
+	requireSupervisorFormulaUnchanged(t, application, before)
+}
+
+func TestSupervisorFormulaDeleteReadErrorsBecomeUnknownG002(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	seedSupervisorFormulaHistory(t, application)
+	graph := supervisorFormulaTestGraph(t)
+	var formulaID int64
+	if err := application.queryRow(`SELECT id_formul FROM machine_formul WHERE machine='5'`).Scan(&formulaID); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	evaluation := application.evaluateSupervisorFormula(graph, supervisorFormulaDraft{ID: formulaID, Delete: true})
+	if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" ||
+		evaluation.Operation != "production_formula.delete" {
+		t.Fatalf("unreadable delete target should be UNKNOWN delete guidance: %+v", evaluation)
+	}
+	finding, ok := coachFindingByRule(evaluation, "G-002")
+	if !ok || finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+		t.Fatalf("delete read failure should be UNKNOWN G-002: %+v", evaluation.Findings)
+	}
+	if evaluation.Steps[0].State != "current" || evaluation.Steps[3].State != "remaining" {
+		t.Fatalf("an unreadable delete target must stay open: %+v", evaluation.Steps)
+	}
+}
+
+func TestSupervisorFormulaDeleteProbeErrorsBecomeUnknownG002(t *testing.T) {
+	application := newBeamFormulaTestApp(t)
+	seedSupervisorFormulaHistory(t, application)
+	graph := supervisorFormulaTestGraph(t)
+	var formulaID int64
+	if err := application.queryRow(`SELECT id_formul FROM machine_formul WHERE machine='5'`).Scan(&formulaID); err != nil {
+		t.Fatal(err)
+	}
+	// Test-only schema break so the target read succeeds but the read-only
+	// usage/offline probe fails. The evaluator must not claim the delete is safe.
+	if _, err := application.exec(`DROP TABLE offline_weft_reservations`); err != nil {
+		t.Fatal(err)
+	}
+
+	evaluation := application.evaluateSupervisorFormula(graph, supervisorFormulaDraft{ID: formulaID, Delete: true})
+	if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" ||
+		evaluation.Operation != "production_formula.delete" {
+		t.Fatalf("failed delete probe should be UNKNOWN delete guidance: %+v", evaluation)
+	}
+	finding, ok := coachFindingByRule(evaluation, "G-002")
+	if !ok || finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+		t.Fatalf("delete probe failure should be UNKNOWN G-002: %+v", evaluation.Findings)
+	}
+	if evaluation.Steps[0].State != "done" || evaluation.Steps[1].State != "done" ||
+		evaluation.Steps[2].State != "current" || evaluation.Steps[3].State != "remaining" {
+		t.Fatalf("an unreadable dependency probe must keep scope open: %+v", evaluation.Steps)
+	}
+}

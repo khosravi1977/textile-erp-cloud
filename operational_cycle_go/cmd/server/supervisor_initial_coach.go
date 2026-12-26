@@ -10,20 +10,24 @@ import (
 )
 
 // supervisorInitialDraft mirrors the draft the «اطلاعات اولیه» page sends for
-// pre-save guidance on the "initial" surface (W-S01): adding a new item to, or
-// renaming an item in, one of the editable master-data lists.
+// pre-save guidance on the "initial" surface (W-S01): adding a new item to,
+// renaming an item in, or deleting (archiving) an item from, one of the
+// editable master-data lists.
 //
 // EditingID is the row id basic()'s PUT branch expects in its `id` field, and
 // OriginalName is the name shown when editing was opened. Either one marks the
 // draft as an edit. The handler ignores original_name, and a name alone cannot
 // safely identify a row (names are not a key), so an original_name-only draft
-// is incomplete guidance rather than a lookup by name. The draft has no delete
-// flag: deleting (archiving) a list item is not supported by this coach.
+// is incomplete guidance rather than a lookup by name. When Delete is true the
+// draft is a pre-delete preflight: EditingID is the target row (the form
+// bridge copies the selected row id there) and Name/OriginalName are ignored,
+// exactly as the DELETE branch of basic() ignores the name it receives.
 type supervisorInitialDraft struct {
 	Kind         string `json:"kind"`
 	Name         string `json:"name"`
 	EditingID    int64  `json:"editing_id"`
 	OriginalName string `json:"original_name"`
+	Delete       bool   `json:"delete"`
 }
 
 // evaluateSupervisorInitial is read-only pre-save guidance for W-S01, adding
@@ -73,7 +77,14 @@ type supervisorInitialDraft struct {
 // database statement here is a SELECT in the kind's table; nothing is inserted,
 // updated, archived, restored or otherwise written. Steps are marked done only
 // after their fact was verified.
+//
+// When Delete is true the evaluator runs the read-only pre-delete preflight in
+// evaluateSupervisorInitialDelete instead: see that function for the DELETE
+// mirror (soft archive, ignored name, missing/already-archived row).
 func (a *app) evaluateSupervisorInitial(graph *supervisorgraph.Graph, draft supervisorInitialDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorInitialDelete(graph, draft)
+	}
 	kind := strings.TrimSpace(draft.Kind)
 	name := strings.TrimSpace(draft.Name)
 	originalName := strings.TrimSpace(draft.OriginalName)
@@ -204,6 +215,126 @@ func (a *app) evaluateSupervisorInitial(graph *supervisorgraph.Graph, draft supe
 
 	setSupervisorStep(&evaluation, "name_unique", "done", fmt.Sprintf("kind=%s name=%s unique=true", kind, name))
 	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}
+
+// evaluateSupervisorInitialDelete is the read-only pre-delete preflight for
+// one option of an editable master-data list (the «حذف» button of
+// BasicDataManager). BasicDataManager's remove() sends DELETE /api/basic/{kind}
+// with {id}. basic()'s DELETE branch:
+//
+//   - resolves kind through basicMap(); an unknown kind answers 404 before
+//     reading the payload;
+//   - reads {id, name}, requires id>0 (400 otherwise) and never looks at name;
+//   - runs one UPDATE ... SET is_active=0 WHERE id=? AND COALESCE(is_active,1)=1
+//     in the kind's own table;
+//   - maps a database error to 500 and a zero affected-row count (missing id or
+//     a row that is already archived) to 404;
+//   - has no dependency/usage guard and no cascade: the row is only archived
+//     (soft delete), its name and the historical rows that still contain that
+//     name remain untouched.
+//
+// The delete draft's only row identity is EditingID, because the form bridge
+// copies the selected row's id there and the draft has no id field. Name and
+// OriginalName are not keys and are ignored, like the DELETE payload's name.
+// This evaluator mirrors those decisions with a single SELECT from the kind's
+// own table: a missing kind or id is GUIDE E-002 DRAFT_INCOMPLETE, a kind that
+// basicMap() rejects is GUIDE E-002 INVALID_KIND, a missing row is GUIDE E-002
+// NOT_FOUND, and a row whose COALESCE(is_active,1) is not 1 is GUIDE E-002
+// ALREADY_ARCHIVED (the handler's UPDATE would affect zero rows). A read error
+// is G-002 UNKNOWN. An active row is ALLOW with operation basic_data.delete;
+// the summary explains that the handler only archives the row, leaves its name
+// and historical references in place, ignores a mismatched draft name, and
+// restores the same option if that name is posted again. Nothing is written:
+// only the SELECT below runs and the evaluator never calls basic().
+func (a *app) evaluateSupervisorInitialDelete(graph *supervisorgraph.Graph, draft supervisorInitialDraft) supervisorEvaluation {
+	kind := strings.TrimSpace(draft.Kind)
+	targetID := draft.EditingID
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "initial", "basic_data.delete")
+
+	missing := make([]string, 0, 2)
+	if kind == "" {
+		missing = append(missing, "نوع اطلاعات اولیه")
+	}
+	if targetID <= 0 {
+		missing = append(missing, "شناسهٔ گزینه برای حذف")
+	}
+	if len(missing) > 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "DRAFT_INCOMPLETE",
+			Message:    "برای بررسی حذف از اطلاعات اولیه این موارد را کامل کن: " + supervisorMissingList(missing) + ".",
+			NextAction: &supervisorNext{Tab: "initial", Label: "تکمیل فرم حذف اطلاعات اولیه", Field: "form"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	table, idCol, nameCol, ok := basicMap(kind)
+	if !ok {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "INVALID_KIND",
+			Message:    "نوع اطلاعات اولیهٔ انتخاب‌شده برای حذف معتبر نیست؛ آن را از فهرست نوع‌های اطلاعات اولیه انتخاب کن.",
+			NextAction: &supervisorNext{Tab: "initial", Label: "اصلاح نوع اطلاعات اولیه", Field: "kind"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	// Same target statement as the DELETE branch's UPDATE, as a SELECT: the row
+	// must belong to this kind's table, and COALESCE(is_active,1)=1 must hold
+	// for the handler's UPDATE to affect it. The stored name is evidence only;
+	// the handler compares no name.
+	var storedName string
+	var active int
+	err := a.queryRow(fmt.Sprintf("SELECT COALESCE(%s,''), COALESCE(is_active,1) FROM %s WHERE %s=?",
+		quoteIdent(nameCol), quoteIdent(table), quoteIdent(idCol)), targetID).Scan(&storedName, &active)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+				Message:    fmt.Sprintf("گزینهٔ در حال حذف با شناسهٔ %d در این نوع اطلاعات اولیه پیدا نشد؛ احتمالاً قبلاً حذف یا بایگانی شده است. فهرست را تازه‌سازی کن و گزینهٔ موجود را دوباره برای حذف انتخاب کن.", targetID),
+				Numbers:    map[string]float64{"edit_id": float64(targetID), "delete_id": float64(targetID)},
+				NextAction: &supervisorNext{Tab: "initial", Label: "تازه‌سازی فهرست اطلاعات اولیه", Field: "editing_id"},
+			})
+		} else {
+			addSupervisorUnknown(&evaluation, "خواندن گزینهٔ در حال حذف از اطلاعات اولیه انجام نشد؛ نتیجهٔ حذف نامعلوم است.")
+		}
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if active != 1 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "ALREADY_ARCHIVED",
+			Message:    fmt.Sprintf("گزینهٔ «%s» با شناسهٔ %d در این نوع اطلاعات اولیه هم‌اکنون بایگانی شده و فعال نیست؛ handler حذف basic() برای ردیف بایگانی‌شده «این گزینه دیگر وجود ندارد یا قبلاً بایگانی شده است» برمی‌گرداند. فهرست را تازه‌سازی کن؛ اگر می‌خواهی این گزینه دوباره در فهرست انتخاب باشد، همان نام را دوباره ثبت کن.", storedName, targetID),
+			Numbers:    map[string]float64{"edit_id": float64(targetID), "delete_id": float64(targetID)},
+			NextAction: &supervisorNext{Tab: "initial", Label: "تازه‌سازی فهرست اطلاعات اولیه", Field: "editing_id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	draftName := strings.TrimSpace(draft.Name)
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true fields=complete kind=%s edit_id=%d exists=true active=true handler=basic stored_name=%s draft_name=%s name_matches=%t",
+			kind, targetID, storedName, draftName, draftName == storedName))
+	setSupervisorStep(&evaluation, "kind_valid", "done",
+		fmt.Sprintf("delete=true kind=%s allowed=true handler=basicMap", kind))
+	// The DELETE branch reads no name, so the create/edit uniqueness rule must
+	// not run for a delete draft. The step stays in the graph's step list and
+	// is marked done only to record that this check does not apply.
+	setSupervisorStep(&evaluation, "name_unique", "done",
+		fmt.Sprintf("delete=true edit_id=%d name_unique=not_applicable_for_delete handler_ignores_name=true", targetID))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true edit_id=%d final_delete=user_confirmed handler_final_check=basic awaits_handler=true; coach_deleted=false", targetID))
+
+	summary := fmt.Sprintf("پیش‌بررسی حذف گزینهٔ «%s» (شناسهٔ %d) از «%s»: این ردیف در فهرست اطلاعات اولیه وجود دارد و فعال است. handler حذف basic() ردیف را پاک نمی‌کند؛ فقط is_active=0 را در همان جدول می‌نویسد و گزینه را بایگانی (حذف نرم) می‌کند تا از فهرست انتخاب کنار برود. نام ردیف و سوابق تاریخی دست‌نخورده می‌مانند و این مسیر cascade متنی ندارد. handler هیچ گارد وابستگی یا بررسی استفاده ندارد و نام ارسالی را نادیده می‌گیرد؛ فقط شناسه تعیین می‌کند کدام ردیف بایگانی شود. اگر همان نام دوباره ثبت شود، POST همان ردیف بایگانی‌شده را فعال می‌کند. ",
+		storedName, targetID, kind)
+	if draftName != "" && draftName != storedName {
+		summary += fmt.Sprintf("توجه: نام واردشده در فرم («%s») با نام ثبت‌شدهٔ این ردیف («%s») یکی نیست؛ handler نام را نادیده می‌گیرد و با شناسهٔ %d همین ردیف را بایگانی می‌کند. ", draftName, storedName, targetID)
+	}
+	summary += "حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند."
+	evaluation.Summary = summary
 	return evaluation
 }
 

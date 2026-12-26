@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { draftFromBasicDataForm, emitJojoOutcome } from './jojoBridge.js';
+import { draftFromBasicDataForm, emitJojoOutcome, confirmJojoDelete } from './jojoBridge.js';
 
 export default function BasicDataManager({ basicDefs, lookups, refresh, notify, request, onJojoContext }) {
   const [values, setValues] = useState({});
@@ -44,6 +44,7 @@ export default function BasicDataManager({ basicDefs, lookups, refresh, notify, 
 
   const remove = async (kind, item) => {
     if (!window.confirm(`«${item.name}» از فهرست حذف شود؟ این گزینه بایگانی می‌شود و سوابق قبلی حفظ می‌شوند.`)) return;
+    if (!(await confirmJojoDelete(request, '/initial', { ...item, kind }))) return;
     try {
       await request(`/basic/${kind}`, { method: 'DELETE', body: { id: Number(item.id) } }); emitJojoOutcome('initial', 'delete');
       await refresh();

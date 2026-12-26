@@ -1,6 +1,8 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -17,6 +19,11 @@ type supervisorUserDraft struct {
 	EditingID int64  `json:"editing_id"`
 	Username  string `json:"username"`
 	Role      string `json:"role"`
+	// Delete selects the read-only pre-delete preflight instead of the
+	// create-user guidance. In that mode the target is ID (or EditingID when
+	// ID is absent); username and role are ignored, because the users DELETE
+	// handler reads only the id in the URL.
+	Delete bool `json:"delete"`
 }
 
 // supervisorUserRoles are the four options of the UsersManager role select
@@ -59,6 +66,9 @@ func supervisorUserRoleValid(role string) bool {
 // creates, toggles, deletes or otherwise changes a user, menu access or
 // session. Steps are marked done only after their facts were verified.
 func (a *app) evaluateSupervisorUser(graph *supervisorgraph.Graph, draft supervisorUserDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorUserDelete(graph, draft)
+	}
 	evaluation, _ := newSupervisorCoachEvaluation(graph, "users", "user.create")
 	if draft.ID > 0 || draft.EditingID > 0 {
 		addSupervisorFinding(&evaluation, supervisorSalonNumber{
@@ -151,5 +161,125 @@ func (a *app) evaluateSupervisorUser(graph *supervisorgraph.Graph, draft supervi
 	if role == "admin" {
 		evaluation.Summary = strings.TrimSpace(evaluation.Summary + " توجه: نقش «مدیر سیستم» دسترسی کامل می‌دهد؛ فقط اگر آگاهانه است ادامه بده.")
 	}
+	return evaluation
+}
+
+// evaluateSupervisorUserDelete is the read-only pre-delete preflight for one
+// Users row. userByID()'s DELETE branch (main.go) is the only handler for the
+// list page's "حذف" button. Its rules are:
+//
+//   - the caller must be an admin (sessionIsAdmin). That is a session fact the
+//     evaluator cannot see; the writable handler still enforces it, and the
+//     read-only live evaluate route already restricts access to the users tab;
+//   - id_user 1 (the main admin) is protected and answers 400. Every other
+//     user, including other admin accounts, inactive accounts and the account
+//     of the caller (self), is not blocked by the handler;
+//   - there is no active/inactive guard, field validation, dependency guard or
+//     existence check. On SQLite the handler runs one
+//     `DELETE FROM users WHERE id_user=?`; on Postgres it deletes the tenant's
+//     public.operational_platform_users row and then the users row in one
+//     transaction. Neither dialect explicitly deletes user_menu_access rows,
+//     granted_by references or in-memory sessions for the deleted user.
+//
+// The handler answers success when zero rows match, so a missing row is a
+// stale target and the coach reports GUIDE E-002 (USER_NOT_FOUND) instead of
+// presenting it as a safe delete. The main admin is GUIDE E-002
+// (PROTECTED_ADMIN) because the handler refuses it. A target is draft.ID, or
+// draft.EditingID when ID is absent, because the list page sends the row id in
+// the DELETE URL and the form bridge copies it into both. Delete mode ignores
+// the create draft's username and role, exactly like the handler's DELETE
+// branch.
+//
+// Only the SELECT below runs; no INSERT, UPDATE or DELETE is issued. A read
+// error is G-002 UNKNOWN and the final delete remains the user's confirmed
+// action and the writable handler's own decision.
+func (a *app) evaluateSupervisorUserDelete(graph *supervisorgraph.Graph, draft supervisorUserDraft) supervisorEvaluation {
+	targetID := draft.ID
+	if targetID <= 0 {
+		targetID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "users", "user.delete")
+	if targetID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "USER_NOT_FOUND",
+			Message:    "شناسهٔ کاربر برای حذف مشخص نیست؛ کاربر موجود را از فهرست کاربران انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "users", Label: "انتخاب کاربر برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	// The handler checks id==1 before touching the database, so the protected
+	// main admin is a GUIDE even if the draft also carries incomplete fields.
+	if targetID == 1 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "PROTECTED_ADMIN",
+			Message:    "ادمین اصلی (شناسهٔ ۱) قابل حذف نیست؛ handler حذف userByID این حساب را با خطای 400 رد می‌کند. کاربر دیگری را انتخاب کن.",
+			Numbers:    map[string]float64{"id": 1, "delete_id": 1},
+			NextAction: &supervisorNext{Tab: "users", Label: "انتخاب کاربر دیگر برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	var username, role string
+	var active int64
+	err := a.queryRow(
+		`SELECT COALESCE(username,''), COALESCE(role,''), COALESCE(is_active,1) FROM users WHERE id_user=?`,
+		targetID).Scan(&username, &role, &active)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "USER_NOT_FOUND",
+			Message:    fmt.Sprintf("کاربر در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. فهرست کاربران را تازه‌سازی کن و کاربر موجود را دوباره برای حذف انتخاب کن.", targetID),
+			Numbers:    map[string]float64{"id": float64(targetID), "delete_id": float64(targetID)},
+			NextAction: &supervisorNext{Tab: "users", Label: "تازه‌سازی فهرست کاربران", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن کاربر در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	accountState := "active"
+	accountStateFa := "فعال"
+	if active != 1 {
+		accountState = "inactive"
+		accountStateFa = "غیرفعال"
+	}
+
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true user_id=%d exists=true handler=userByID username=%s role=%s", targetID, username, role))
+	// The DELETE route never reads the create draft's fields, so the create
+	// username and role rules must not run here.
+	setSupervisorStep(&evaluation, "role", "done",
+		fmt.Sprintf("delete=true user_id=%d role=%s role_guard=not_applicable_for_delete handler_has_no_role_guard=true", targetID, role))
+	// The handler has no active/inactive guard, protects only id 1 and does not
+	// compare the target with the caller, so self and other admins stay ALLOW.
+	setSupervisorStep(&evaluation, "access", "done",
+		fmt.Sprintf("delete=true user_id=%d is_active=%d account_state=%s active_guard=none handler_has_no_active_guard=true self_guard=none admin_guard=id_only protected_admin_id=1 admin_role=%t handler_dependency_guard=none user_menu_access_cleanup=none session_cleanup=none",
+			targetID, active, accountState, role == "admin"))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true user_id=%d final_delete=user_confirmed handler_final_check=userByID awaits_handler=true; coach_deleted=false", targetID))
+
+	summary := fmt.Sprintf("پیش‌بررسی حذف حساب کاربری شمارهٔ %d («%s»، نقش %s، %s): این کاربر وجود دارد. handler حذف کاربر (userByID) این مسیر را فقط برای مدیر سیستم اجرا می‌کند و تنها حساب محافظت‌شده شناسهٔ ۱ (ادمین اصلی) است؛ حذف حساب کاربر واردشده (self)، سایر حساب‌های مدیر یا حساب‌های غیرفعال را مسدود نمی‌کند و اعتبارسنجی فیلد، وضعیت فعال‌بودن یا وابستگی ندارد. ",
+		targetID, username, role, accountStateFa)
+	if a.dialect == "postgres" {
+		summary += "در Postgres این حذف در یک تراکنش ابتدا ردیف public.operational_platform_users همان مستأجر را پاک می‌کند و سپس ردیف users را. "
+	} else {
+		summary += "handler فقط «DELETE FROM users WHERE id_user=?» را اجرا می‌کند. "
+	}
+	summary += "handler ردیف‌های user_menu_access، ارجاع‌های granted_by و نشست‌های کاربر حذف‌شده را پاک نمی‌کند."
+	if role == "admin" {
+		summary += " توجه: این حساب نقش «مدیر سیستم» دارد و دسترسی کامل می‌دهد؛ حذف آن ممکن است دسترسی مدیران سامانه را کم کند."
+	}
+	if active != 1 {
+		summary += " توجه: این حساب غیرفعال است؛ handler برای غیرفعال‌بودن گاردی ندارد."
+	}
+	summary += " حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند."
+	evaluation.Summary = summary
 	return evaluation
 }

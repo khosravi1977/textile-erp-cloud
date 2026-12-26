@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -206,6 +207,366 @@ func TestSupervisorUserAcceptsUIRolesAndDefaultsToOperator(t *testing.T) {
 	}
 
 	requireCoachUserRowsUnchanged(t, application, before)
+}
+
+func insertCoachUser(t *testing.T, application *app, username, role string, active int) int64 {
+	t.Helper()
+	result, err := application.exec(
+		`INSERT INTO users(username,password_hash,role,is_active) VALUES (?,?,?,?)`,
+		username, "unused", role, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestSupervisorUserDeleteAllowsExistingUserWithoutWriting(t *testing.T) {
+	application, graph := newCoachUserFixture(t)
+	targetID := insertCoachUser(t, application, "jojo-delete-target", "viewer", 1)
+	if _, err := application.exec(
+		`INSERT INTO user_menu_access(user_id,menu_key,has_access) VALUES (?, 'users', 1)`, targetID); err != nil {
+		t.Fatal(err)
+	}
+	before := coachUserRowCounts(t, application)
+
+	draft := supervisorUserDraft{ID: targetID, Delete: true}
+	evaluation := application.evaluateSupervisorUser(graph, draft)
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("existing user delete should be ALLOW without findings: %+v", evaluation)
+	}
+	if evaluation.Operation != "user.delete" || evaluation.Surface != "users" ||
+		evaluation.EvaluatorID != "evaluator:coach-user" || evaluation.WorkflowID != "W-S05" ||
+		evaluation.GraphVersion != graph.GraphVersion || evaluation.Mode != "coach-readonly" {
+		t.Fatalf("user delete metadata is not graph-grounded: %+v", evaluation)
+	}
+	if got, want := coachUserStepStates(evaluation), "done,done,done,current"; got != want {
+		t.Fatalf("user delete step states=%s, want %s: %+v", got, want, evaluation.Steps)
+	}
+	requireCoachUserStepsDoneWithEvidence(t, evaluation, "draft_fields", "role", "access")
+
+	fields := coachUserStep(t, evaluation, "draft_fields")
+	for _, want := range []string{
+		"delete=true",
+		fmt.Sprintf("user_id=%d", targetID),
+		"exists=true",
+		"handler=userByID",
+		"username=jojo-delete-target",
+		"role=viewer",
+	} {
+		if !strings.Contains(fields.Evidence, want) {
+			t.Fatalf("draft_fields delete evidence %q does not contain %q", fields.Evidence, want)
+		}
+	}
+	role := coachUserStep(t, evaluation, "role")
+	if !strings.Contains(role.Evidence, "delete=true") || !strings.Contains(role.Evidence, "role_guard=not_applicable_for_delete") {
+		t.Fatalf("delete role evidence=%q", role.Evidence)
+	}
+	access := coachUserStep(t, evaluation, "access")
+	for _, want := range []string{
+		fmt.Sprintf("user_id=%d", targetID),
+		"is_active=1",
+		"account_state=active",
+		"active_guard=none",
+		"handler_has_no_active_guard=true",
+		"self_guard=none",
+		"admin_guard=id_only",
+		"protected_admin_id=1",
+		"user_menu_access_cleanup=none",
+	} {
+		if !strings.Contains(access.Evidence, want) {
+			t.Fatalf("access delete evidence %q does not contain %q", access.Evidence, want)
+		}
+	}
+	ready := coachUserStep(t, evaluation, "ready")
+	if ready.State != "current" {
+		t.Fatalf("ready step should be current: %+v", ready)
+	}
+	for _, want := range []string{
+		"delete=true",
+		fmt.Sprintf("user_id=%d", targetID),
+		"final_delete=user_confirmed",
+		"handler_final_check=userByID",
+		"awaits_handler=true",
+		"coach_deleted=false",
+	} {
+		if !strings.Contains(ready.Evidence, want) {
+			t.Fatalf("ready delete evidence %q does not contain %q", ready.Evidence, want)
+		}
+	}
+	for _, want := range []string{"حذف", "userByID", "jojo-delete-target", "جوجو"} {
+		if !strings.Contains(evaluation.Summary, want) {
+			t.Fatalf("delete ALLOW summary %q does not mention %q", evaluation.Summary, want)
+		}
+	}
+
+	requireCoachUserRowsUnchanged(t, application, before)
+	var remaining, accessRows int
+	if err := application.queryRow(`SELECT COUNT(*) FROM users WHERE id_user=?`, targetID).Scan(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 1 {
+		t.Fatalf("user delete evaluator removed or duplicated the target: count=%d", remaining)
+	}
+	if err := application.queryRow(`SELECT COUNT(*) FROM user_menu_access WHERE user_id=?`, targetID).Scan(&accessRows); err != nil {
+		t.Fatal(err)
+	}
+	if accessRows != 1 {
+		t.Fatalf("user delete evaluator changed the target's menu access rows: count=%d", accessRows)
+	}
+}
+
+func TestSupervisorUserDeleteResolvesTargetFromIDOrEditingID(t *testing.T) {
+	application, graph := newCoachUserFixture(t)
+	firstID := insertCoachUser(t, application, "jojo-delete-first", "operator", 1)
+	secondID := insertCoachUser(t, application, "jojo-delete-second", "manager", 1)
+	before := coachUserRowCounts(t, application)
+
+	// The form bridge copies the row id into both id and editing_id for delete.
+	// A draft that only carries editing_id must still resolve the same target.
+	viaEditing := application.evaluateSupervisorUser(graph, supervisorUserDraft{EditingID: firstID, Delete: true})
+	if !viaEditing.Success || viaEditing.GlobalStatus != "ALLOW" || viaEditing.Operation != "user.delete" {
+		t.Fatalf("editing_id delete target should be ALLOW user.delete: %+v", viaEditing)
+	}
+	fields := coachUserStep(t, viaEditing, "draft_fields")
+	if !strings.Contains(fields.Evidence, fmt.Sprintf("user_id=%d", firstID)) ||
+		!strings.Contains(fields.Evidence, "username=jojo-delete-first") {
+		t.Fatalf("editing_id delete did not resolve target %d: %q", firstID, fields.Evidence)
+	}
+
+	// id wins over editing_id when both are present, mirroring the DELETE URL
+	// that carries only the selected row's id.
+	both := application.evaluateSupervisorUser(graph, supervisorUserDraft{ID: secondID, EditingID: firstID, Delete: true})
+	if !both.Success || both.GlobalStatus != "ALLOW" || both.Operation != "user.delete" {
+		t.Fatalf("id+editing_id delete target should be ALLOW user.delete: %+v", both)
+	}
+	fields = coachUserStep(t, both, "draft_fields")
+	if !strings.Contains(fields.Evidence, fmt.Sprintf("user_id=%d", secondID)) ||
+		!strings.Contains(fields.Evidence, "username=jojo-delete-second") {
+		t.Fatalf("id should win over editing_id for delete target: %q", fields.Evidence)
+	}
+	if strings.Contains(fields.Evidence, fmt.Sprintf("user_id=%d", firstID)) {
+		t.Fatalf("id+editing_id delete reported the editing_id target too: %q", fields.Evidence)
+	}
+
+	// The live evaluate route decodes delete:true and both target fields.
+	var decoded supervisorUserDraft
+	raw := fmt.Sprintf(`{"id":%d,"editing_id":%d,"delete":true,"username":"ignored-username","role":"ignored-role"}`, secondID, firstID)
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.Delete || decoded.ID != secondID || decoded.EditingID != firstID {
+		t.Fatalf("delete target fields did not decode: %+v", decoded)
+	}
+	fromDecoded := application.evaluateSupervisorUser(graph, decoded)
+	if !fromDecoded.Success || fromDecoded.GlobalStatus != "ALLOW" || fromDecoded.Operation != "user.delete" {
+		t.Fatalf("decoded delete draft should be ALLOW user.delete: %+v", fromDecoded)
+	}
+	fields = coachUserStep(t, fromDecoded, "draft_fields")
+	if !strings.Contains(fields.Evidence, "role=manager") {
+		t.Fatalf("delete should read the stored role, not the ignored draft role: %q", fields.Evidence)
+	}
+
+	// An explicit delete:false keeps the original create-user evaluator.
+	var explicitFalse supervisorUserDraft
+	if err := json.Unmarshal([]byte(`{"id":0,"editing_id":0,"username":"jojo-delete-flag-off","role":"operator","delete":false}`), &explicitFalse); err != nil {
+		t.Fatal(err)
+	}
+	if explicitFalse.Delete {
+		t.Fatalf("delete:false decoded as true: %+v", explicitFalse)
+	}
+	create := application.evaluateSupervisorUser(graph, explicitFalse)
+	if !create.Success || create.GlobalStatus != "ALLOW" || create.Operation != "user.create" {
+		t.Fatalf("delete:false should keep create-user guidance: %+v", create)
+	}
+
+	requireCoachUserRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorUserDeletePreflightThroughEvaluateRoute(t *testing.T) {
+	application, mux, token := newSupervisorSalonTestApp(t)
+	targetID := insertCoachUser(t, application, "jojo-delete-route", "viewer", 1)
+	before := coachUserRowCounts(t, application)
+
+	record, evaluation := postSupervisorEvaluate(t, mux, token, "users", map[string]any{
+		"id": targetID, "editing_id": targetID, "delete": true, "username": "", "role": "not-a-role",
+	})
+	requireCoachStatus(t, record, evaluation, "ALLOW")
+	if evaluation.Operation != "user.delete" || evaluation.Surface != "users" ||
+		evaluation.EvaluatorID != "evaluator:coach-user" || evaluation.WorkflowID != "W-S05" {
+		t.Fatalf("route delete evaluation metadata=%+v", evaluation)
+	}
+	if got, want := coachUserStepStates(evaluation), "done,done,done,current"; got != want {
+		t.Fatalf("route delete step states=%s want=%s: %+v", got, want, evaluation.Steps)
+	}
+	requireCoachUserStepsDoneWithEvidence(t, evaluation, "draft_fields", "role", "access")
+	requireCoachUserRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorUserDeleteGuidesMissingAndProtectedAdmin(t *testing.T) {
+	application, graph := newCoachUserFixture(t)
+	var adminID int64
+	if err := application.queryRow(`SELECT id_user FROM users WHERE username='admin'`).Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	if adminID != 1 {
+		t.Fatalf("fixture main admin id=%d, want 1", adminID)
+	}
+	before := coachUserRowCounts(t, application)
+
+	cases := []struct {
+		name   string
+		draft  supervisorUserDraft
+		reason string
+	}{
+		{"no target", supervisorUserDraft{Delete: true}, "USER_NOT_FOUND"},
+		{"negative ids", supervisorUserDraft{ID: -1, EditingID: -2, Delete: true}, "USER_NOT_FOUND"},
+		{"missing id", supervisorUserDraft{ID: 987654, Delete: true}, "USER_NOT_FOUND"},
+		{"missing editing id", supervisorUserDraft{EditingID: 987655, Delete: true}, "USER_NOT_FOUND"},
+		{"main admin by id", supervisorUserDraft{ID: 1, Delete: true}, "PROTECTED_ADMIN"},
+		{"main admin by editing id", supervisorUserDraft{EditingID: 1, Delete: true}, "PROTECTED_ADMIN"},
+		{"main admin ignores draft fields", supervisorUserDraft{ID: 1, Username: "", Role: "not-a-role", Delete: true}, "PROTECTED_ADMIN"},
+	}
+	for _, tc := range cases {
+		evaluation := application.evaluateSupervisorUser(graph, tc.draft)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "user.delete" {
+			t.Fatalf("%s: delete status=%s operation=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachUserFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != tc.reason {
+			t.Fatalf("%s: delete guidance=%+v want reason %s", tc.name, finding, tc.reason)
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "users" || finding.NextAction.Field != "id" {
+			t.Fatalf("%s: delete next action=%+v", tc.name, finding.NextAction)
+		}
+		if hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: delete must not fall through to other rules: %+v", tc.name, evaluation.Findings)
+		}
+		if got, want := coachUserStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+			t.Fatalf("%s: delete step states=%s want=%s: %+v", tc.name, got, want, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("%s: refused delete marked a step done: %+v", tc.name, evaluation.Steps)
+			}
+		}
+		switch tc.reason {
+		case "PROTECTED_ADMIN":
+			if !strings.Contains(finding.Message, "ادمین اصلی") || !strings.Contains(finding.Message, "قابل حذف نیست") {
+				t.Fatalf("%s: protected admin message=%q", tc.name, finding.Message)
+			}
+		case "USER_NOT_FOUND":
+			if !strings.Contains(finding.Message, "پیدا نشد") && !strings.Contains(finding.Message, "مشخص نیست") {
+				t.Fatalf("%s: missing delete message=%q", tc.name, finding.Message)
+			}
+		}
+	}
+
+	requireCoachUserRowsUnchanged(t, application, before)
+	var adminRows int
+	if err := application.queryRow(`SELECT COUNT(*) FROM users WHERE id_user=1`).Scan(&adminRows); err != nil {
+		t.Fatal(err)
+	}
+	if adminRows != 1 {
+		t.Fatalf("protected main admin row changed: count=%d", adminRows)
+	}
+}
+
+func TestSupervisorUserDeleteMirrorsHandlerForInactiveAndOtherAdminUsers(t *testing.T) {
+	application, graph := newCoachUserFixture(t)
+	inactiveID := insertCoachUser(t, application, "jojo-delete-inactive", "viewer", 0)
+	otherAdminID := insertCoachUser(t, application, "jojo-delete-other-admin", "admin", 1)
+	before := coachUserRowCounts(t, application)
+
+	// The DELETE handler protects only id_user 1: inactive accounts and other
+	// admin-role accounts are deletable, so the coach must not invent a guard.
+	inactive := application.evaluateSupervisorUser(graph, supervisorUserDraft{ID: inactiveID, Delete: true})
+	if !inactive.Success || inactive.GlobalStatus != "ALLOW" || len(inactive.Findings) != 0 || inactive.Operation != "user.delete" {
+		t.Fatalf("inactive user delete should be ALLOW like the handler: %+v", inactive)
+	}
+	inactiveAccess := coachUserStep(t, inactive, "access")
+	for _, want := range []string{"is_active=0", "account_state=inactive", "active_guard=none", "handler_has_no_active_guard=true"} {
+		if !strings.Contains(inactiveAccess.Evidence, want) {
+			t.Fatalf("inactive delete evidence %q does not contain %q", inactiveAccess.Evidence, want)
+		}
+	}
+	if !strings.Contains(inactive.Summary, "غیرفعال") {
+		t.Fatalf("inactive delete summary should note the account state: %q", inactive.Summary)
+	}
+
+	otherAdmin := application.evaluateSupervisorUser(graph, supervisorUserDraft{ID: otherAdminID, Delete: true})
+	if !otherAdmin.Success || otherAdmin.GlobalStatus != "ALLOW" || len(otherAdmin.Findings) != 0 || otherAdmin.Operation != "user.delete" {
+		t.Fatalf("other admin delete should be ALLOW like the handler: %+v", otherAdmin)
+	}
+	adminAccess := coachUserStep(t, otherAdmin, "access")
+	for _, want := range []string{"is_active=1", "account_state=active", "admin_role=true", "admin_guard=id_only", "protected_admin_id=1"} {
+		if !strings.Contains(adminAccess.Evidence, want) {
+			t.Fatalf("other admin delete evidence %q does not contain %q", adminAccess.Evidence, want)
+		}
+	}
+	if !strings.Contains(otherAdmin.Summary, "مدیر سیستم") || !strings.Contains(otherAdmin.Summary, "توجه") {
+		t.Fatalf("other admin delete summary should carry the admin caution: %q", otherAdmin.Summary)
+	}
+	if strings.Contains(otherAdmin.Summary, "WARN") || strings.Contains(otherAdmin.Summary, "هشدار") {
+		t.Fatalf("other admin delete summary must stay a plain ALLOW caution: %q", otherAdmin.Summary)
+	}
+	requireCoachUserStepsDoneWithEvidence(t, otherAdmin, "draft_fields", "role", "access")
+
+	requireCoachUserRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorUserDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	draft := supervisorUserDraft{ID: 2, Delete: true}
+
+	t.Run("closed database", func(t *testing.T) {
+		application, graph := newCoachUserFixture(t)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorUser(graph, draft)
+		if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "user.delete" {
+			t.Fatalf("closed database delete status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachUserFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" || strings.TrimSpace(finding.Message) == "" {
+			t.Fatalf("closed database delete guidance=%+v", finding)
+		}
+		if hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("closed database delete must not claim the user is missing: %+v", evaluation.Findings)
+		}
+		if got, want := coachUserStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+			t.Fatalf("closed database delete step states=%s want=%s: %+v", got, want, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("closed database delete marked a step done: %+v", evaluation.Steps)
+			}
+		}
+	})
+
+	t.Run("missing users table", func(t *testing.T) {
+		application, graph := newCoachUserFixture(t)
+		if _, err := application.exec(`DROP TABLE users`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorUser(graph, draft)
+		if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "user.delete" {
+			t.Fatalf("missing users table delete status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachUserFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing users table delete guidance=%+v", finding)
+		}
+		if hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("missing users table delete must not claim the user is missing: %+v", evaluation.Findings)
+		}
+		if got, want := coachUserStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+			t.Fatalf("missing users table delete step states=%s want=%s: %+v", got, want, evaluation.Steps)
+		}
+	})
 }
 
 func TestSupervisorUserGuidesMissingAndWhitespaceUsername(t *testing.T) {
