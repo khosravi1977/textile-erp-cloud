@@ -5,10 +5,41 @@ export default function BasicDataManager({ basicDefs, lookups, refresh, notify, 
   const [values, setValues] = useState({});
   const [editValues, setEditValues] = useState({});
   const [activeKind, setActiveKind] = useState('');
+  const [activeEdit, setActiveEdit] = useState(null);
 
   useEffect(() => {
-    if (activeKind && typeof onJojoContext === 'function') onJojoContext(draftFromBasicDataForm(activeKind, values[activeKind]));
-  }, [activeKind, values, onJojoContext]);
+    if (typeof onJojoContext !== 'function') return;
+    if (activeEdit) {
+      const name = Object.prototype.hasOwnProperty.call(editValues, activeEdit.key)
+        ? editValues[activeEdit.key]
+        : activeEdit.originalName;
+      onJojoContext(draftFromBasicDataForm(activeEdit.kind, name, { id: activeEdit.id, original_name: activeEdit.originalName }));
+      return;
+    }
+    if (activeKind) {
+      onJojoContext(draftFromBasicDataForm(activeKind, values[activeKind]));
+      return;
+    }
+    onJojoContext(null);
+  }, [activeEdit, activeKind, editValues, onJojoContext, values]);
+
+  useEffect(() => () => { if (typeof onJojoContext === 'function') onJojoContext(null); }, [onJojoContext]);
+
+  const clearInlineEdit = (key) => {
+    setEditValues(current => {
+      if (!Object.prototype.hasOwnProperty.call(current, key)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setActiveEdit(current => (current && current.key === key ? null : current));
+  };
+
+  const beginEdit = (kind, item) => {
+    const key = `${kind}:${item.id}`;
+    setEditValues({ [key]: item.name || '' });
+    setActiveEdit({ key, kind, id: Number(item.id), originalName: String(item.name || '') });
+  };
 
   const add = async (kind) => {
     try {
@@ -30,11 +61,7 @@ export default function BasicDataManager({ basicDefs, lookups, refresh, notify, 
     }
     try {
       await request(`/basic/${kind}`, { method: 'PUT', body: { id: Number(item.id), name } }); emitJojoOutcome('initial', 'update');
-      setEditValues(current => {
-        const next = { ...current };
-        delete next[key];
-        return next;
-      });
+      clearInlineEdit(key);
       await refresh();
       notify('نام اطلاعات اولیه ویرایش شد');
     } catch (err) {
@@ -64,15 +91,15 @@ export default function BasicDataManager({ basicDefs, lookups, refresh, notify, 
         const isEditing = Object.prototype.hasOwnProperty.call(editValues, key);
         return <div className="basic-chip" key={item.id}>
           {isEditing
-            ? <input aria-label={`نام جدید برای ${item.name}`} value={editValues[key]} onChange={e => setEditValues(current => ({ ...current, [key]: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') saveEdit(kind, item); if (e.key === 'Escape') setEditValues(current => { const next = { ...current }; delete next[key]; return next; }); }} />
+            ? <input aria-label={`نام جدید برای ${item.name}`} value={editValues[key]} onChange={e => setEditValues(current => ({ ...current, [key]: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') saveEdit(kind, item); if (e.key === 'Escape') clearInlineEdit(key); }} />
             : <span>{item.name}</span>}
           <div className="basic-chip-actions">
             {isEditing
               ? <>
                 <button type="button" onClick={() => saveEdit(kind, item)}>ذخیره</button>
-                <button type="button" onClick={() => setEditValues(current => { const next = { ...current }; delete next[key]; return next; })}>لغو</button>
+                <button type="button" onClick={() => clearInlineEdit(key)}>لغو</button>
               </>
-              : <button type="button" aria-label={`ویرایش ${item.name}`} title="ویرایش" onClick={() => setEditValues(current => ({ ...current, [key]: item.name }))}>ویرایش</button>}
+              : <button type="button" aria-label={`ویرایش ${item.name}`} title="ویرایش" onClick={() => beginEdit(kind, item)}>ویرایش</button>}
             <button type="button" className="danger" aria-label={`حذف ${item.name}`} title="حذف" onClick={() => remove(kind, item)}>حذف</button>
           </div>
         </div>;

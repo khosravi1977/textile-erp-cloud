@@ -48,8 +48,9 @@ func supervisorFormulaApplyScope(value string) (scope, chelleShom string, ok boo
 }
 
 // evaluateSupervisorFormula is read-only pre-save guidance for W-E03. It
-// mirrors the checks in formulas(): machine, positive finite percentages with
-// a total of 100, and an explicit apply scope. Saving the default formula
+// mirrors the checks in formulas(): machine, non-negative finite percentages
+// with a total of 100 (zero is allowed as long as the other side is 100), and
+// an explicit apply scope. Saving the default formula
 // alone only affects future beams, so a valid draft is ALLOW; any request to
 // rewrite recorded beams or rolls is WARN E-008 and is backed by read-only
 // probes of the affected rows and offline weft reservations.
@@ -81,10 +82,10 @@ func (a *app) evaluateSupervisorFormula(graph *supervisorgraph.Graph, draft supe
 
 	tarFinite := finiteSalonNumber(draft.TarPercent)
 	podFinite := finiteSalonNumber(draft.PodPercent)
-	if !tarFinite || !podFinite || draft.TarPercent <= 0 || draft.PodPercent <= 0 {
+	if !tarFinite || !podFinite || draft.TarPercent < 0 || draft.PodPercent < 0 {
 		addSupervisorFinding(&evaluation, supervisorSalonNumber{
 			RuleID: "E-003", Decision: "GUIDE", ReasonCode: "FORMULA_INVALID",
-			Message:    "درصد تار و پود باید هر دو عددی متناهی و بیشتر از صفر باشند؛ مقدار نامعتبر را اصلاح کن.",
+			Message:    "درصد تار و پود باید هر دو عددی متناهی و نامنفی باشند؛ مقدار نامعتبر را اصلاح کن.",
 			NextAction: &supervisorNext{Tab: "formulas", Label: "بازبینی درصدهای تار و پود", Field: "formula"},
 		})
 		finishSupervisorEvaluation(&evaluation)

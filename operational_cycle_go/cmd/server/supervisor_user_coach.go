@@ -10,15 +10,18 @@ import (
 )
 
 // supervisorUserDraft mirrors the fields the Users form sends for pre-save
-// guidance on the "users" surface (W-S05). It deliberately has no password
-// field: JoJo never receives, reads, logs or returns a password and does not
-// evaluate one. The regular users() POST remains the only place that accepts
-// and hashes a password.
+// guidance on the "users" surface (W-S05). It deliberately carries no password
+// value: the only password-related field is the boolean password_present,
+// which tells the coach whether the form would submit one. JoJo never
+// receives, reads, logs or returns a password and does not evaluate one. The
+// regular users() POST remains the only place that accepts and hashes a
+// password.
 type supervisorUserDraft struct {
-	ID        int64  `json:"id"`
-	EditingID int64  `json:"editing_id"`
-	Username  string `json:"username"`
-	Role      string `json:"role"`
+	ID              int64  `json:"id"`
+	EditingID       int64  `json:"editing_id"`
+	Username        string `json:"username"`
+	Role            string `json:"role"`
+	PasswordPresent bool   `json:"password_present"`
 	// Delete selects the read-only pre-delete preflight instead of the
 	// create-user guidance. In that mode the target is ID (or EditingID when
 	// ID is absent); username and role are ignored, because the users DELETE
@@ -34,7 +37,7 @@ var supervisorUserRoles = []string{"admin", "manager", "operator", "viewer"}
 // supervisorUserRoleValid reports whether role is one of the UsersManager
 // values. Comparison is exact: the handler stores the submitted string as-is
 // and only "admin" (lower case) receives admin access. A blank role is filled
-// with the form default before this check runs.
+// with the handler default "viewer" before this check runs.
 func supervisorUserRoleValid(role string) bool {
 	for _, allowed := range supervisorUserRoles {
 		if role == allowed {
@@ -50,8 +53,12 @@ func supervisorUserRoleValid(role string) bool {
 //   - username must not be empty or whitespace-only. The handler stores the
 //     raw string and login looks the user up by the trimmed value, so leading
 //     or trailing spaces are guided away as well;
+//   - a password must be present for a create: the handler rejects an empty
+//     password, so password_present=false is GUIDE E-002 PASSWORD_REQUIRED.
+//     Only the boolean presence flag is accepted; the password value itself
+//     is never part of the draft;
 //   - role must be one of the four UsersManager options. A blank role uses the
-//     form default "operator";
+//     handler's default "viewer" (not the old form default "operator");
 //   - username must be unique. The handler stores usernames exactly as typed
 //     and users.username is a case-sensitive UNIQUE column in both SQLite and
 //     Postgres, so uniqueness is an exact match: "Ali" and "ali" are distinct
@@ -86,7 +93,7 @@ func (a *app) evaluateSupervisorUser(graph *supervisorgraph.Graph, draft supervi
 	role := draft.Role
 	roleDefaulted := role == ""
 	if roleDefaulted {
-		role = "operator"
+		role = "viewer"
 	}
 
 	if username == "" {
@@ -107,8 +114,17 @@ func (a *app) evaluateSupervisorUser(graph *supervisorgraph.Graph, draft supervi
 		finishSupervisorEvaluation(&evaluation)
 		return evaluation
 	}
+	if !draft.PasswordPresent {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "PASSWORD_REQUIRED",
+			Message:    "برای ساخت کاربر جدید رمز عبور را در فرم وارد کن؛ سرور بدون رمز عبور کاربر را نمی‌سازد. فقط وجود رمز بررسی می‌شود و مقدار آن هرگز به راهنما فرستاده نمی‌شود.",
+			NextAction: &supervisorNext{Tab: "users", Label: "ورود رمز عبور", Field: "password"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
 
-	fieldEvidence := fmt.Sprintf("fields=complete username=%s role=%s", username, role)
+	fieldEvidence := fmt.Sprintf("fields=complete username=%s role=%s password_present=true", username, role)
 	if roleDefaulted {
 		fieldEvidence += " role_default=true"
 	}

@@ -97,7 +97,7 @@ func TestSupervisorUserReadyDraftAllowsWithoutWriting(t *testing.T) {
 	application, graph := newCoachUserFixture(t)
 	before := coachUserRowCounts(t, application)
 
-	draft := supervisorUserDraft{Username: "jojo-new-user", Role: "operator"}
+	draft := supervisorUserDraft{Username: "jojo-new-user", Role: "operator", PasswordPresent: true}
 	evaluation := application.evaluateSupervisorUser(graph, draft)
 	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("ready user draft should be ALLOW without findings: %+v", evaluation)
@@ -163,12 +163,12 @@ func TestSupervisorUserReadyDraftAllowsWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestSupervisorUserAcceptsUIRolesAndDefaultsToOperator(t *testing.T) {
+func TestSupervisorUserAcceptsUIRolesAndDefaultsToViewer(t *testing.T) {
 	application, graph := newCoachUserFixture(t)
 	before := coachUserRowCounts(t, application)
 
 	for _, role := range []string{"admin", "manager", "operator", "viewer"} {
-		draft := supervisorUserDraft{Username: "jojo-role-" + role, Role: role}
+		draft := supervisorUserDraft{Username: "jojo-role-" + role, Role: role, PasswordPresent: true}
 		evaluation := application.evaluateSupervisorUser(graph, draft)
 		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 			t.Fatalf("%s draft should be ALLOW without findings: %+v", role, evaluation)
@@ -192,18 +192,18 @@ func TestSupervisorUserAcceptsUIRolesAndDefaultsToOperator(t *testing.T) {
 		}
 	}
 
-	// The UsersManager select starts on operator; a draft that omits the role
-	// is evaluated with that same default and must not be treated as missing.
-	evaluation := application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "jojo-default-role"})
+	// users() fills a blank role with "viewer"; the coach must use the same
+	// handler default instead of the old operator form default.
+	evaluation := application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "jojo-default-role", PasswordPresent: true})
 	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
-		t.Fatalf("blank role should default to operator and be ALLOW: %+v", evaluation)
+		t.Fatalf("blank role should default to viewer and be ALLOW: %+v", evaluation)
 	}
 	fields := coachUserStep(t, evaluation, "draft_fields")
-	if !strings.Contains(fields.Evidence, "role=operator") || !strings.Contains(fields.Evidence, "role_default=true") {
-		t.Fatalf("blank role evidence should show the operator default: %q", fields.Evidence)
+	if !strings.Contains(fields.Evidence, "role=viewer") || !strings.Contains(fields.Evidence, "role_default=true") {
+		t.Fatalf("blank role evidence should show the viewer default: %q", fields.Evidence)
 	}
-	if roleStep := coachUserStep(t, evaluation, "role"); !strings.Contains(roleStep.Evidence, "role=operator") {
-		t.Fatalf("blank role should be verified as operator: %+v", roleStep)
+	if roleStep := coachUserStep(t, evaluation, "role"); !strings.Contains(roleStep.Evidence, "role=viewer") {
+		t.Fatalf("blank role should be verified as viewer: %+v", roleStep)
 	}
 
 	requireCoachUserRowsUnchanged(t, application, before)
@@ -372,7 +372,7 @@ func TestSupervisorUserDeleteResolvesTargetFromIDOrEditingID(t *testing.T) {
 
 	// An explicit delete:false keeps the original create-user evaluator.
 	var explicitFalse supervisorUserDraft
-	if err := json.Unmarshal([]byte(`{"id":0,"editing_id":0,"username":"jojo-delete-flag-off","role":"operator","delete":false}`), &explicitFalse); err != nil {
+	if err := json.Unmarshal([]byte(`{"id":0,"editing_id":0,"username":"jojo-delete-flag-off","role":"operator","password_present":true,"delete":false}`), &explicitFalse); err != nil {
 		t.Fatal(err)
 	}
 	if explicitFalse.Delete {
@@ -619,7 +619,7 @@ func TestSupervisorUserGuidesInvalidRole(t *testing.T) {
 	before := coachUserRowCounts(t, application)
 
 	for _, role := range []string{"root", "Admin", " admin ", "admin,operator"} {
-		evaluation := application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "jojo-bad-role", Role: role})
+		evaluation := application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "jojo-bad-role", Role: role, PasswordPresent: true})
 		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
 			t.Fatalf("%q role status=%s findings=%+v", role, evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -648,7 +648,7 @@ func TestSupervisorUserGuidesDuplicateUsername(t *testing.T) {
 	}
 	before = coachUserRowCounts(t, application)
 
-	evaluation := application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "jojo-taken", Role: "operator"})
+	evaluation := application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "jojo-taken", Role: "operator", PasswordPresent: true})
 	if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
 		t.Fatalf("duplicate username status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 	}
@@ -675,7 +675,7 @@ func TestSupervisorUserGuidesDuplicateUsername(t *testing.T) {
 	if _, err := application.exec(`UPDATE users SET is_active=0 WHERE username=?`, "jojo-taken"); err != nil {
 		t.Fatal(err)
 	}
-	evaluation = application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "jojo-taken", Role: "viewer"})
+	evaluation = application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "jojo-taken", Role: "viewer", PasswordPresent: true})
 	if evaluation.GlobalStatus != "GUIDE" || !hasCoachRule(evaluation, "E-002") {
 		t.Fatalf("inactive duplicate username should still be guided: %+v", evaluation)
 	}
@@ -683,7 +683,7 @@ func TestSupervisorUserGuidesDuplicateUsername(t *testing.T) {
 	// users.username is a case-sensitive UNIQUE column in SQLite and Postgres
 	// and the handler inserts the name exactly as typed, so a different case
 	// is a different username: mirror that instead of inventing a collision.
-	evaluation = application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "Jojo-Taken", Role: "operator"})
+	evaluation = application.evaluateSupervisorUser(graph, supervisorUserDraft{Username: "Jojo-Taken", Role: "operator", PasswordPresent: true})
 	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("different-case username should be free like the handler: %+v", evaluation)
 	}
@@ -745,7 +745,7 @@ func TestSupervisorUserTreatsEditingAsUnknown(t *testing.T) {
 }
 
 func TestSupervisorUserReportsUnknownWhenFactsUnavailable(t *testing.T) {
-	draft := supervisorUserDraft{Username: "jojo-db-error", Role: "operator"}
+	draft := supervisorUserDraft{Username: "jojo-db-error", Role: "operator", PasswordPresent: true}
 
 	t.Run("closed database", func(t *testing.T) {
 		application, graph := newCoachUserFixture(t)
@@ -793,37 +793,57 @@ func TestSupervisorUserReportsUnknownWhenFactsUnavailable(t *testing.T) {
 
 func TestSupervisorUserDraftNeverCarriesPassword(t *testing.T) {
 	draftType := reflect.TypeOf(supervisorUserDraft{})
+	sawPresenceFlag := false
 	for i := 0; i < draftType.NumField(); i++ {
 		field := draftType.Field(i)
-		if strings.Contains(strings.ToLower(field.Name), "password") ||
-			strings.Contains(strings.ToLower(field.Tag.Get("json")), "password") {
-			t.Fatalf("user draft must not accept a password field: %+v", field)
+		if !strings.Contains(strings.ToLower(field.Name), "password") &&
+			!strings.Contains(strings.ToLower(field.Tag.Get("json")), "password") {
+			continue
 		}
+		// The only password-related field may be the boolean presence flag.
+		if field.Name != "PasswordPresent" || field.Type.Kind() != reflect.Bool || field.Tag.Get("json") != "password_present" {
+			t.Fatalf("the only password-related draft field must be boolean password_present: %+v", field)
+		}
+		sawPresenceFlag = true
+	}
+	if !sawPresenceFlag {
+		t.Fatal("user draft is missing the boolean password_present field")
 	}
 
-	// A body that still carries a password key must neither populate the draft
-	// nor appear in anything the coach returns.
+	// A body that still carries a raw password key must not store that value;
+	// only the explicit boolean flag is decoded.
 	var draft supervisorUserDraft
-	payload := []byte(`{"id":0,"editing_id":0,"username":"jojo-without-secret","role":"operator","password":"must-not-be-read"}`)
+	payload := []byte(`{"id":0,"editing_id":0,"username":"jojo-without-secret","role":"operator","password":"must-not-be-read","password_present":true}`)
 	if err := json.Unmarshal(payload, &draft); err != nil {
 		t.Fatal(err)
 	}
-	if draft.Username != "jojo-without-secret" || draft.Role != "operator" || draft.ID != 0 || draft.EditingID != 0 {
+	if draft.Username != "jojo-without-secret" || draft.Role != "operator" || draft.ID != 0 || draft.EditingID != 0 ||
+		!draft.PasswordPresent {
 		t.Fatalf("draft decoded unexpectedly: %+v", draft)
 	}
 	encodedDraft, err := json.Marshal(draft)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(strings.ToLower(string(encodedDraft)), "password") || strings.Contains(string(encodedDraft), "must-not-be-read") {
-		t.Fatalf("draft encoded a password: %s", encodedDraft)
+	if strings.Contains(string(encodedDraft), "must-not-be-read") {
+		t.Fatalf("draft encoded the raw password value: %s", encodedDraft)
+	}
+	var encodedFields map[string]any
+	if err := json.Unmarshal(encodedDraft, &encodedFields); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasRawPassword := encodedFields["password"]; hasRawPassword {
+		t.Fatalf("draft encoded a raw password field: %s", encodedDraft)
+	}
+	if encodedFields["password_present"] != true {
+		t.Fatalf("draft should encode only the boolean password_present flag: %s", encodedDraft)
 	}
 
 	application, graph := newCoachUserFixture(t)
 	before := coachUserRowCounts(t, application)
 	evaluation := application.evaluateSupervisorUser(graph, draft)
 	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
-		t.Fatalf("a draft with no password value should still be ALLOW: %+v", evaluation)
+		t.Fatalf("a draft with password_present=true should be ALLOW: %+v", evaluation)
 	}
 	response, err := json.Marshal(evaluation)
 	if err != nil {
@@ -832,8 +852,89 @@ func TestSupervisorUserDraftNeverCarriesPassword(t *testing.T) {
 	if strings.Contains(string(response), "must-not-be-read") {
 		t.Fatalf("evaluation returned password material: %s", response)
 	}
-	if coachUserHasStep(evaluation, "access") && strings.Contains(strings.ToLower(string(response)), "password") {
-		t.Fatalf("evaluation returned password material: %s", response)
+	if !strings.Contains(string(response), "password_present=true") {
+		t.Fatalf("allowed evaluation should record only the boolean presence evidence: %s", response)
+	}
+
+	// Sending a raw password without password_present must not satisfy the
+	// requirement: the coach only trusts the boolean presence flag.
+	var withoutFlag supervisorUserDraft
+	if err := json.Unmarshal([]byte(`{"username":"jojo-only-secret","role":"operator","password":"must-not-be-read-2"}`), &withoutFlag); err != nil {
+		t.Fatal(err)
+	}
+	if withoutFlag.PasswordPresent {
+		t.Fatal("a raw password string must not populate password_present")
+	}
+	missing := application.evaluateSupervisorUser(graph, withoutFlag)
+	if missing.GlobalStatus != "GUIDE" {
+		t.Fatalf("raw password without the presence flag should GUIDE PASSWORD_REQUIRED: %+v", missing)
+	}
+	missingFinding := requireCoachUserFinding(t, graph, missing, "E-002")
+	if missingFinding.ReasonCode != "PASSWORD_REQUIRED" {
+		t.Fatalf("raw password without the presence flag guidance=%+v", missingFinding)
+	}
+	missingResponse, err := json.Marshal(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(missingResponse), "must-not-be-read-2") {
+		t.Fatalf("guidance returned password material: %s", missingResponse)
+	}
+	requireCoachUserRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorUserRequiresPasswordPresenceForCreate(t *testing.T) {
+	application, graph := newCoachUserFixture(t)
+	before := coachUserRowCounts(t, application)
+
+	for name, draft := range map[string]supervisorUserDraft{
+		"missing flag":   {Username: "jojo-no-password", Role: "operator"},
+		"explicit false": {Username: "jojo-no-password", Role: "operator", PasswordPresent: false},
+	} {
+		evaluation := application.evaluateSupervisorUser(graph, draft)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "user.create" {
+			t.Fatalf("%s: status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachUserFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "PASSWORD_REQUIRED" ||
+			finding.NextAction == nil || finding.NextAction.Tab != "users" || finding.NextAction.Field != "password" {
+			t.Fatalf("%s: password guidance=%+v", name, finding)
+		}
+		if strings.TrimSpace(finding.Message) == "" || !strings.Contains(finding.Message, "رمز عبور") {
+			t.Fatalf("%s: password message should name the required password: %q", name, finding.Message)
+		}
+		if states := coachUserStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("%s: password-required step states=%s: %+v", name, states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("%s: password-required draft marked a step done: %+v", name, evaluation.Steps)
+			}
+		}
+	}
+
+	allowed := application.evaluateSupervisorUser(graph, supervisorUserDraft{
+		Username: "jojo-has-password", Role: "operator", PasswordPresent: true,
+	})
+	if !allowed.Success || allowed.GlobalStatus != "ALLOW" || len(allowed.Findings) != 0 {
+		t.Fatalf("password_present=true with a valid draft should be ALLOW: %+v", allowed)
+	}
+	if fields := coachUserStep(t, allowed, "draft_fields"); !strings.Contains(fields.Evidence, "password_present=true") {
+		t.Fatalf("draft fields evidence should show password presence: %q", fields.Evidence)
+	}
+	requireCoachUserRowsUnchanged(t, application, before)
+
+	// Delete remains a preflight that ignores the create draft's fields, and
+	// editing still returns the existing UNKNOWN guidance without a password.
+	targetID := insertCoachUser(t, application, "jojo-password-delete", "viewer", 1)
+	before = coachUserRowCounts(t, application)
+	deleted := application.evaluateSupervisorUser(graph, supervisorUserDraft{ID: targetID, Delete: true})
+	if !deleted.Success || deleted.GlobalStatus != "ALLOW" || deleted.Operation != "user.delete" || len(deleted.Findings) != 0 {
+		t.Fatalf("delete preflight must not require password_present: %+v", deleted)
+	}
+	edited := application.evaluateSupervisorUser(graph, supervisorUserDraft{ID: targetID})
+	if edited.GlobalStatus != "UNKNOWN" || !hasCoachRule(edited, "PILOT-EDIT-001") || hasCoachRule(edited, "E-002") {
+		t.Fatalf("edit guidance must stay UNKNOWN PILOT-EDIT-001 without a password check: %+v", edited)
 	}
 	requireCoachUserRowsUnchanged(t, application, before)
 }

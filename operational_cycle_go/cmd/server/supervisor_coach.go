@@ -40,17 +40,21 @@ func (a *app) supervisorEvaluate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "این صفحه ارزیابی زنده ندارد.")
 		return
 	}
-	accessTab := surface
-	if surface == "waste" {
-		accessTab = "consumption"
-	}
-	allowed, err := a.supervisorCanAccessTab(session, accessTab)
+	allowed, err := a.supervisorCanAccessTab(session, surface)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if !allowed {
 		fail(w, http.StatusForbidden, "شما به این بخش دسترسی ندارید.")
+		return
+	}
+	// The users POST/DELETE handlers require sessionIsAdmin after the users menu
+	// check. Evaluating a user create/delete draft is the same mutation
+	// preflight, so a non-admin with the users menu must not receive an ALLOW
+	// from the coach either.
+	if surface == "users" && !a.sessionIsAdmin(r) {
+		fail(w, http.StatusForbidden, "این عملیات فقط برای مدیر سیستم مجاز است.")
 		return
 	}
 	if len(request.Draft) == 0 || string(request.Draft) == "null" {
@@ -135,7 +139,7 @@ func (a *app) supervisorEvaluate(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
 			return
 		}
-		evaluation = a.evaluateSupervisorExpense(graph, draft)
+		evaluation = a.evaluateSupervisorExpense(graph, session, draft)
 	case "spare-parts":
 		var draft supervisorSparePartDraft
 		if err := json.Unmarshal(request.Draft, &draft); err != nil {

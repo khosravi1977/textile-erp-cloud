@@ -9,7 +9,7 @@ import { faInt, formatRelativeFa } from './format.js';
 import { syncFlags, buildShellNotice } from './shellNotice.js';
 import { syncFeedback } from './syncFeedback.js';
 import { clearEntryDraft } from './entryDraft.js';
-import { buildOutboxCoach, isReferenceSnapshotStale } from './outboxCoach.js';
+import { buildOutboxCoach, referenceSnapshotStatus, SNAPSHOT_STATUS } from './outboxCoach.js';
 import { createOutboxCoachPanel } from './outboxCoachView.js';
 
 const TABS = [
@@ -492,12 +492,21 @@ export async function mountApp(root, services) {
     }
   }
 
+  /* A snapshot read is never reported as an empty object: callers must be
+   * able to tell "loaded" from "absent" and "the read failed". Only a loaded
+   * snapshot with a usable load time is fresh, per referenceSnapshotStatus(). */
   async function readSnapshot() {
-    if (typeof db.getRefSnapshotMeta !== 'function') return null;
+    if (typeof db.getRefSnapshotMeta !== 'function') {
+      return { state: 'missing', snapshot: null };
+    }
     try {
-      return (await db.getRefSnapshotMeta()) || null;
+      const snapshot = await db.getRefSnapshotMeta();
+      if (!snapshot || typeof snapshot !== 'object') {
+        return { state: 'missing', snapshot: null };
+      }
+      return { state: 'loaded', snapshot };
     } catch (err) {
-      return null;
+      return { state: 'error', snapshot: null };
     }
   }
 
@@ -535,7 +544,8 @@ export async function mountApp(root, services) {
     syncButton.disabled = flags.running;
     syncButton.textContent = flags.running ? 'در حال همگام‌سازی…' : 'همگام‌سازی اکنون';
 
-    const snapshot = await readSnapshot();
+    const snapshotRead = await readSnapshot();
+    const snapshot = snapshotRead.state === 'loaded' ? snapshotRead.snapshot : null;
     if (snapshot && !snapshot.storageMode && flags.storageMode) snapshot.storageMode = flags.storageMode;
     const sw = services.swUpdate;
     const staleMs = (config && config.SNAPSHOT_STALE_MS) || 600000;
@@ -548,13 +558,18 @@ export async function mountApp(root, services) {
         staleMs,
       })
     );
+    /* Missing/unreadable metadata is UNKNOWN, never "fresh": it must warn
+     * even when the local counts are all zero and connectivity is online. */
+    const snapshotStatus = snapshotRead.state === 'error'
+      ? SNAPSHOT_STATUS.ERROR
+      : referenceSnapshotStatus(snapshot, Date.now(), staleMs);
     /* Read-only local coach: counts come from the same local outboxCounts()
      * snapshot above; update() only writes text and never triggers sync. */
     outboxCoach.update(
       buildOutboxCoach({
         counts,
         online,
-        snapshotStale: isReferenceSnapshotStale(snapshot, Date.now(), staleMs),
+        snapshotStatus,
       })
     );
   }

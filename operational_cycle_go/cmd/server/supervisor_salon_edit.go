@@ -45,6 +45,12 @@ func (a *app) evaluateSupervisorSalonEdit(ctx context.Context, draft supervisorS
 		Mode: "guide", AsOf: time.Now().UTC().Format(time.RFC3339), Steps: supervisorSalonSteps(),
 		Findings: []supervisorSalonNumber{},
 	}
+	// The JSON evaluate route does not pass through parseSupervisorSalonDraft,
+	// so repeat salon()'s digit normalisation before comparing the draft with
+	// the active chelle, the saved beam or the formula lookup key.
+	draft.HamPod = machineDigits(draft.HamPod)
+	draft.HamChelle = machineDigits(draft.HamChelle)
+	draft.ShomChelle = machineDigits(draft.ShomChelle)
 	savedBeam, err := a.readSalonRecordedBeam(editID)
 	switch {
 	case err == nil:

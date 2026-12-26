@@ -23,9 +23,9 @@ WEB = REPO / "operational_cycle_go/web/src"
 OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
-BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.18.0"
-GENERATED_AT = "2026-12-25T20:30:00Z"
+BASELINE = "46e5cc3fe2731ea124d647f595d7e2529a0f7d02"
+GRAPH_VERSION = "0.19.0"
+GENERATED_AT = "2026-12-26T21:40:22Z"
 
 
 def rel(path: Path) -> str:
@@ -1118,7 +1118,7 @@ graph = {
     "baseline": {
         "repository": "khosravi1977/textile-erp-cloud",
         "commit": BASELINE,
-        "branch_at_generation": "feat/jojo-complete-coach",
+        "branch_at_generation": "fix/jojo-strict-remediation",
     },
     "scope": [
         "operational_cycle_go (Go server, React web, offline salon PWA)",
@@ -1177,7 +1177,8 @@ for path in [WEB.parent / "index.html", REPO / "operational_cycle_go/offline_sal
     if path.exists():
         rows.append({"path": rel(path), "group": "web_entry_html", "role": "PWA/module entry"})
 for row in rows:
-    body = (REPO / row["path"]).read_bytes()
+    # Hash normalized LF bytes so Windows CRLF checkouts and Linux CI agree.
+    body = (REPO / row["path"]).read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     row["lines"] = len(body.decode("utf-8-sig", errors="replace").splitlines())
     row["bytes"] = len(body)
     row["sha256"] = hashlib.sha256(body).hexdigest()

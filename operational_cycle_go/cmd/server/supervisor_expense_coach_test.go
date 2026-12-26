@@ -26,7 +26,7 @@ const (
 func stubCoachExpenseAccounts(t *testing.T, accounts []supervisorExpenseAccount, err error) {
 	t.Helper()
 	previous := supervisorExpenseAccountLookup
-	supervisorExpenseAccountLookup = func(*app) ([]supervisorExpenseAccount, error) {
+	supervisorExpenseAccountLookup = func(*app, sessionInfo) ([]supervisorExpenseAccount, error) {
 		return accounts, err
 	}
 	t.Cleanup(func() { supervisorExpenseAccountLookup = previous })
@@ -37,8 +37,8 @@ func stubCoachExpenseAccounts(t *testing.T, accounts []supervisorExpenseAccount,
 func useRealCoachExpenseAccountLookup(t *testing.T) {
 	t.Helper()
 	previous := supervisorExpenseAccountLookup
-	supervisorExpenseAccountLookup = func(a *app) ([]supervisorExpenseAccount, error) {
-		return a.supervisorExpenseWorkspaceAccounts()
+	supervisorExpenseAccountLookup = func(a *app, session sessionInfo) ([]supervisorExpenseAccount, error) {
+		return a.supervisorExpenseWorkspaceAccounts(session)
 	}
 	t.Cleanup(func() { supervisorExpenseAccountLookup = previous })
 }
@@ -160,7 +160,7 @@ func TestSupervisorExpenseReadyDraftAllowsWithoutWriting(t *testing.T) {
 	application, graph, draft := newCoachExpenseFixture(t)
 	before := coachExpenseRowCounts(t, application)
 
-	evaluation := application.evaluateSupervisorExpense(graph, draft)
+	evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, draft)
 	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("ready expense draft should be ALLOW without findings: %+v", evaluation)
 	}
@@ -224,7 +224,7 @@ func TestSupervisorExpenseReadyDraftAllowsWithoutWriting(t *testing.T) {
 	// uses its default account); the coach must not block that.
 	withoutAccount := draft
 	withoutAccount.PayAccount, withoutAccount.PayAccountName = "", ""
-	evaluation = application.evaluateSupervisorExpense(graph, withoutAccount)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, withoutAccount)
 	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("ready draft without pay_account should be ALLOW: %+v", evaluation)
 	}
@@ -235,7 +235,7 @@ func TestSupervisorExpenseReadyDraftAllowsWithoutWriting(t *testing.T) {
 	// A blank subgroup (weaver_id) is optional in the handler.
 	withoutWeaver := draft
 	withoutWeaver.WeaverID = 0
-	evaluation = application.evaluateSupervisorExpense(graph, withoutWeaver)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, withoutWeaver)
 	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("ready draft without weaver_id should be ALLOW: %+v", evaluation)
 	}
@@ -243,7 +243,7 @@ func TestSupervisorExpenseReadyDraftAllowsWithoutWriting(t *testing.T) {
 	// An empty tarikh means "today" in normalizeExpenseTarikh; it is optional.
 	withoutTarikh := draft
 	withoutTarikh.Tarikh = ""
-	evaluation = application.evaluateSupervisorExpense(graph, withoutTarikh)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, withoutTarikh)
 	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("ready draft without tarikh should be ALLOW: %+v", evaluation)
 	}
@@ -254,7 +254,7 @@ func TestSupervisorExpenseReadyDraftAllowsWithoutWriting(t *testing.T) {
 	// Surrounding whitespace in pay_account is ignored, as in the handler.
 	spacedAccount := draft
 	spacedAccount.PayAccount = "  " + coachExpenseAccountID + "  "
-	evaluation = application.evaluateSupervisorExpense(graph, spacedAccount)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, spacedAccount)
 	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("padded pay_account should still match the account list: %+v", evaluation)
 	}
@@ -266,7 +266,7 @@ func TestSupervisorExpenseGuidesMissingAndInvalidFields(t *testing.T) {
 	application, graph, draft := newCoachExpenseFixture(t)
 	before := coachExpenseRowCounts(t, application)
 
-	evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{})
+	evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, supervisorExpenseDraft{})
 	if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success {
 		t.Fatalf("empty draft status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 	}
@@ -286,7 +286,7 @@ func TestSupervisorExpenseGuidesMissingAndInvalidFields(t *testing.T) {
 
 	missingHazine := draft
 	missingHazine.HazineID = 0
-	evaluation = application.evaluateSupervisorExpense(graph, missingHazine)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, missingHazine)
 	finding = requireCoachExpenseReason(t, evaluation, "DRAFT_INCOMPLETE")
 	if !strings.Contains(finding.Message, "عنوان هزینه") || strings.Contains(finding.Message, "ثبت‌کننده") {
 		t.Fatalf("missing hazine guidance=%+v", finding)
@@ -294,7 +294,7 @@ func TestSupervisorExpenseGuidesMissingAndInvalidFields(t *testing.T) {
 
 	missingOperator := draft
 	missingOperator.OperatorID = 0
-	evaluation = application.evaluateSupervisorExpense(graph, missingOperator)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, missingOperator)
 	finding = requireCoachExpenseReason(t, evaluation, "DRAFT_INCOMPLETE")
 	if !strings.Contains(finding.Message, "ثبت‌کننده") || strings.Contains(finding.Message, "عنوان هزینه") {
 		t.Fatalf("missing operator guidance=%+v", finding)
@@ -302,7 +302,7 @@ func TestSupervisorExpenseGuidesMissingAndInvalidFields(t *testing.T) {
 
 	missingAmount := draft
 	missingAmount.Mablagh = 0
-	evaluation = application.evaluateSupervisorExpense(graph, missingAmount)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, missingAmount)
 	finding = requireCoachExpenseReason(t, evaluation, "DRAFT_INCOMPLETE")
 	if !strings.Contains(finding.Message, "مبلغ") {
 		t.Fatalf("missing amount guidance=%+v", finding)
@@ -319,7 +319,7 @@ func TestSupervisorExpenseGuidesMissingAndInvalidFields(t *testing.T) {
 	} {
 		invalid := draft
 		invalid.Mablagh = tc.amount
-		evaluation = application.evaluateSupervisorExpense(graph, invalid)
+		evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, invalid)
 		if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success {
 			t.Fatalf("%s amount status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -345,7 +345,7 @@ func TestSupervisorExpenseGuidesMissingAndInvalidFields(t *testing.T) {
 	for _, badTarikh := range []string{"فردا", "1405/13/01", "2026-13-40", "1405/06"} {
 		invalid := draft
 		invalid.Tarikh = badTarikh
-		evaluation = application.evaluateSupervisorExpense(graph, invalid)
+		evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, invalid)
 		if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success {
 			t.Fatalf("tarikh %q status=%s findings=%+v", badTarikh, evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -364,7 +364,7 @@ func TestSupervisorExpenseGuidesMissingAndInvalidFields(t *testing.T) {
 	// normalizeExpenseTarikh stores it.
 	gregorian := draft
 	gregorian.Tarikh = "2026-09-06"
-	evaluation = application.evaluateSupervisorExpense(graph, gregorian)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, gregorian)
 	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("valid Gregorian tarikh should be ALLOW: %+v", evaluation)
 	}
@@ -381,7 +381,7 @@ func TestSupervisorExpenseGuidesInvalidLookupIDs(t *testing.T) {
 
 	invalidHazine := draft
 	invalidHazine.HazineID = 999999
-	evaluation := application.evaluateSupervisorExpense(graph, invalidHazine)
+	evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, invalidHazine)
 	if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success {
 		t.Fatalf("invalid hazine status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 	}
@@ -398,7 +398,7 @@ func TestSupervisorExpenseGuidesInvalidLookupIDs(t *testing.T) {
 
 	invalidOperator := draft
 	invalidOperator.OperatorID = 888888
-	evaluation = application.evaluateSupervisorExpense(graph, invalidOperator)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, invalidOperator)
 	finding = requireCoachExpenseReason(t, evaluation, "INVALID_OPERATOR")
 	if finding.RuleID != "E-002" || finding.Decision != "GUIDE" ||
 		finding.NextAction == nil || finding.NextAction.Field != "operator_id" ||
@@ -412,7 +412,7 @@ func TestSupervisorExpenseGuidesInvalidLookupIDs(t *testing.T) {
 
 	invalidWeaver := draft
 	invalidWeaver.WeaverID = 777777
-	evaluation = application.evaluateSupervisorExpense(graph, invalidWeaver)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, invalidWeaver)
 	finding = requireCoachExpenseReason(t, evaluation, "INVALID_WEAVER")
 	if finding.RuleID != "E-002" || finding.Decision != "GUIDE" ||
 		finding.NextAction == nil || finding.NextAction.Field != "weaver_id" ||
@@ -423,7 +423,7 @@ func TestSupervisorExpenseGuidesInvalidLookupIDs(t *testing.T) {
 
 	invalidBoth := draft
 	invalidBoth.HazineID, invalidBoth.OperatorID = 999999, 888888
-	evaluation = application.evaluateSupervisorExpense(graph, invalidBoth)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, invalidBoth)
 	for _, reason := range []string{"INVALID_HAZINE", "INVALID_OPERATOR"} {
 		requireCoachExpenseReason(t, evaluation, reason)
 	}
@@ -446,7 +446,7 @@ func TestSupervisorExpenseGuidesInvalidPayAccount(t *testing.T) {
 	invalid := draft
 	invalid.PayAccount = "bank-not-in-financial-list"
 	invalid.PayAccountName = "حساب ساختگی"
-	evaluation := application.evaluateSupervisorExpense(graph, invalid)
+	evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, invalid)
 	if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success {
 		t.Fatalf("invalid pay account status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 	}
@@ -465,7 +465,7 @@ func TestSupervisorExpenseGuidesInvalidPayAccount(t *testing.T) {
 
 	// The same draft with an account from the list is ready.
 	valid := draft
-	evaluation = application.evaluateSupervisorExpense(graph, valid)
+	evaluation = application.evaluateSupervisorExpense(graph, sessionInfo{}, valid)
 	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("listed pay account should be ALLOW: %+v", evaluation)
 	}
@@ -483,7 +483,7 @@ func TestSupervisorExpenseGuidesInvalidPayAccount(t *testing.T) {
 			HazineID: hazineID, OperatorID: operatorID, Mablagh: 250000,
 			PayAccount: coachExpenseAccountID, PayAccountName: coachExpenseAccountName,
 		}
-		eval := app.evaluateSupervisorExpense(graph, unlisted)
+		eval := app.evaluateSupervisorExpense(graph, sessionInfo{}, unlisted)
 		if eval.GlobalStatus != "GUIDE" {
 			t.Fatalf("empty financial-accounts list should not validate an account: %+v", eval)
 		}
@@ -493,7 +493,7 @@ func TestSupervisorExpenseGuidesInvalidPayAccount(t *testing.T) {
 		}
 		// A blank account stays valid because the handler accepts it.
 		unlisted.PayAccount, unlisted.PayAccountName = "", ""
-		if eval = app.evaluateSupervisorExpense(graph, unlisted); eval.GlobalStatus != "ALLOW" {
+		if eval = app.evaluateSupervisorExpense(graph, sessionInfo{}, unlisted); eval.GlobalStatus != "ALLOW" {
 			t.Fatalf("blank pay_account should stay ALLOW: %+v", eval)
 		}
 	})
@@ -517,7 +517,7 @@ func TestSupervisorExpenseEditAllowsExistingRowWithoutWriting(t *testing.T) {
 	} {
 		edit := draft
 		tc.mutate(&edit)
-		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, edit)
 		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 			t.Fatalf("%s: existing expense edit should be ALLOW without findings: %+v", tc.name, evaluation)
 		}
@@ -555,7 +555,7 @@ func TestSupervisorExpenseEditAllowsExistingRowWithoutWriting(t *testing.T) {
 	optional.EditingID = rowID
 	optional.PayAccount, optional.PayAccountName = "", ""
 	optional.WeaverID, optional.Tarikh = 0, ""
-	evaluation := application.evaluateSupervisorExpense(graph, optional)
+	evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, optional)
 	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 		t.Fatalf("valid edit without optional fields should be ALLOW: %+v", evaluation)
 	}
@@ -587,7 +587,7 @@ func TestSupervisorExpenseEditGuidesMissingRecord(t *testing.T) {
 	} {
 		edit := draft
 		tc.mutate(&edit)
-		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, edit)
 		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
 			t.Fatalf("%s: missing edit target status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -614,7 +614,7 @@ func TestSupervisorExpenseEditGuidesMissingRecord(t *testing.T) {
 	// names: the missing row is reported as a guide, not the old blanket
 	// PILOT-EDIT-001 UNKNOWN.
 	emptyEdit := supervisorExpenseDraft{EditingID: 7}
-	evaluation := application.evaluateSupervisorExpense(graph, emptyEdit)
+	evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, emptyEdit)
 	if evaluation.GlobalStatus != "GUIDE" || hasCoachRule(evaluation, "PILOT-EDIT-001") {
 		t.Fatalf("empty editing draft should guide the missing row, not PILOT-EDIT-001: %+v", evaluation)
 	}
@@ -649,7 +649,7 @@ func TestSupervisorExpenseEditUsesCreateFieldRules(t *testing.T) {
 		edit := draft
 		edit.EditingID = rowID
 		tc.mutate(&edit)
-		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, edit)
 		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
 			t.Fatalf("%s: invalid edit field status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -685,7 +685,7 @@ func TestSupervisorExpenseEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		if err := application.db.Close(); err != nil {
 			t.Fatal(err)
 		}
-		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, edit)
 		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
 			t.Fatalf("closed database edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -712,7 +712,7 @@ func TestSupervisorExpenseEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		if _, err := application.exec(`DROP TABLE h_rozmare`); err != nil {
 			t.Fatal(err)
 		}
-		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, edit)
 		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
 			t.Fatalf("missing h_rozmare status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -738,7 +738,7 @@ func TestSupervisorExpenseEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		if _, err := application.exec(`DROP TABLE hazine`); err != nil {
 			t.Fatal(err)
 		}
-		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, edit)
 		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
 			t.Fatalf("missing hazine on edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -761,7 +761,7 @@ func TestSupervisorExpenseEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		edit.EditingID = rowID
 		stubCoachExpenseAccounts(t, nil, errors.New("financial workspace unavailable"))
 		before := coachExpenseRowCounts(t, application)
-		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, edit)
 		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
 			t.Fatalf("account lookup error on edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -784,7 +784,7 @@ func TestSupervisorExpenseReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		}
 		// The database is closed now, so the before/after row check cannot run.
 		// The fixture had exactly one lookup row each and no h_rozmare yet.
-		evaluation := application.evaluateSupervisorExpense(graph, draft)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, draft)
 		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
 			t.Fatalf("closed database status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -803,7 +803,7 @@ func TestSupervisorExpenseReportsUnknownWhenFactsUnavailable(t *testing.T) {
 			if _, err := application.exec(`DROP TABLE ` + table); err != nil {
 				t.Fatal(err)
 			}
-			evaluation := application.evaluateSupervisorExpense(graph, draft)
+			evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, draft)
 			if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
 				t.Fatalf("missing %s status=%s findings=%+v", table, evaluation.GlobalStatus, evaluation.Findings)
 			}
@@ -824,7 +824,7 @@ func TestSupervisorExpenseReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		application, graph, draft := newCoachExpenseFixture(t)
 		stubCoachExpenseAccounts(t, nil, errors.New("financial workspace unavailable"))
 		before := coachExpenseRowCounts(t, application)
-		evaluation := application.evaluateSupervisorExpense(graph, draft)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, draft)
 		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
 			t.Fatalf("account lookup error status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -885,7 +885,7 @@ func TestSupervisorExpenseDraftShapeAndActiveRules(t *testing.T) {
 	if editDraft.ID != 42 || editDraft.EditingID != 0 {
 		t.Fatalf("UI edit shape (id without editing_id) was not decoded: %+v", editDraft)
 	}
-	evaluation := application.evaluateSupervisorExpense(graph, editDraft)
+	evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, editDraft)
 	if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "expense.update" || hasCoachRule(evaluation, "PILOT-EDIT-001") {
 		t.Fatalf("id-only edit shape should be allowed against the existing row: %+v", evaluation)
 	}
@@ -907,7 +907,7 @@ func TestSupervisorExpenseDraftShapeAndActiveRules(t *testing.T) {
 	for _, scenario := range scenarios {
 		candidate := base
 		scenario.mutate(&candidate)
-		evaluation := application.evaluateSupervisorExpense(graph, candidate)
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, candidate)
 		if len(evaluation.Findings) == 0 {
 			t.Fatalf("%s: expected a finding, got %+v", scenario.name, evaluation)
 		}
@@ -950,7 +950,7 @@ func TestSupervisorExpenseDeletePreflight(t *testing.T) {
 
 		// A delete draft carries only the target id: create/update field checks
 		// must not run on this path.
-		evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID, Delete: true})
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, supervisorExpenseDraft{ID: rowID, Delete: true})
 		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
 			t.Fatalf("valid expense delete should be ALLOW without findings: %+v", evaluation)
 		}
@@ -989,15 +989,15 @@ func TestSupervisorExpenseDeletePreflight(t *testing.T) {
 		application, graph, _ := newCoachExpenseFixture(t)
 		rowID := insertCoachExpenseRow(t, application)
 
-		fallback := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{EditingID: rowID, Delete: true})
+		fallback := application.evaluateSupervisorExpense(graph, sessionInfo{}, supervisorExpenseDraft{EditingID: rowID, Delete: true})
 		if fallback.GlobalStatus != "ALLOW" || fallback.Operation != "expense.delete" || len(fallback.Findings) != 0 {
 			t.Fatalf("editing_id delete fallback should be ALLOW: %+v", fallback)
 		}
-		preferred := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID, EditingID: 987654, Delete: true})
+		preferred := application.evaluateSupervisorExpense(graph, sessionInfo{}, supervisorExpenseDraft{ID: rowID, EditingID: 987654, Delete: true})
 		if preferred.GlobalStatus != "ALLOW" || preferred.Operation != "expense.delete" || len(preferred.Findings) != 0 {
 			t.Fatalf("id must take precedence over editing_id: %+v", preferred)
 		}
-		missingPreferred := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: 987654, EditingID: rowID, Delete: true})
+		missingPreferred := application.evaluateSupervisorExpense(graph, sessionInfo{}, supervisorExpenseDraft{ID: 987654, EditingID: rowID, Delete: true})
 		if missingPreferred.GlobalStatus != "GUIDE" || missingPreferred.Operation != "expense.delete" {
 			t.Fatalf("missing id must win over a valid editing_id: %+v", missingPreferred)
 		}
@@ -1009,7 +1009,7 @@ func TestSupervisorExpenseDeletePreflight(t *testing.T) {
 		rowID := insertCoachExpenseRow(t, application)
 		before := coachExpenseRowCounts(t, application)
 
-		evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID + 1000, Delete: true})
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, supervisorExpenseDraft{ID: rowID + 1000, Delete: true})
 		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "expense.delete" {
 			t.Fatalf("missing expense delete target status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -1037,7 +1037,7 @@ func TestSupervisorExpenseDeletePreflight(t *testing.T) {
 			"editing_id": {EditingID: 987654, Delete: true},
 			"no id":      {Delete: true},
 		} {
-			evaluation := application.evaluateSupervisorExpense(graph, draft)
+			evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, draft)
 			if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "expense.delete" {
 				t.Fatalf("%s: status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
 			}
@@ -1057,7 +1057,7 @@ func TestSupervisorExpenseDeletePreflight(t *testing.T) {
 		if err := application.db.Close(); err != nil {
 			t.Fatal(err)
 		}
-		evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID, Delete: true})
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, supervisorExpenseDraft{ID: rowID, Delete: true})
 		if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "expense.delete" {
 			t.Fatalf("closed database expense delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -1079,7 +1079,7 @@ func TestSupervisorExpenseDeletePreflight(t *testing.T) {
 		if _, err := application.exec(`DROP TABLE h_rozmare`); err != nil {
 			t.Fatal(err)
 		}
-		evaluation := application.evaluateSupervisorExpense(graph, supervisorExpenseDraft{ID: rowID, Delete: true})
+		evaluation := application.evaluateSupervisorExpense(graph, sessionInfo{}, supervisorExpenseDraft{ID: rowID, Delete: true})
 		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "expense.delete" {
 			t.Fatalf("missing h_rozmare delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
@@ -1102,19 +1102,19 @@ func TestSupervisorExpenseDeletePreflight(t *testing.T) {
 		}
 
 		application, graph, draft := newCoachExpenseFixture(t)
-		created := application.evaluateSupervisorExpense(graph, draft)
+		created := application.evaluateSupervisorExpense(graph, sessionInfo{}, draft)
 		if created.Operation != "expense.create" || created.GlobalStatus != "ALLOW" || len(created.Findings) != 0 {
 			t.Fatalf("create path changed: %+v", created)
 		}
 		rowID := insertCoachExpenseRow(t, application)
 		edit := draft
 		edit.ID = rowID
-		updated := application.evaluateSupervisorExpense(graph, edit)
+		updated := application.evaluateSupervisorExpense(graph, sessionInfo{}, edit)
 		if updated.Operation != "expense.update" || updated.GlobalStatus != "ALLOW" || len(updated.Findings) != 0 {
 			t.Fatalf("update path changed: %+v", updated)
 		}
 		invalid := supervisorExpenseDraft{ID: rowID}
-		guided := application.evaluateSupervisorExpense(graph, invalid)
+		guided := application.evaluateSupervisorExpense(graph, sessionInfo{}, invalid)
 		if guided.Operation != "expense.update" || guided.GlobalStatus != "GUIDE" {
 			t.Fatalf("delete=false update validation changed: %+v", guided)
 		}
@@ -1122,4 +1122,93 @@ func TestSupervisorExpenseDeletePreflight(t *testing.T) {
 			t.Fatalf("delete=false update should still report missing fields: %+v", guided.Findings)
 		}
 	})
+}
+
+func TestSupervisorExpenseAccountsUseCallerSessionTenant(t *testing.T) {
+	application, graph, draft := newCoachExpenseFixture(t)
+	useRealCoachExpenseAccountLookup(t)
+	before := coachExpenseRowCounts(t, application)
+
+	// The production lookup reads the same public tenant registry and financial
+	// workspace state as loadFinancialAccounts. SQLite can host those tables in
+	// an attached public schema, so this exercises the real lookup without a
+	// Postgres dependency. The postgres dialect is needed only for the lookup's
+	// production guard; SQLite accepts the rebound $N placeholders.
+	for _, stmt := range []string{
+		`ATTACH DATABASE ':memory:' AS public`,
+		`CREATE TABLE public.operational_tenants (id INTEGER PRIMARY KEY AUTOINCREMENT, external_company_id INTEGER, company_name TEXT, schema_name TEXT, active INTEGER NOT NULL)`,
+		`CREATE TABLE public.financial_workspace_states (company_id INTEGER PRIMARY KEY, state TEXT NOT NULL)`,
+		`INSERT INTO public.operational_tenants (id, external_company_id, company_name, schema_name, active) VALUES
+			(1, 101, 'Default tenant', 'tenant_default', 1),
+			(2, 202, 'Other tenant', 'tenant_other', 1)`,
+		`INSERT INTO public.financial_workspace_states (company_id, state) VALUES
+			(101, '{"accounts":[{"id":"default-bank","name":"Default bank"}]}'),
+			(202, '{"accounts":[{"id":"other-bank","name":"Other bank"}]}')`,
+	} {
+		if _, err := application.exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	application.defaultSchema = "tenant_default"
+	application.dialect = "postgres"
+
+	for _, tc := range []struct {
+		name       string
+		session    sessionInfo
+		payAccount string
+		wantStatus string
+	}{
+		{
+			name:       "local session schema selects the other tenant",
+			session:    sessionInfo{Schema: "tenant_other"},
+			payAccount: "other-bank",
+			wantStatus: "ALLOW",
+		},
+		{
+			name:       "default tenant account does not leak into another session schema",
+			session:    sessionInfo{Schema: "tenant_other"},
+			payAccount: "default-bank",
+			wantStatus: "GUIDE",
+		},
+		{
+			name:       "portal session company id selects the other tenant",
+			session:    sessionInfo{CompanyID: 202},
+			payAccount: "other-bank",
+			wantStatus: "ALLOW",
+		},
+		{
+			name:       "portal session company id does not see the default tenant workspace",
+			session:    sessionInfo{CompanyID: 202},
+			payAccount: "default-bank",
+			wantStatus: "GUIDE",
+		},
+		{
+			name:       "session company id takes precedence over the schema name",
+			session:    sessionInfo{CompanyID: 202, Schema: "tenant_default"},
+			payAccount: "other-bank",
+			wantStatus: "ALLOW",
+		},
+		{
+			name:       "empty session falls back to the default tenant",
+			session:    sessionInfo{},
+			payAccount: "default-bank",
+			wantStatus: "ALLOW",
+		},
+	} {
+		candidate := draft
+		candidate.PayAccount = tc.payAccount
+		candidate.PayAccountName = ""
+		evaluation := application.evaluateSupervisorExpense(graph, tc.session, candidate)
+		if evaluation.GlobalStatus != tc.wantStatus {
+			t.Fatalf("%s: status=%s want=%s findings=%+v", tc.name, evaluation.GlobalStatus, tc.wantStatus, evaluation.Findings)
+		}
+		if tc.wantStatus == "GUIDE" {
+			finding := requireCoachExpenseReason(t, evaluation, "INVALID_PAY_ACCOUNT")
+			if finding.RuleID != "E-002" || finding.Decision != "GUIDE" {
+				t.Fatalf("%s: account guidance=%+v", tc.name, finding)
+			}
+		}
+	}
+
+	requireCoachExpenseRowsUnchanged(t, application, before)
 }

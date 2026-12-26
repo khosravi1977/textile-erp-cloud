@@ -1,12 +1,12 @@
 {
-  "graph_version": "0.18.0",
-  "generated_at": "2026-12-25T20:30:00Z",
+  "graph_version": "0.19.0",
+  "generated_at": "2026-12-26T21:40:22Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
   "baseline": {
     "repository": "khosravi1977/textile-erp-cloud",
-    "commit": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-    "branch_at_generation": "feat/jojo-complete-coach"
+    "commit": "46e5cc3fe2731ea124d647f595d7e2529a0f7d02",
+    "branch_at_generation": "fix/jojo-strict-remediation"
   },
   "scope": [
     "operational_cycle_go (Go server, React web, offline salon PWA)",
@@ -69,8 +69,8 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 774,
-    "edges": 1307,
+    "nodes": 776,
+    "edges": 1309,
     "by_type": {
       "Domain": 9,
       "Module": 1,
@@ -82,7 +82,7 @@
       "Page": 24,
       "Rule": 71,
       "Evaluator": 17,
-      "ReasonCode": 78,
+      "ReasonCode": 80,
       "Step": 67,
       "State": 25,
       "Gap": 5,
@@ -161,8 +161,8 @@
       "type": "Module",
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
-        "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.18.0",
+        "baseline": "46e5cc3fe2731ea124d647f595d7e2529a0f7d02",
+        "graph_version": "0.19.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3093,7 +3093,7 @@
       "type": "Function",
       "label_fa": "supervisorExpenseWorkspaceAccounts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:75"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:74"
       }
     },
     {
@@ -3101,7 +3101,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorExpense",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:150"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:165"
       }
     },
     {
@@ -3109,7 +3109,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorExpenseDelete",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:358"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:373"
       }
     },
     {
@@ -3117,7 +3117,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorFormula",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:56"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:57"
       }
     },
     {
@@ -3125,7 +3125,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorFormulaDelete",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:175"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:176"
       }
     },
     {
@@ -3133,7 +3133,7 @@
       "type": "Function",
       "label_fa": "supervisorFormulaApplyProbe",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:288"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:289"
       }
     },
     {
@@ -3309,7 +3309,7 @@
       "type": "Function",
       "label_fa": "readSupervisorEditedSalonMaterialStock",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_salon_edit.go:384"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_salon_edit.go:390"
       }
     },
     {
@@ -3317,7 +3317,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorSparePart",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:69"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:74"
       }
     },
     {
@@ -3325,7 +3325,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorSparePartDelete",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:297"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:318"
       }
     },
     {
@@ -3333,7 +3333,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorUser",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_user_coach.go:68"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_user_coach.go:75"
       }
     },
     {
@@ -3341,7 +3341,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorUserDelete",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_user_coach.go:196"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_user_coach.go:212"
       }
     },
     {
@@ -5415,10 +5415,10 @@
       "attrs": {
         "rule_id": "E-003",
         "status": "BACKEND_OBSERVED",
-        "condition_fa": "جمع درصدها ≠100 یا هر درصد ≤0/غیرمتناهی",
+        "condition_fa": "جمع درصدها ≠100 یا درصد منفی/غیرمتناهی (در فرمول سالن هر دو باید >0 باشند)",
         "decision_design": "BACKEND 400",
-        "guidance_fa": "«درصد تار و پود هر دو بزرگ‌تر از صفر و جمعشان دقیقاً ۱۰۰ باشد.»",
-        "evidence": "`main.go:2710-2732`",
+        "guidance_fa": "«درصدها منفی نباشند و جمعشان ۱۰۰ باشد؛ در فرمول سالن هر دو باید بزرگ‌تر از صفر باشند.»",
+        "evidence": "`main.go:2710-2732; machine_formula.go:64-66`",
         "implemented_in_pilot": true
       }
     },
@@ -6410,9 +6410,21 @@
       "attrs": {}
     },
     {
+      "id": "reason:EXISTING_INVENTORY_WILL_UPDATE",
+      "type": "ReasonCode",
+      "label_fa": "EXISTING_INVENTORY_WILL_UPDATE",
+      "attrs": {}
+    },
+    {
       "id": "reason:USERNAME_HAS_SURROUNDING_SPACES",
       "type": "ReasonCode",
       "label_fa": "USERNAME_HAS_SURROUNDING_SPACES",
+      "attrs": {}
+    },
+    {
+      "id": "reason:PASSWORD_REQUIRED",
+      "type": "ReasonCode",
+      "label_fa": "PASSWORD_REQUIRED",
       "attrs": {}
     },
     {
@@ -14573,7 +14585,19 @@
     {
       "from": "rule:E-002",
       "type": "emits_reason",
+      "to": "reason:EXISTING_INVENTORY_WILL_UPDATE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
       "to": "reason:USERNAME_HAS_SURROUNDING_SPACES",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:PASSWORD_REQUIRED",
       "certainty": "HIGH"
     },
     {
@@ -15935,7 +15959,9 @@
         "INVALID_TARIKH_BAZGASHT",
         "DUPLICATE_INVOICE_NO",
         "INVALID_CONDITION_STATUS",
+        "EXISTING_INVENTORY_WILL_UPDATE",
         "USERNAME_HAS_SURROUNDING_SPACES",
+        "PASSWORD_REQUIRED",
         "INVALID_ROLE",
         "DUPLICATE_USERNAME",
         "USER_NOT_FOUND",

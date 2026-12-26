@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   COACH_STATE_KEYS,
   OUTBOX_COACH_RULES,
+  SNAPSHOT_STATUS,
   UNKNOWN_LABEL,
   buildOutboxCoach,
   isReferenceSnapshotStale,
   normalizeCoachCounts,
+  referenceSnapshotStatus,
 } from '../src/ui/outboxCoach.js';
 
 const ZERO = Object.freeze({ pending: 0, sending: 0, rejected: 0, synced: 0, total: 0 });
@@ -22,7 +24,7 @@ function withCounts(patch) {
 
 describe('read-only local Outbox coach model', () => {
   it('keeps an all-zero queue as local idle evidence, never as server success', () => {
-    const coach = buildOutboxCoach({ counts: ZERO, online: true, snapshotStale: false });
+    const coach = buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'fresh' });
 
     expect(coach.complete).toBe(true);
     expect(coach.total).toBe(0);
@@ -32,6 +34,8 @@ describe('read-only local Outbox coach model', () => {
     expect(coach.states.every((state) => state.known && state.count === 0)).toBe(true);
     expect(coach.states.every((state) => state.display === '۰')).toBe(true);
     expect(coach.tone).toBe('idle');
+    expect(coach.snapshotStatus).toBe('fresh');
+    expect(coach.snapshotFresh).toBe(true);
     expect(keysOf(coach)).toEqual(['empty']);
     expect(messageOf(coach, 'empty').text).toContain('حافظهٔ محلی');
     expect(coach.readOnly).toBe(true);
@@ -39,7 +43,7 @@ describe('read-only local Outbox coach model', () => {
   });
 
   it('treats pending rows as queued evidence only, not server acceptance', () => {
-    const coach = buildOutboxCoach({ counts: withCounts({ pending: 2 }) });
+    const coach = buildOutboxCoach({ counts: withCounts({ pending: 2 }), snapshotStatus: 'fresh' });
 
     expect(coach.complete).toBe(true);
     expect(coach.total).toBe(2);
@@ -53,7 +57,7 @@ describe('read-only local Outbox coach model', () => {
   });
 
   it('treats sending rows as an attempt in flight, not accepted records', () => {
-    const coach = buildOutboxCoach({ counts: withCounts({ sending: 3 }) });
+    const coach = buildOutboxCoach({ counts: withCounts({ sending: 3 }), snapshotStatus: 'fresh' });
 
     expect(coach.tone).toBe('warn');
     expect(keysOf(coach)).toEqual(['sending']);
@@ -65,7 +69,7 @@ describe('read-only local Outbox coach model', () => {
   });
 
   it('flags rejected rows for review and resubmit and never as success', () => {
-    const coach = buildOutboxCoach({ counts: withCounts({ rejected: 2 }) });
+    const coach = buildOutboxCoach({ counts: withCounts({ rejected: 2 }), snapshotStatus: 'fresh' });
 
     expect(coach.tone).toBe('danger');
     expect(keysOf(coach)).toEqual(['rejected']);
@@ -79,7 +83,7 @@ describe('read-only local Outbox coach model', () => {
   });
 
   it('counts synced rows only as local synced/receipt evidence, not live server state', () => {
-    const coach = buildOutboxCoach({ counts: withCounts({ synced: 4 }), online: true });
+    const coach = buildOutboxCoach({ counts: withCounts({ synced: 4 }), online: true, snapshotStatus: 'fresh' });
 
     expect(coach.tone).toBe('info');
     expect(coach.total).toBe(4);
@@ -94,7 +98,7 @@ describe('read-only local Outbox coach model', () => {
   });
 
   it('reports every state in a mixed queue and keeps rejected the highest tone', () => {
-    const coach = buildOutboxCoach({ counts: { pending: 1, sending: 2, rejected: 3, synced: 4 } });
+    const coach = buildOutboxCoach({ counts: { pending: 1, sending: 2, rejected: 3, synced: 4 }, snapshotStatus: 'fresh' });
 
     expect(coach.complete).toBe(true);
     expect(coach.total).toBe(10);
@@ -111,7 +115,7 @@ describe('read-only local Outbox coach model', () => {
 
   it('keeps missing counts UNKNOWN instead of turning them into zero', () => {
     for (const counts of [undefined, null, {}, { pending: null, sending: undefined, rejected: NaN, synced: -1 }]) {
-      const coach = buildOutboxCoach({ counts });
+      const coach = buildOutboxCoach({ counts, snapshotStatus: 'fresh' });
 
       expect(coach.complete).toBe(false);
       expect(coach.total).toBeNull();
@@ -131,7 +135,7 @@ describe('read-only local Outbox coach model', () => {
   });
 
   it('marks only the missing states unknown in partial count objects', () => {
-    const coach = buildOutboxCoach({ counts: { pending: 2 } });
+    const coach = buildOutboxCoach({ counts: { pending: 2 }, snapshotStatus: 'fresh' });
 
     expect(coach.complete).toBe(false);
     expect(coach.total).toBeNull();
@@ -149,26 +153,27 @@ describe('read-only local Outbox coach model', () => {
   });
 
   it('never turns offline or stale-snapshot counts into zero or success', () => {
-    const offline = buildOutboxCoach({ counts: ZERO, online: false });
+    const offline = buildOutboxCoach({ counts: ZERO, online: false, snapshotStatus: 'fresh' });
     expect(offline.tone).toBe('warn');
     expect(keysOf(offline)).toContain('offline');
     expect(keysOf(offline)).toContain('empty');
     expect(messageOf(offline, 'offline').text).toContain('آفلاین');
     expect(messageOf(offline, 'offline').text).toContain('تحویل یا پذیرش');
 
-    const stale = buildOutboxCoach({ counts: ZERO, online: true, snapshotStale: true });
+    const stale = buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'stale' });
     expect(stale.tone).toBe('warn');
+    expect(stale.snapshotStatus).toBe('stale');
     expect(keysOf(stale)).toContain('snapshot-stale');
     expect(messageOf(stale, 'snapshot-stale').text).toContain('اطلاعات مرجع قدیمی');
     expect(messageOf(stale, 'snapshot-stale').text).toContain('موفقیت سرور');
 
-    const both = buildOutboxCoach({ counts: withCounts({ synced: 5 }), online: false, snapshotStale: true });
+    const both = buildOutboxCoach({ counts: withCounts({ synced: 5 }), online: false, snapshotStatus: 'stale' });
     expect(both.tone).toBe('warn');
     expect(keysOf(both)).toEqual(expect.arrayContaining(['synced', 'offline', 'snapshot-stale']));
   });
 
   it('states the safety rules without offering any action', () => {
-    const coach = buildOutboxCoach({ counts: ZERO });
+    const coach = buildOutboxCoach({ counts: ZERO, snapshotStatus: 'fresh' });
     const rulesText = coach.rules.map((rule) => rule.text).join(' ');
 
     expect(ruleOf('queued-not-accepted').text).toContain('نه پذیرش سرور');
@@ -201,8 +206,8 @@ describe('read-only local Outbox coach model', () => {
 
   it('is deterministic and leaves its inputs untouched', () => {
     const counts = Object.freeze({ pending: 1, sending: 0, rejected: 2, synced: 3, total: 6 });
-    const first = buildOutboxCoach({ counts, online: true, snapshotStale: false });
-    const second = buildOutboxCoach({ counts, online: true, snapshotStale: false });
+    const first = buildOutboxCoach({ counts, online: true, snapshotStatus: 'fresh' });
+    const second = buildOutboxCoach({ counts, online: true, snapshotStatus: 'fresh' });
 
     expect(second).toEqual(first);
     expect(JSON.stringify(second)).toBe(JSON.stringify(first));
@@ -210,14 +215,95 @@ describe('read-only local Outbox coach model', () => {
     expect(buildOutboxCoach()).toEqual(buildOutboxCoach({ counts: null }));
   });
 
-  it('treats a snapshot object without a usable load time as stale', () => {
+  it('classifies reference-snapshot metadata as fresh, stale, missing or error', () => {
     const now = Date.parse('2026-12-26T10:00:00.000Z');
 
-    expect(isReferenceSnapshotStale(null, now)).toBe(false);
+    expect(referenceSnapshotStatus(null, now)).toBe(SNAPSHOT_STATUS.MISSING);
+    expect(referenceSnapshotStatus(undefined, now)).toBe(SNAPSHOT_STATUS.MISSING);
+    expect(referenceSnapshotStatus({}, now)).toBe(SNAPSHOT_STATUS.STALE);
+    expect(referenceSnapshotStatus({ snapshotLoadedAt: 'not-a-date' }, now)).toBe(SNAPSHOT_STATUS.STALE);
+    expect(referenceSnapshotStatus({ snapshotLoadedAt: new Date(now - 60001).toISOString() }, now, 60000)).toBe(SNAPSHOT_STATUS.STALE);
+    expect(referenceSnapshotStatus({ snapshot_loaded_at: new Date(now).toISOString() }, now, 60000)).toBe(SNAPSHOT_STATUS.FRESH);
+    expect(referenceSnapshotStatus({ snapshotLoadedAt: new Date(now).toISOString() }, now, 60000)).toBe(SNAPSHOT_STATUS.FRESH);
+
+    /* The old boolean helper now treats missing metadata as NOT fresh. */
+    expect(isReferenceSnapshotStale(null, now)).toBe(true);
+    expect(isReferenceSnapshotStale(undefined, now)).toBe(true);
     expect(isReferenceSnapshotStale({}, now)).toBe(true);
     expect(isReferenceSnapshotStale({ snapshotLoadedAt: 'not-a-date' }, now)).toBe(true);
     expect(isReferenceSnapshotStale({ snapshotLoadedAt: new Date(now - 60001).toISOString() }, now, 60000)).toBe(true);
     expect(isReferenceSnapshotStale({ snapshot_loaded_at: new Date(now).toISOString() }, now, 60000)).toBe(false);
+  });
+
+  it('reports absent snapshot metadata as UNKNOWN/warn instead of fresh or idle', () => {
+    const now = Date.parse('2026-12-26T10:00:00.000Z');
+    for (const coach of [
+      buildOutboxCoach({ counts: ZERO, online: true }),
+      buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'missing' }),
+      buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: undefined }),
+      buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'something-unrecognized' }),
+    ]) {
+      expect(coach.snapshotStatus).toBe('missing');
+      expect(coach.snapshotFresh).toBe(false);
+      expect(coach.snapshot.fresh).toBe(false);
+      expect(coach.snapshot.unknown).toBe(true);
+      expect(coach.tone).toBe('warn');
+      expect(coach.tone).not.toBe('idle');
+      expect(keysOf(coach)).toContain('snapshot-missing');
+      expect(keysOf(coach)).not.toContain('snapshot-stale');
+      const message = messageOf(coach, 'snapshot-missing');
+      expect(message.tone).toBe('warn');
+      expect(message.text).toContain('UNKNOWN');
+      expect(message.text).toContain('نامعلوم');
+      expect(message.text).toContain('تازه بودن');
+    }
+
+    /* Even the legacy boolean path must warn when the old helper saw no metadata. */
+    const legacy = buildOutboxCoach({
+      counts: ZERO,
+      online: true,
+      snapshotStale: isReferenceSnapshotStale(null, now),
+    });
+    expect(legacy.snapshotFresh).toBe(false);
+    expect(legacy.tone).toBe('warn');
+    expect(legacy.tone).not.toBe('idle');
+  });
+
+  it('reports unreadable snapshot metadata as UNKNOWN/warn and keeps it distinct from missing', () => {
+    const coach = buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'error' });
+
+    expect(coach.snapshotStatus).toBe('error');
+    expect(coach.snapshotFresh).toBe(false);
+    expect(coach.snapshot.stale).toBe(false);
+    expect(coach.snapshot.unknown).toBe(true);
+    expect(coach.tone).toBe('warn');
+    expect(coach.tone).not.toBe('idle');
+    expect(keysOf(coach)).toContain('snapshot-error');
+    expect(keysOf(coach)).not.toContain('snapshot-missing');
+    expect(keysOf(coach)).not.toContain('snapshot-stale');
+    const message = messageOf(coach, 'snapshot-error');
+    expect(message.tone).toBe('warn');
+    expect(message.text).toContain('UNKNOWN');
+    expect(message.text).toContain('نامعلوم');
+    expect(message.text).toContain('خواندن');
+    expect(message.text).toContain('تازه بودن');
+  });
+
+  it('keeps fresh, stale, missing and error snapshot states distinct', () => {
+    const tones = {};
+    for (const status of ['fresh', 'stale', 'missing', 'error']) {
+      const coach = buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: status });
+      tones[status] = coach.tone;
+      expect(coach.snapshotStatus).toBe(status);
+      expect(coach.snapshot.status).toBe(status);
+      expect(coach.snapshot.fresh).toBe(status === 'fresh');
+    }
+
+    expect(tones).toEqual({ fresh: 'idle', stale: 'warn', missing: 'warn', error: 'warn' });
+    expect(keysOf(buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'fresh' }))).toEqual(['empty']);
+    expect(keysOf(buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'stale' }))).toContain('snapshot-stale');
+    expect(keysOf(buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'missing' }))).toContain('snapshot-missing');
+    expect(keysOf(buildOutboxCoach({ counts: ZERO, online: true, snapshotStatus: 'error' }))).toContain('snapshot-error');
   });
 });
 
@@ -226,8 +312,13 @@ describe('Outbox coach panel wiring', () => {
     const appSource = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
     expect(appSource).toContain('data-role="outbox-coach-slot"');
     expect(appSource).toContain("from './outboxCoachView.js'");
-    expect(appSource).toMatch(/outboxCoach\.update\(\s*buildOutboxCoach\(\{\s*counts,/);
-    expect(appSource).toContain('snapshotStale: isReferenceSnapshotStale(');
+    expect(appSource).toMatch(/outboxCoach\.update\(\s*buildOutboxCoach\(\{\s*counts,\s*online,\s*snapshotStatus,/);
+    expect(appSource).toContain('referenceSnapshotStatus(snapshot, Date.now(), staleMs)');
+    expect(appSource).toContain('SNAPSHOT_STATUS.ERROR');
+    expect(appSource).toContain("state: 'loaded'");
+    expect(appSource).toContain("state: 'missing'");
+    expect(appSource).toContain("state: 'error'");
+    expect(appSource).not.toContain('snapshotStale: isReferenceSnapshotStale(');
     expect(appSource).toContain('در صف: نامعلوم');
   });
 
@@ -238,6 +329,7 @@ describe('Outbox coach panel wiring', () => {
     expect(viewSource).toContain('outbox-coach-count-');
     expect(viewSource).toContain('outbox-coach-messages');
     expect(viewSource).toContain('outbox-coach-rules');
+    expect(viewSource).toContain('element.dataset.snapshotStatus');
     expect(viewSource).not.toMatch(/addEventListener|<button|onclick|\.click\s*\(/);
   });
 });
