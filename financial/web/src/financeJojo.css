@@ -249,6 +249,12 @@
 .jojo-answer-block ul { margin: 0; padding-inline-start: 1.15rem; line-height: 1.9; }
 .jojo-answer-warnings { border-inline-start: 2px solid #c69645; padding-inline-start: 0.65rem; }
 .jojo-answer-explanation { border-inline-start: 2px solid #4a85c7; padding-inline-start: 0.65rem; }
+.jojo-lookup-card { border: 1px solid #2b4b69; border-radius: 0.7rem; padding: 0.6rem 0.75rem; background: #0d2236; }
+.jojo-answer-block .jojo-lookup-list { display: grid; gap: 0.45rem; margin: 0.35rem 0 0; padding: 0; list-style: none; line-height: 1.7; }
+.jojo-lookup-item { border-top: 1px solid #223d57; padding-top: 0.45rem; }
+.jojo-lookup-item:first-child { border-top: 0; padding-top: 0; }
+.jojo-lookup-primary { color: #eaf5ff; font-size: 0.8rem; }
+.jojo-lookup-detail { color: #a9c0dc; font-size: 0.73rem; margin-top: 0.12rem; }
 .jojo-finding { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem; margin-bottom: 0.28rem; }
 .jojo-severity { border-radius: 999px; padding: 0.08rem 0.45rem; font-size: 0.68rem; white-space: nowrap; }
 .jojo-severity-critical { background: #542832; color: #ffd6dd; }
