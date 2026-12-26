@@ -263,9 +263,9 @@ function customerPaymentSchedule(finance) {
 
     const personPlan = finance.paymentPlans?.[customer] || legacyPlan;
 
-    const expected_cash = customerInvoices.reduce((s, x) => { const plan = personPlan || x.paymentTerms || { cashPercent: 30 }; return s + Math.round(Math.max(0, invoiceDebt(x)) * Number(plan.cashPercent ?? 30) / 100); }, 0);
+    const expected_cash = customerInvoices.reduce((s, x) => { const plan = personPlan || x.paymentTerms || { cashPercent: 30 }; return s + Math.round(invoiceDebt(x) * Number(plan.cashPercent ?? 30) / 100); }, 0);
 
-    const expected_check = customerInvoices.reduce((s, x) => { const plan = personPlan || x.paymentTerms || { checkPercent: 70 }; return s + Math.round(Math.max(0, invoiceDebt(x)) * Number(plan.checkPercent ?? 70) / 100); }, 0);
+    const expected_check = customerInvoices.reduce((s, x) => { const plan = personPlan || x.paymentTerms || { checkPercent: 70 }; return s + Math.round(invoiceDebt(x) * Number(plan.checkPercent ?? 70) / 100); }, 0);
 
     const latest = customerInvoices.slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).pop();
 
