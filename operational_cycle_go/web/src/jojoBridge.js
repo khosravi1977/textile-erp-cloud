@@ -54,6 +54,27 @@ export function emitJojoOutcome(endpointOrSurface, action) {
   return true;
 }
 
+// JoJo's CTA leaves the current tab by unmounting ActiveTab. The app shell
+// exposes no per-form dirty flag, so every live form tab (including the ones
+// whose drafts are not persisted) may hold an unsaved draft. Informational
+// tabs are read-only, and a same-tab CTA never discards anything.
+export const JOJO_LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'consumption', 'formulas', 'out-invoice', 'expenses', 'spare-parts', 'machinery-services', 'v-kh-moto', 'users', 'initial'];
+
+export const JOJO_DRAFT_NAVIGATION_WARNING_FA = 'جوجو: با تغییر تب، پیش‌نویس ذخیره‌نشدهٔ فرم فعلی ممکن است از بین برود. آیا ادامه می‌دهید؟';
+
+export function shouldConfirmDraftNavigation(currentTab, destinationTab, liveTabs = JOJO_LIVE_TABS) {
+  const from = typeof currentTab === 'string' ? currentTab : '';
+  const to = typeof destinationTab === 'string' ? destinationTab : '';
+  if (!from || !to || from === to) return false;
+  return Array.isArray(liveTabs) && liveTabs.includes(from);
+}
+
+export function confirmJojoDraftNavigation(currentTab, destinationTab, liveTabs = JOJO_LIVE_TABS) {
+  if (!shouldConfirmDraftNavigation(currentTab, destinationTab, liveTabs)) return true;
+  if (typeof window === 'undefined' || typeof window.confirm !== 'function') return false;
+  return Boolean(window.confirm(JOJO_DRAFT_NAVIGATION_WARNING_FA));
+}
+
 const JOJO_DELETE_SURFACES = ['expenses', 'spare-parts', 'v-kh-moto', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'machinery-services', 'chelle', 'gere', 'nakh-salon', 'salon', 'formulas', 'out-invoice', 'users', 'initial', 'waste'];
 
 // Runs JoJo's read-only delete preflight for the supported CRUD surfaces.

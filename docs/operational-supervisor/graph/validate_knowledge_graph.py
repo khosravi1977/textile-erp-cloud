@@ -20,7 +20,7 @@ def fail(message: str) -> None:
 
 
 graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
-if graph.get("graph_version") != "0.20.0":
+if graph.get("graph_version") != "0.21.0":
     fail("unexpected graph_version")
 if graph.get("language") != "fa":
     fail("language must be fa")
@@ -159,7 +159,7 @@ if source_groups["server_production_go"] != 51:
     fail("server production file count wrong")
 if source_groups["web_react_source"] != 19:
     fail("web source file count wrong")
-if sum(int(row["lines"]) for row in rows) != 42778:
+if sum(int(row["lines"]) for row in rows) != 42804:
     fail("manifest line total wrong")
 for row in rows:
     path = REPO / row["path"]

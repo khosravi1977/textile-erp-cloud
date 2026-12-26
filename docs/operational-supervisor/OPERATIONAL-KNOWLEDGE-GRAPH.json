@@ -1,12 +1,12 @@
 {
-  "graph_version": "0.20.0",
-  "generated_at": "2026-12-26T22:24:05Z",
+  "graph_version": "0.21.0",
+  "generated_at": "2026-12-26T22:48:37Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
   "baseline": {
     "repository": "khosravi1977/textile-erp-cloud",
-    "commit": "19223283f9a41e28e9da03e9cc0192b52b2712c9",
-    "branch_at_generation": "feat/jojo-info-tabs-scan"
+    "commit": "bfbce3cc343a0b45a2c0fe036733d7d0de592679",
+    "branch_at_generation": "fix/jojo-draft-navigation-guard"
   },
   "scope": [
     "operational_cycle_go (Go server, React web, offline salon PWA)",
@@ -161,8 +161,8 @@
       "type": "Module",
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
-        "baseline": "19223283f9a41e28e9da03e9cc0192b52b2712c9",
-        "graph_version": "0.20.0",
+        "baseline": "bfbce3cc343a0b45a2c0fe036733d7d0de592679",
+        "graph_version": "0.21.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
