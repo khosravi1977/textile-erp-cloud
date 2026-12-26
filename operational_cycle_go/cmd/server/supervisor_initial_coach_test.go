@@ -89,31 +89,39 @@ func requireCoachInitialDoneStepsHaveEvidence(t *testing.T, evaluation superviso
 	}
 }
 
-func requireCoachInitialEditUnknown(t *testing.T, graph *supervisorgraph.Graph, evaluation supervisorEvaluation) {
+func requireCoachInitialEditAllowed(t *testing.T, evaluation supervisorEvaluation, kind string, editID int64, oldName, name string) {
 	t.Helper()
-	if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" {
-		t.Fatalf("editing draft should be UNKNOWN: %+v", evaluation)
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("ready rename draft should be ALLOW without findings: %+v", evaluation)
 	}
-	if len(evaluation.Findings) != 1 {
-		t.Fatalf("editing draft should have one explicit finding: %+v", evaluation.Findings)
+	if evaluation.Operation != "basic_data.update" || evaluation.Surface != "initial" ||
+		evaluation.EvaluatorID != "evaluator:coach-initial" || evaluation.WorkflowID != "W-S01" ||
+		evaluation.Mode != "coach-readonly" {
+		t.Fatalf("rename coach metadata/operation is not the initial update evaluation: %+v", evaluation)
 	}
-	finding := requireCoachInitialFinding(t, graph, evaluation, "PILOT-EDIT-001")
-	if finding.Decision != "UNKNOWN" || finding.ReasonCode != "EDIT_NOT_SUPPORTED" || strings.TrimSpace(finding.Message) == "" {
-		t.Fatalf("editing finding should be UNKNOWN/EDIT_NOT_SUPPORTED: %+v", finding)
+	if got, want := coachInitialStepStates(evaluation), "done,done,done,current"; got != want {
+		t.Fatalf("rename step states=%s, want %s: %+v", got, want, evaluation.Steps)
 	}
-	if _, ok := coachFindingByRule(evaluation, "G-002"); ok {
-		t.Fatalf("editing draft must not report a database fact error: %+v", evaluation.Findings)
-	}
-	if _, ok := coachFindingByRule(evaluation, "E-002"); ok {
-		t.Fatalf("editing draft must not be graded as incomplete: %+v", evaluation.Findings)
-	}
-	if got, want := coachInitialStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
-		t.Fatalf("editing step states=%s want %s: %+v", got, want, evaluation.Steps)
-	}
-	for _, step := range evaluation.Steps {
-		if step.State == "done" || strings.TrimSpace(step.Evidence) != "" {
-			t.Fatalf("editing draft must not verify any step: %+v", step)
+	requireCoachInitialDoneStepsHaveEvidence(t, evaluation)
+	fields := coachInitialStep(t, evaluation, "draft_fields")
+	for _, want := range []string{"fields=complete", "kind=" + kind, "name=" + name, fmt.Sprintf("edit_id=%d", editID)} {
+		if !strings.Contains(fields.Evidence, want) {
+			t.Fatalf("rename draft_fields evidence %q should contain %q", fields.Evidence, want)
 		}
+	}
+	unique := coachInitialStep(t, evaluation, "name_unique")
+	for _, want := range []string{"kind=" + kind, fmt.Sprintf("edit_id=%d", editID), "old_name=" + oldName, "name=" + name, "unique=true"} {
+		if !strings.Contains(unique.Evidence, want) {
+			t.Fatalf("rename name_unique evidence %q should contain %q", unique.Evidence, want)
+		}
+	}
+	for _, want := range []string{"نام", "مرتبط", "cascade", "سرور"} {
+		if !strings.Contains(evaluation.Summary, want) {
+			t.Fatalf("ALLOW rename summary %q should carry the related-record caution (%q)", evaluation.Summary, want)
+		}
+	}
+	if _, ok := coachFindingByRule(evaluation, "PILOT-EDIT-001"); ok {
+		t.Fatalf("supported rename must not be reported as unsupported: %+v", evaluation.Findings)
 	}
 }
 
@@ -474,47 +482,403 @@ func TestSupervisorInitialGuidesArchivedDuplicateWithoutRestoringIt(t *testing.T
 	}
 }
 
-func TestSupervisorInitialEditingIsUnknownWithoutReadingDatabase(t *testing.T) {
+func TestSupervisorInitialEditRenamesWithoutWriting(t *testing.T) {
+	application, graph := newCoachInitialFixture(t)
+	const oldName = "مشتری قدیمی آزمایش ویرایش جوجو"
+	const newName = "مشتری جدید آزمایش ویرایش جوجو"
+	result, err := application.exec(`INSERT INTO mosh_name (name_mosh) VALUES (?)`, oldName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	editID, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := coachInitialRowCounts(t, application)
+
+	draft := supervisorInitialDraft{
+		Kind: " customers ", Name: "  " + newName + " \t", EditingID: editID, OriginalName: oldName,
+	}
+	evaluation := application.evaluateSupervisorInitial(graph, draft)
+	requireCoachInitialEditAllowed(t, evaluation, "customers", editID, oldName, newName)
+
+	// original_name is only the edit marker. basic()'s PUT ignores it, so a
+	// stale label from the opened form cannot change which id is updated or
+	// block an otherwise valid rename.
+	stale := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+		Kind: "customers", Name: newName, EditingID: editID, OriginalName: "نام قدیمی نادرست",
+	})
+	requireCoachInitialEditAllowed(t, stale, "customers", editID, oldName, newName)
+
+	// The collision query excludes the row's own id, so saving the current
+	// name is the handler's accepted no-op.
+	noop := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+		Kind: "customers", Name: " " + oldName + " ", EditingID: editID, OriginalName: oldName,
+	})
+	requireCoachInitialEditAllowed(t, noop, "customers", editID, oldName, oldName)
+
+	requireCoachInitialRowsUnchanged(t, application, before)
+	var storedName string
+	if err := application.queryRow(`SELECT name_mosh FROM mosh_name WHERE id_mosh_name=?`, editID).Scan(&storedName); err != nil {
+		t.Fatal(err)
+	}
+	if storedName != oldName {
+		t.Fatalf("rename evaluator changed the row name: got %q want %q", storedName, oldName)
+	}
+	var oldCount, newCount int
+	if err := application.queryRow(`SELECT COUNT(*) FROM mosh_name WHERE name_mosh=?`, oldName).Scan(&oldCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.queryRow(`SELECT COUNT(*) FROM mosh_name WHERE name_mosh=?`, newName).Scan(&newCount); err != nil {
+		t.Fatal(err)
+	}
+	if oldCount != 1 || newCount != 0 {
+		t.Fatalf("rename evaluator wrote/cascaded names: old=%d new=%d", oldCount, newCount)
+	}
+}
+
+func TestSupervisorInitialEditAcceptsEveryKindOfferedByBasicData(t *testing.T) {
+	application, graph := newCoachInitialFixture(t)
+	kinds := []string{
+		"customers", "yarns", "fabrics", "warpers", "beams", "tiers", "operators",
+		"drivers", "costs", "weavers", "serviceTypes", "spareParts", "labelHeaders",
+	}
+	type editFixture struct {
+		kind, oldName, newName string
+		id                     int64
+	}
+	fixtures := make([]editFixture, 0, len(kinds))
+	for _, kind := range kinds {
+		table, idCol, nameCol, ok := basicMap(kind)
+		if !ok {
+			t.Fatalf("kind %q is offered by App.jsx but unknown to basicMap", kind)
+		}
+		oldName := "مورد قدیمی ویرایش جوجو-" + kind
+		newName := "مورد جدید ویرایش جوجو-" + kind
+		id := insertCoachLookup(t, application, table, idCol, nameCol, oldName)
+		fixtures = append(fixtures, editFixture{kind: kind, oldName: oldName, newName: newName, id: id})
+	}
+	before := coachInitialRowCounts(t, application)
+
+	for _, fixture := range fixtures {
+		table, idCol, nameCol, _ := basicMap(fixture.kind)
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: fixture.kind, Name: " " + fixture.newName + " ", EditingID: fixture.id, OriginalName: fixture.oldName,
+		})
+		requireCoachInitialEditAllowed(t, evaluation, fixture.kind, fixture.id, fixture.oldName, fixture.newName)
+
+		var stored string
+		query := fmt.Sprintf("SELECT %s FROM %s WHERE %s=?", quoteIdent(nameCol), quoteIdent(table), quoteIdent(idCol))
+		if err := application.queryRow(query, fixture.id).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored != fixture.oldName {
+			t.Fatalf("rename evaluator changed %s row %d: got %q want %q", fixture.kind, fixture.id, stored, fixture.oldName)
+		}
+	}
+	requireCoachInitialRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorInitialEditGuidesMissingOrArchivedRow(t *testing.T) {
+	t.Run("missing row", func(t *testing.T) {
+		application, graph := newCoachInitialFixture(t)
+		const missingID int64 = 987654321
+		before := coachInitialRowCounts(t, application)
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: "customers", Name: "نام آزاد برای ردیف ناموجود جوجو", EditingID: missingID, OriginalName: "نام قبلی ردیف ناموجود",
+		})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.update" {
+			t.Fatalf("missing edit row should be a GUIDE update: %+v", evaluation)
+		}
+		if len(evaluation.Findings) != 1 {
+			t.Fatalf("missing edit row should have one finding: %+v", evaluation.Findings)
+		}
+		finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", missingID)) {
+			t.Fatalf("missing edit row finding=%+v", finding)
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "initial" || finding.NextAction.Field != "editing_id" {
+			t.Fatalf("missing edit row guidance should point at refreshing the initial list: %+v", finding.NextAction)
+		}
+		if finding.Numbers == nil || finding.Numbers["edit_id"] != float64(missingID) {
+			t.Fatalf("missing edit row should retain the checked id as a number: %+v", finding.Numbers)
+		}
+		if got, want := coachInitialStepStates(evaluation), "done,done,current,remaining"; got != want {
+			t.Fatalf("missing edit row step states=%s, want %s: %+v", got, want, evaluation.Steps)
+		}
+		if unique := coachInitialStep(t, evaluation, "name_unique"); unique.State != "current" || strings.TrimSpace(unique.Evidence) != "" {
+			t.Fatalf("missing edit row must not be marked unique: %+v", unique)
+		}
+		requireCoachInitialDoneStepsHaveEvidence(t, evaluation)
+		requireCoachInitialRowsUnchanged(t, application, before)
+	})
+
+	t.Run("archived row", func(t *testing.T) {
+		application, graph := newCoachInitialFixture(t)
+		const archivedName = "مشتری بایگانی‌شدهٔ در حال ویرایش جوجو"
+		result, err := application.exec(`INSERT INTO mosh_name (name_mosh, is_active) VALUES (?, 0)`, archivedName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		editID, err := result.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := coachInitialRowCounts(t, application)
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: "customers", Name: "نام جدید برای ردیف بایگانی‌شدهٔ جوجو", EditingID: editID, OriginalName: archivedName,
+		})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.update" || len(evaluation.Findings) != 1 {
+			t.Fatalf("archived edit row should be a GUIDE update with one finding: %+v", evaluation)
+		}
+		finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" {
+			t.Fatalf("archived edit row finding=%+v", finding)
+		}
+		if got, want := coachInitialStepStates(evaluation), "done,done,current,remaining"; got != want {
+			t.Fatalf("archived edit row step states=%s, want %s: %+v", got, want, evaluation.Steps)
+		}
+		requireCoachInitialRowsUnchanged(t, application, before)
+		var storedName string
+		var active int
+		if err := application.queryRow(`SELECT name_mosh, is_active FROM mosh_name WHERE id_mosh_name=?`, editID).Scan(&storedName, &active); err != nil {
+			t.Fatal(err)
+		}
+		if storedName != archivedName || active != 0 {
+			t.Fatalf("archived edit row was changed/restored: name=%q active=%d", storedName, active)
+		}
+	})
+}
+
+func TestSupervisorInitialEditGuidesIncompleteDraft(t *testing.T) {
 	cases := []struct {
-		name  string
-		draft supervisorInitialDraft
+		name        string
+		draft       supervisorInitialDraft
+		wantMissing string
 	}{
-		{"editing id", supervisorInitialDraft{Kind: "customers", Name: "مشتری جدید جوجو", EditingID: 42}},
-		{"original name", supervisorInitialDraft{Kind: "customers", Name: "مشتری جدید جوجو", OriginalName: "مشتری قدیمی جوجو"}},
-		{"both edit markers", supervisorInitialDraft{Kind: "customers", Name: "مشتری جدید جوجو", EditingID: 9, OriginalName: "مشتری قدیمی جوجو"}},
-		{"editing id without fields", supervisorInitialDraft{EditingID: 3}},
-		{"original name without fields", supervisorInitialDraft{OriginalName: "نام قدیمی جوجو"}},
+		{"missing name", supervisorInitialDraft{Kind: "customers", EditingID: 7, OriginalName: "نام قدیمی جوجو"}, "نام"},
+		{"missing kind", supervisorInitialDraft{Name: "مشتری جدید جوجو", EditingID: 7, OriginalName: "نام قدیمی جوجو"}, "نوع اطلاعات اولیه"},
+		{"editing id without kind or name", supervisorInitialDraft{EditingID: 3}, "نوع اطلاعات اولیه، نام"},
+		{"original name without editing id", supervisorInitialDraft{Kind: "customers", Name: "مشتری جدید جوجو", OriginalName: "نام قدیمی جوجو"}, "شناسهٔ گزینه برای ویرایش"},
+		{"original name only", supervisorInitialDraft{OriginalName: "نام قدیمی جوجو"}, "نوع اطلاعات اولیه، شناسهٔ گزینه برای ویرایش، نام"},
+		{"negative editing id with original name", supervisorInitialDraft{Kind: "customers", Name: "مشتری جدید جوجو", EditingID: -2, OriginalName: "نام قدیمی جوجو"}, "شناسهٔ گزینه برای ویرایش"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			application, graph := newCoachInitialFixture(t)
 			before := coachInitialRowCounts(t, application)
 			evaluation := application.evaluateSupervisorInitial(graph, tc.draft)
-			requireCoachInitialEditUnknown(t, graph, evaluation)
+			if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.update" || len(evaluation.Findings) != 1 {
+				t.Fatalf("incomplete edit draft should be a GUIDE update with one finding: %+v", evaluation)
+			}
+			finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "DRAFT_INCOMPLETE" ||
+				!strings.Contains(finding.Message, "ویرایش نام") || !strings.Contains(finding.Message, tc.wantMissing) {
+				t.Fatalf("incomplete edit finding %+v should name %q", finding, tc.wantMissing)
+			}
+			if finding.NextAction == nil || finding.NextAction.Tab != "initial" || finding.NextAction.Field != "form" {
+				t.Fatalf("incomplete edit guidance should point at the initial form: %+v", finding.NextAction)
+			}
+			if got, want := coachInitialStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+				t.Fatalf("incomplete edit step states=%s, want %s: %+v", got, want, evaluation.Steps)
+			}
+			for _, step := range evaluation.Steps {
+				if step.State == "done" || strings.TrimSpace(step.Evidence) != "" {
+					t.Fatalf("an incomplete edit must not verify any step: %+v", step)
+				}
+			}
 			requireCoachInitialRowsUnchanged(t, application, before)
 		})
 	}
 
-	t.Run("edit with closed database", func(t *testing.T) {
+	t.Run("original name only does not read a closed database", func(t *testing.T) {
 		application, graph := newCoachInitialFixture(t)
 		if err := application.db.Close(); err != nil {
 			t.Fatal(err)
 		}
 		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
-			Kind: "customers", Name: "مشتری جدید جوجو", EditingID: 42,
+			Kind: "customers", Name: "مشتری جدید بدون شناسهٔ ویرایش", OriginalName: "نام قدیمی بدون شناسه",
 		})
-		requireCoachInitialEditUnknown(t, graph, evaluation)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.update" || len(evaluation.Findings) != 1 {
+			t.Fatalf("original_name-only draft should be incomplete without a database read: %+v", evaluation)
+		}
+		finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "DRAFT_INCOMPLETE" ||
+			!strings.Contains(finding.Message, "شناسهٔ گزینه برای ویرایش") {
+			t.Fatalf("original_name-only draft should ask for an editing id: %+v", finding)
+		}
+		if _, ok := coachFindingByRule(evaluation, "G-002"); ok {
+			t.Fatalf("original_name-only draft must not reach or report a database read: %+v", evaluation.Findings)
+		}
+	})
+}
+
+func TestSupervisorInitialEditGuidesInvalidKind(t *testing.T) {
+	application, graph := newCoachInitialFixture(t)
+	before := coachInitialRowCounts(t, application)
+	for _, kind := range []string{"unknown", "Customers", "customer", "customers/yarns", "service_types"} {
+		t.Run(kind, func(t *testing.T) {
+			evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+				Kind: kind, Name: "مشتری جدید برای نوع نامعتبر جوجو", EditingID: 777, OriginalName: "نام قدیمی جوجو",
+			})
+			if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.update" || len(evaluation.Findings) != 1 {
+				t.Fatalf("invalid edit kind %q should be a GUIDE update with one finding: %+v", kind, evaluation)
+			}
+			finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "INVALID_KIND" {
+				t.Fatalf("invalid edit kind %q finding=%+v", kind, finding)
+			}
+			if finding.NextAction == nil || finding.NextAction.Tab != "initial" || finding.NextAction.Field != "kind" {
+				t.Fatalf("invalid edit kind guidance should point at the kind field: %+v", finding.NextAction)
+			}
+			if got, want := coachInitialStepStates(evaluation), "done,current,remaining,remaining"; got != want {
+				t.Fatalf("invalid edit kind step states=%s, want %s: %+v", got, want, evaluation.Steps)
+			}
+			fields := coachInitialStep(t, evaluation, "draft_fields")
+			if fields.State != "done" || !strings.Contains(fields.Evidence, "fields=complete") ||
+				!strings.Contains(fields.Evidence, "edit_id=777") || !strings.Contains(fields.Evidence, "name=مشتری جدید برای نوع نامعتبر جوجو") {
+				t.Fatalf("invalid edit draft_fields should record the edit id and trimmed fields: %+v", fields)
+			}
+			kindStep := coachInitialStep(t, evaluation, "kind_valid")
+			if kindStep.State != "current" || strings.TrimSpace(kindStep.Evidence) != "" {
+				t.Fatalf("invalid edit kind must not be marked valid: %+v", kindStep)
+			}
+			requireCoachInitialDoneStepsHaveEvidence(t, evaluation)
+		})
+	}
+	requireCoachInitialRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorInitialEditGuidesDuplicateNameExcludingCurrent(t *testing.T) {
+	application, graph := newCoachInitialFixture(t)
+	const targetName = "مشتری هدف بررسی تداخل نام جوجو"
+	const otherName = "مشتری دیگر با نام تکراری جوجو"
+	const archivedOtherName = "مشتری تکراری بایگانی‌شدهٔ جوجو"
+	const otherKindName = "نام آزاد همین نوع اما ثبت‌شده در نخ جوجو"
+	targetID := insertCoachLookup(t, application, "mosh_name", "id_mosh_name", "name_mosh", targetName)
+	insertCoachLookup(t, application, "mosh_name", "id_mosh_name", "name_mosh", otherName)
+	if _, err := application.exec(`INSERT INTO mosh_name (name_mosh, is_active) VALUES (?, 0)`, archivedOtherName); err != nil {
+		t.Fatal(err)
+	}
+	insertCoachLookup(t, application, "nakh_name", "id_nakh_name", "name_nakh_name", otherKindName)
+	before := coachInitialRowCounts(t, application)
+
+	for _, tc := range []struct {
+		name      string
+		draftName string
+	}{
+		{"active other row", "  " + otherName + " \t"},
+		{"archived other row", archivedOtherName},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+				Kind: "customers", Name: tc.draftName, EditingID: targetID, OriginalName: targetName,
+			})
+			if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.update" || len(evaluation.Findings) != 1 {
+				t.Fatalf("colliding edit name should be a GUIDE update with one finding: %+v", evaluation)
+			}
+			finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+			candidate := strings.TrimSpace(tc.draftName)
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "DUPLICATE_NAME" || !strings.Contains(finding.Message, candidate) {
+				t.Fatalf("colliding edit name finding=%+v", finding)
+			}
+			if finding.NextAction == nil || finding.NextAction.Tab != "initial" || finding.NextAction.Field != "name" {
+				t.Fatalf("colliding edit guidance should point at the name field: %+v", finding.NextAction)
+			}
+			if got, want := coachInitialStepStates(evaluation), "done,done,current,remaining"; got != want {
+				t.Fatalf("colliding edit step states=%s, want %s: %+v", got, want, evaluation.Steps)
+			}
+			if unique := coachInitialStep(t, evaluation, "name_unique"); unique.State != "current" || strings.TrimSpace(unique.Evidence) != "" {
+				t.Fatalf("colliding edit name must not be marked unique: %+v", unique)
+			}
+			requireCoachInitialDoneStepsHaveEvidence(t, evaluation)
+		})
+	}
+
+	// Excluding the current id mirrors PUT: a same-name no-op is not a
+	// collision with itself.
+	sameName := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+		Kind: "customers", Name: " " + targetName + " ", EditingID: targetID, OriginalName: targetName,
+	})
+	requireCoachInitialEditAllowed(t, sameName, "customers", targetID, targetName, targetName)
+
+	// Collision is per kind: a name used in nakh_name is free in mosh_name.
+	otherKind := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+		Kind: "customers", Name: otherKindName, EditingID: targetID, OriginalName: targetName,
+	})
+	requireCoachInitialEditAllowed(t, otherKind, "customers", targetID, targetName, otherKindName)
+
+	// PUT checks the other-row collision before it looks up the edited row.
+	// This missing id with a colliding name is therefore the same GUIDE as the
+	// handler's earlier 409, not NOT_FOUND.
+	const missingID int64 = 987654322
+	missingCollision := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+		Kind: "customers", Name: " " + otherName + " ", EditingID: missingID, OriginalName: targetName,
+	})
+	if !missingCollision.Success || missingCollision.GlobalStatus != "GUIDE" || len(missingCollision.Findings) != 1 {
+		t.Fatalf("missing-id collision should be one GUIDE finding: %+v", missingCollision)
+	}
+	collision := requireCoachInitialFinding(t, graph, missingCollision, "E-002")
+	if collision.Decision != "GUIDE" || collision.ReasonCode != "DUPLICATE_NAME" {
+		t.Fatalf("PUT checks the name collision before row existence; got=%+v", collision)
+	}
+
+	requireCoachInitialRowsUnchanged(t, application, before)
+	var storedTarget, storedOther string
+	var archivedActive int
+	if err := application.queryRow(`SELECT name_mosh FROM mosh_name WHERE id_mosh_name=?`, targetID).Scan(&storedTarget); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.queryRow(`SELECT name_mosh FROM mosh_name WHERE name_mosh=?`, otherName).Scan(&storedOther); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.queryRow(`SELECT is_active FROM mosh_name WHERE name_mosh=?`, archivedOtherName).Scan(&archivedActive); err != nil {
+		t.Fatal(err)
+	}
+	if storedTarget != targetName || storedOther != otherName || archivedActive != 0 {
+		t.Fatalf("edit collision checks changed rows: target=%q other=%q archived_active=%d", storedTarget, storedOther, archivedActive)
+	}
+}
+
+func TestSupervisorInitialEditDatabaseErrorsBecomeUnknown(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, graph := newCoachInitialFixture(t)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: "customers", Name: "مشتری جدید با پایگاه دادهٔ بسته", EditingID: 42, OriginalName: "مشتری قدیمی جوجو",
+		})
+		requireCoachInitialUnknown(t, graph, evaluation)
+		if evaluation.Operation != "basic_data.update" {
+			t.Fatalf("closed-database edit should retain update operation: %+v", evaluation)
+		}
+		if got, want := coachInitialStepStates(evaluation), "done,done,current,remaining"; got != want {
+			t.Fatalf("closed-database edit step states=%s, want %s: %+v", got, want, evaluation.Steps)
+		}
+		requireCoachInitialDoneStepsHaveEvidence(t, evaluation)
+		if unique := coachInitialStep(t, evaluation, "name_unique"); unique.State != "current" || strings.TrimSpace(unique.Evidence) != "" {
+			t.Fatalf("unreadable edit name must not be marked unique: %+v", unique)
+		}
 	})
 
-	t.Run("original name with closed database", func(t *testing.T) {
+	t.Run("missing customers table", func(t *testing.T) {
 		application, graph := newCoachInitialFixture(t)
-		if err := application.db.Close(); err != nil {
+		if _, err := application.exec(`DROP TABLE mosh_name`); err != nil {
 			t.Fatal(err)
 		}
 		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
-			Kind: "customers", Name: "مشتری جدید جوجو", OriginalName: "مشتری قدیمی جوجو",
+			Kind: "customers", Name: "مشتری جدید بدون جدول", EditingID: 42, OriginalName: "مشتری قدیمی جوجو",
 		})
-		requireCoachInitialEditUnknown(t, graph, evaluation)
+		requireCoachInitialUnknown(t, graph, evaluation)
+		if evaluation.Operation != "basic_data.update" {
+			t.Fatalf("missing-table edit should retain update operation: %+v", evaluation)
+		}
+		if got, want := coachInitialStepStates(evaluation), "done,done,current,remaining"; got != want {
+			t.Fatalf("missing-table edit step states=%s, want %s: %+v", got, want, evaluation.Steps)
+		}
+		requireCoachInitialDoneStepsHaveEvidence(t, evaluation)
 	})
 }
 

@@ -20,7 +20,7 @@ def fail(message: str) -> None:
 
 
 graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
-if graph.get("graph_version") != "0.10.0":
+if graph.get("graph_version") != "0.11.0":
     fail("unexpected graph_version")
 if graph.get("language") != "fa":
     fail("language must be fa")
@@ -106,7 +106,7 @@ for rule in by_type("Rule"):
         fail("rule without domain: " + rid)
 if not any(e["to"] == "evaluator:salon-state" and e["type"] == "active_in_pilot" for e in edges):
     fail("no implemented rule linked to salon evaluator")
-if len([e for e in edges if e["type"] == "active_in_pilot"]) != 81:
+if len([e for e in edges if e["type"] == "active_in_pilot"]) != 82:
     fail("implemented rule layer incomplete")
 for surface, page, evaluator_id in (
     ("chelle", "chelle", "evaluator:coach-chel"),
@@ -159,7 +159,7 @@ if source_groups["server_production_go"] != 45:
     fail("server production file count wrong")
 if source_groups["web_react_source"] != 18:
     fail("web source file count wrong")
-if sum(int(row["lines"]) for row in rows) != 38115:
+if sum(int(row["lines"]) for row in rows) != 38419:
     fail("manifest line total wrong")
 for row in rows:
     path = REPO / row["path"]

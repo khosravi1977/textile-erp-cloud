@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -25,25 +26,86 @@ type supervisorYarnOutDraft struct {
 }
 
 // evaluateSupervisorYarnOut explains the checks nakhKhor runs before it
-// accepts a new yarn-out row: required fields, destination warper|other, valid
+// accepts a yarn-out row: required fields, destination warper|other, valid
 // owner/yarn/warper lookups, and enough warehouse balance for the exact
 // (owner_mosh, hambaft, nakh_name) dimension. Every query runs inside a
 // read-only transaction and only issues SELECTs. The writable nakhKhor handler
 // stays the sole authority for the final save.
 //
-// Editing an existing row is reported as UNKNOWN (PILOT-EDIT-001) because the
-// read-only coach does not evaluate replacement of an existing balance row.
+// Editing (id or editing_id > 0) uses the same field rules and first checks
+// that the nakh_khor row nakhKhor() would UPDATE still exists. The handler
+// switches to its UPDATE branch on id > 0 and answers 404 when no row matches;
+// editing_id is the draft-only marker the form bridge may send, so it is only
+// a fallback when id is absent. A missing row is GUIDE E-002 (NOT_FOUND).
+//
+// The handler's edit-time balance guard is mirrored exactly: it reads
+// warehouseYarnBalance(new owner, new hambaft, new yarn, id, 0), whose outbound
+// query excludes the edited row by id. For a same-key edit that exclusion puts
+// the row's old weight back (the reversal); for a key change the new bucket is
+// measured without the old row and the old bucket only gains stock because an
+// outbound is removed. A new weight above that available amount + 0.001 is
+// GUIDE A-002 (WAREHOUSE_SHORTAGE). Every read error becomes G-002 UNKNOWN.
+// Only SELECTs run; nothing is written.
+//
 // A-004 and A-005 are advisory catalog context for yarn-out in the graph and
 // are not emitted directly here.
 func (a *app) evaluateSupervisorYarnOut(graph *supervisorgraph.Graph, draft supervisorYarnOutDraft) supervisorEvaluation {
-	evaluation, _ := newSupervisorCoachEvaluation(graph, "yarn-out", "yarn_out.create")
-	if draft.ID > 0 || draft.EditingID > 0 {
-		addSupervisorFinding(&evaluation, supervisorSalonNumber{
-			RuleID: "PILOT-EDIT-001", Decision: "UNKNOWN", ReasonCode: "EDIT_NOT_SUPPORTED",
-			Message: "راهنمای زنده فعلاً فقط برای ثبت خروج نخ جدید است؛ برای ویرایش از اعتبارسنجی خود فرم و سرور استفاده کن.",
-		})
-		finishSupervisorEvaluation(&evaluation)
-		return evaluation
+	// nakhKhor() switches to its UPDATE branch on id > 0 and reads only `id`
+	// from the POST body; editing_id is the draft-only marker the form bridge
+	// sends. Prefer id (the handler's choice) and fall back to editing_id so
+	// both draft shapes an evaluate caller can send resolve the same target.
+	editID := draft.ID
+	if editID <= 0 {
+		editID = draft.EditingID
+	}
+	operation := "yarn_out.create"
+	if editID > 0 {
+		operation = "yarn_out.update"
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "yarn-out", operation)
+
+	var tx *sql.Tx
+	var oldWeight float64
+	var oldHambaft, oldOwner, oldMosh, oldNakh, oldDestination string
+	if editID > 0 {
+		var err error
+		tx, err = a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن رکورد خروج نخ در حال ویرایش انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		defer tx.Rollback()
+
+		// The handler's UPDATE ... WHERE id_nakh_khor=? affects no row for a
+		// missing id and answers 404. This SELECT checks the same condition and
+		// reads the old values (owner is the handler's effective owner) without
+		// changing the row.
+		err = txQueryRow(a.dialect, tx,
+			`SELECT ABS(COALESCE(w_vor_nakh_khor,0)),
+			        COALESCE(hambaft_nakh_khor,''),
+			        COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor),
+			        COALESCE(moshname_nakh_khor,''),
+			        COALESCE(nakh_name_nakh_khor,''),
+			        COALESCE(destination_type_nakh_khor,'warper')
+			   FROM nakh_khor WHERE id_nakh_khor=?`, editID).
+			Scan(&oldWeight, &oldHambaft, &oldOwner, &oldMosh, &oldNakh, &oldDestination)
+		switch {
+		case err == nil:
+		case errors.Is(err, sql.ErrNoRows):
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+				Message:    fmt.Sprintf("رکورد خروج نخ در حال ویرایش با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره برای ویرایش انتخاب کن.", editID),
+				Numbers:    map[string]float64{"edit_id": float64(editID)},
+				NextAction: &supervisorNext{Tab: "yarn-out", Label: "تازه‌سازی فهرست خروج نخ", Field: "id"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		default:
+			addSupervisorUnknown(&evaluation, "خواندن رکورد خروج نخ در حال ویرایش انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
 	}
 
 	// Normalise exactly like nakhKhor: trim names, fold digit forms in hambaft,
@@ -98,16 +160,23 @@ func (a *app) evaluateSupervisorYarnOut(graph *supervisorgraph.Graph, draft supe
 		finishSupervisorEvaluation(&evaluation)
 		return evaluation
 	}
-	setSupervisorStep(&evaluation, "draft_fields", "done",
-		fmt.Sprintf("fields=complete destination=%s weight=%.3f", destination, draft.Weight))
-
-	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن اطلاعات پایه و موجودی انبار خروج نخ انجام نشد؛ نتیجه نامعلوم است.")
-		finishSupervisorEvaluation(&evaluation)
-		return evaluation
+	draftEvidence := fmt.Sprintf("fields=complete destination=%s weight=%.3f", destination, draft.Weight)
+	if editID > 0 {
+		draftEvidence = fmt.Sprintf("edit_id=%d exists=true old_weight=%.3f old_hambaft=%s old_owner=%s old_mosh=%s old_nakh=%s old_destination=%s ",
+			editID, oldWeight, oldHambaft, oldOwner, oldMosh, oldNakh, oldDestination) + draftEvidence
 	}
-	defer tx.Rollback()
+	setSupervisorStep(&evaluation, "draft_fields", "done", draftEvidence)
+
+	if tx == nil {
+		var err error
+		tx, err = a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن اطلاعات پایه و موجودی انبار خروج نخ انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		defer tx.Rollback()
+	}
 
 	var ownerExists, yarnExists int64
 	if err := txQueryRow(a.dialect, tx,
@@ -149,13 +218,22 @@ func (a *app) evaluateSupervisorYarnOut(graph *supervisorgraph.Graph, draft supe
 			return evaluation
 		}
 	}
-	setSupervisorStep(&evaluation, "owner_yarn", "done",
-		fmt.Sprintf("owner=%s yarn=%s destination=%s", owner, nakh, destination))
+	// Whether the stored row already sits in the new balance bucket. This is
+	// literal equality, like the handler's outbound query; it only explains
+	// the evidence below and never changes the handler-equivalent guard.
+	sameKey := editID > 0 && oldOwner == owner && oldHambaft == hambaft && oldNakh == nakh
+	ownerYarnEvidence := fmt.Sprintf("owner=%s yarn=%s destination=%s", owner, nakh, destination)
+	if editID > 0 {
+		ownerYarnEvidence += fmt.Sprintf(" same_key=%t", sameKey)
+	}
+	setSupervisorStep(&evaluation, "owner_yarn", "done", ownerYarnEvidence)
 
 	// Same warehouse balance as warehouseYarnBalance, but read through the
 	// read-only transaction so a query error is reported as UNKNOWN instead of
-	// being silently treated as a zero balance. The draft is always a new row
-	// here, so the excluded id stays zero and every existing movement counts.
+	// being silently treated as a zero balance. For an edit the new bucket is
+	// measured with the edited row excluded from outbound, exactly like
+	// nakhKhor()'s warehouseYarnBalance(..., p.ID, 0); for a create editID is
+	// zero and every existing movement counts.
 	var inbound, outbound, salonNet float64
 	if err := txQueryRow(a.dialect, tx,
 		`SELECT COALESCE(SUM(w_vor_nakh_vor),0) FROM nakh_vor
@@ -168,7 +246,7 @@ func (a *app) evaluateSupervisorYarnOut(graph *supervisorgraph.Graph, draft supe
 	if err := txQueryRow(a.dialect, tx,
 		`SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
 			WHERE COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=? AND id_nakh_khor<>?`,
-		owner, hambaft, nakh, draft.ID).Scan(&outbound); err != nil {
+		owner, hambaft, nakh, editID).Scan(&outbound); err != nil {
 		addSupervisorUnknown(&evaluation, "خواندن خروج نخ‌های ثبت‌شدهٔ انبار انجام نشد؛ نتیجه نامعلوم است.")
 		finishSupervisorEvaluation(&evaluation)
 		return evaluation
@@ -184,23 +262,31 @@ func (a *app) evaluateSupervisorYarnOut(graph *supervisorgraph.Graph, draft supe
 	available := inbound - outbound - salonNet
 	if draft.Weight > available+0.001 {
 		deficit := math.Max(0, draft.Weight-available)
+		numbers := map[string]float64{
+			"required": draft.Weight, "requested": draft.Weight,
+			"available": available, "deficit": deficit,
+			"inbound": inbound, "outbound": outbound, "salon_net": salonNet,
+		}
+		if editID > 0 {
+			numbers["edit_id"] = float64(editID)
+			numbers["old_weight"] = oldWeight
+		}
 		addSupervisorFinding(&evaluation, supervisorSalonNumber{
 			RuleID: "A-002", Decision: "GUIDE", ReasonCode: "WAREHOUSE_SHORTAGE",
 			Message: fmt.Sprintf("موجودی انبار این نخ کافی نیست؛ موجودی قابل خروج %s کیلوگرم، نیاز %s کیلوگرم و کسری %s کیلوگرم است.",
 				supervisorFormatKg(available), supervisorFormatKg(draft.Weight), supervisorFormatKg(deficit)),
-			Numbers: map[string]float64{
-				"required": draft.Weight, "requested": draft.Weight,
-				"available": available, "deficit": deficit,
-				"inbound": inbound, "outbound": outbound, "salon_net": salonNet,
-			},
+			Numbers:    numbers,
 			NextAction: &supervisorNext{Tab: "yarn-out", Label: "بازبینی موجودی انبار و وزن خروج", Field: "weight"},
 		})
 		finishSupervisorEvaluation(&evaluation)
 		return evaluation
 	}
-	setSupervisorStep(&evaluation, "stock", "done",
-		fmt.Sprintf("inbound=%.3f outbound=%.3f salon_net=%.3f available=%.3f required=%.3f",
-			inbound, outbound, salonNet, available, draft.Weight))
+	stockEvidence := fmt.Sprintf("inbound=%.3f outbound=%.3f salon_net=%.3f available=%.3f required=%.3f",
+		inbound, outbound, salonNet, available, draft.Weight)
+	if editID > 0 {
+		stockEvidence = fmt.Sprintf("edit_id=%d same_key=%t old_weight=%.3f ", editID, sameKey, oldWeight) + stockEvidence
+	}
+	setSupervisorStep(&evaluation, "stock", "done", stockEvidence)
 	finishSupervisorEvaluation(&evaluation)
 	return evaluation
 }
