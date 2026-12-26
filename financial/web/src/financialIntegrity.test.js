@@ -81,3 +81,12 @@ test('aging buckets use distinct 31-60 and 61-90 labels', () => {
   assert.ok(labels.includes('سررسید گذشته ۶۱ تا ۹۰ روز'));
   assert.equal(new Set(labels).size, labels.length);
 });
+
+test('an invoice overpayment reduces net receivables into a customer credit balance', () => {
+  const health = buildFinancialHealthAccurate({
+    invoices: [{ date: '2026-08-01', total: 1000, costAmount: 400, payments: [{ type: 'cash', amount: 1200 }], customer: 'A', item: 'پارچه' }],
+    incomingInvoices: [], yarnOutInvoices: [], expenses: [], openingBalances: [], ownedInventory: [], accounts: [{ id: 'cash', opening: 0 }], movements: [{ accountId: 'cash', amount: 1200, direction: 'in', transactionType: 'customer_receipt' }], payableDocs: [], receivableDocs: [],
+  }, new Date('2026-08-18T00:00:00Z'));
+  assert.equal(health.receivables, -200);
+  assert.equal(health.currentAssets, 1000);
+});
