@@ -247,3 +247,33 @@ test('finance JoJo renders a structured open-cheque list from a named query', as
   await expect(dialog).toContainText('سررسید: 1404/12/11');
   await expect(dialog).toContainText('این فهرست استعلام بانکی نیست.');
 });
+
+test('clicking the unassigned balance fills an empty settlement amount without saving', async ({ page }) => {
+  const mock = await fixture(page);
+  const row = { id_f_khor: 'op-test-1', shom_f_khor: 'OP-TEST-1', tarikh_f_khor: '1405/10/05', mosh_f_khor: 'مشتری آزمایشی', kala_name: 'پارچه آزمایشی', metr_salon: 1, w_salon: 2 };
+  await page.route('**/api/operational/out-invoices**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: [row] }) }));
+  await page.goto('/?page=invoices');
+  await expect(page.getByRole('heading', { name: /ثبت و تعيين تکليف فاکتور/ })).toBeVisible();
+  const balances = page.getByRole('button', { name: /مانده تعيين نشده/ });
+  let amounts = page.getByPlaceholder('مبلغ', { exact: true });
+  await expect(balances).toContainText('۵۰۰٬۰۰۰ ریال');
+  await expect(amounts).toHaveValue('');
+
+  await balances.click();
+  await expect(amounts).toHaveValue('500000');
+  await expect(amounts).toBeFocused();
+  await expect(amounts).toHaveAttribute('id', /^settlement-amount-/);
+  await expect(balances).toBeDisabled();
+  await expect(balances).toContainText('۰ ریال');
+
+  await amounts.fill('100000');
+  await expect(balances).toBeEnabled();
+  await expect(balances).toContainText('۴۰۰٬۰۰۰ ریال');
+  await balances.click();
+  amounts = page.getByPlaceholder('مبلغ', { exact: true });
+  await expect(amounts).toHaveCount(2);
+  await expect(amounts.nth(1)).toHaveValue('400000');
+  await expect(amounts.nth(1)).toBeFocused();
+  await expect(balances).toBeDisabled();
+  expect(mock.requests.filter(request => request.method !== 'GET')).toHaveLength(0);
+});
