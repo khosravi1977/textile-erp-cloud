@@ -72,6 +72,12 @@ func (h *APIHandler) WorkspaceRoot(w http.ResponseWriter, r *http.Request) {
 			RespondError(w, http.StatusBadRequest, "Invalid workspace payload")
 			return
 		}
+		// Without a revision the save would be an unconditional last-writer-
+		// wins overwrite; every client must participate in optimistic locking.
+		if request.Revision == nil {
+			RespondError(w, http.StatusBadRequest, "Workspace revision is required")
+			return
+		}
 		state, checksum, err := validateWorkspaceState(request.State)
 		if err != nil {
 			log.Printf("workspace PUT rejected payload company=%d user=%d: %s", requestctx.CompanyID(r.Context()), requestctx.UserID(r.Context()), err.Error())

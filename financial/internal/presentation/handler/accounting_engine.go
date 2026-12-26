@@ -266,7 +266,7 @@ func validateWorkspaceAccountingChanges(oldState, newState map[string]any) error
 			changed[key] = rows
 		}
 	}
-	if err := validateAccountingUniqueness(newState); err != nil {
+	if err := validateAccountingUniqueness(oldState, newState); err != nil {
 		return err
 	}
 	return validateWorkspaceAccounting(changed)
@@ -280,32 +280,6 @@ func accountingRowIdentity(key string, row map[string]any, index int) string {
 	return key + ":" + identity
 }
 
-func validateAccountingUniqueness(state map[string]any) error {
-	for _, key := range []string{"invoices", "incomingInvoices", "yarnOutInvoices"} {
-		seen := map[string]bool{}
-		for index, row := range rowsFrom(state, key) {
-			identity := accountingRowIdentity(key, row, index)
-			if seen[identity] {
-				return fmt.Errorf("شناسه تکراری در %s: %s", key, identity)
-			}
-			seen[identity] = true
-		}
-	}
-	for _, key := range []string{"receivableDocs", "payableDocs"} {
-		seen := map[string]bool{}
-		for _, row := range rowsFrom(state, key) {
-			checkNo := strings.TrimSpace(stringValue(row["checkNo"]))
-			if checkNo == "" {
-				continue
-			}
-			if seen[checkNo] {
-				return fmt.Errorf("شماره چک %s در یک دفتر تکراری است", checkNo)
-			}
-			seen[checkNo] = true
-		}
-	}
-	return nil
-}
 
 func requireBusinessRow(row map[string]any, id, label, amountKey string, textKeys ...string) error {
 	if strings.TrimSpace(id) == "" {
