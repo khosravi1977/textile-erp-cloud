@@ -16,7 +16,7 @@ import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPo
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
 import JoJoHost from './JoJoHost.jsx';
-import { draftFromBasicDataForm, draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
+import { draftFromBasicDataForm, draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge, emitJojoOutcome } from './jojoBridge.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -1633,7 +1633,7 @@ function Salon({ lookups, notify, refreshLookups, onJojoContext, salonDraft, onS
 
     try {
 
-      await api('/salon', { method: 'POST', body: { ...form, chelle_id: Number(form.chelle_id || 0), formula_confirmed: true } });
+      await api('/salon', { method: 'POST', body: { ...form, chelle_id: Number(form.chelle_id || 0), formula_confirmed: true } }); emitJojoOutcome('salon', editing ? 'update' : 'create');
 
       notify(editing ? 'طاقه ویرایش شد' : 'طاقه ثبت شد');
 
@@ -1706,7 +1706,7 @@ function Salon({ lookups, notify, refreshLookups, onJojoContext, salonDraft, onS
 
   };
 
-  const del = async (id) => { try { await api(`/salon/${id}`, { method: 'DELETE' }); await load(); notify('طاقه حذف شد'); } catch (err) { notify(err?.message || 'حذف طاقه انجام نشد'); } };
+  const del = async (id) => { try { await api(`/salon/${id}`, { method: 'DELETE' }); emitJojoOutcome('salon', 'delete'); await load(); notify('طاقه حذف شد'); } catch (err) { notify(err?.message || 'حذف طاقه انجام نشد'); } };
 
 
 
@@ -2544,14 +2544,14 @@ function ConsumptionPro({ onJojoContext }) {
   };
   const saveWaste = async () => {
     if (!form.machine || !form.shom_chelle || !(Number(form.weight) > 0) || !String(form.reason || '').trim()) { notify('ماشین، چله، وزن و علت ضایعات را کامل وارد کنید'); return; }
-    try { await api('/production-waste', { method: 'POST', body: form }); notify(editing ? 'ضایعات ویرایش شد' : 'ضایعات ثبت شد'); setForm({ machine: '', shom_chelle: '', chelle_id: '', waste_type: 'tar', weight: '', reason: '', description: '', corrective_action: '' }); setEditing(false); await load(); } catch (err) { notify(err?.message || 'ثبت ضایعات انجام نشد'); }
+    try { await api('/production-waste', { method: 'POST', body: form }); emitJojoOutcome('waste', editing ? 'update' : 'create'); notify(editing ? 'ضایعات ویرایش شد' : 'ضایعات ثبت شد'); setForm({ machine: '', shom_chelle: '', chelle_id: '', waste_type: 'tar', weight: '', reason: '', description: '', corrective_action: '' }); setEditing(false); await load(); } catch (err) { notify(err?.message || 'ثبت ضایعات انجام نشد'); }
   };
   const editWaste = row => {
     setForm({ id: row.id, machine: row.machine || '', shom_chelle: row.shom_chelle || '', chelle_id: row.chelle_id || '', waste_type: row.waste_type || 'tar', weight: Number(row.weight || 0), reason: row.reason || '', description: row.description || '', corrective_action: row.corrective_action || '' });
     setEditing(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const deleteWaste = async id => { try { await api(`/production-waste/${id}`, { method: 'DELETE' }); await load(); } catch (err) { notify(err?.message || 'حذف ضایعات انجام نشد'); } };
+  const deleteWaste = async id => { try { await api(`/production-waste/${id}`, { method: 'DELETE' }); emitJojoOutcome('waste', 'delete'); await load(); } catch (err) { notify(err?.message || 'حذف ضایعات انجام نشد'); } };
 
   const activeRows = rows.map(r => ({ machine: r.machine, shom_chelle: r.shom_chelle, chelle_weight: r.chelle_weight, pod_assigned: r.pod_assigned, tar_used: r.tar_used, pod_used: r.pod_used, tar_remaining: r.tar_remaining, pod_remaining: r.pod_remaining, actual_waste: r.actual_waste, total_weight: r.total_weight, remaining: r.remaining, remaining_percent: r.remaining_percent, material_shortage: r.material_shortage, tarikh: r.tarikh }));
 
@@ -3085,7 +3085,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups, onJojoContext }) {
 
     const invoiceNo = typeof row === 'object' ? (row.invoice_no || row.id) : row;
 
-    try { await api(`/out-invoice/${encodeURIComponent(invoiceNo)}`, { method: 'DELETE' }); await load(); notify('فاکتور خروج حذف شد'); } catch (err) { notify(err?.message || 'حذف فاکتور خروج انجام نشد'); }
+    try { await api(`/out-invoice/${encodeURIComponent(invoiceNo)}`, { method: 'DELETE' }); emitJojoOutcome('out-invoice', 'delete'); await load(); notify('فاکتور خروج حذف شد'); } catch (err) { notify(err?.message || 'حذف فاکتور خروج انجام نشد'); }
 
   };
 
@@ -3186,7 +3186,7 @@ function OutInvoicePro({ lookups, notify, refreshLookups, onJojoContext }) {
     setSaving(true); setSaveError('');
     try {
       await api('/out-invoice', { method: 'POST', body: { invoice_no: form.invoice_no, sanad_no: form.sanad_no, customer: form.customer, kala: form.kala, items: form.items.map(x => String(x.id)), old_invoice_no: form.old_invoice_no, loading_session_token: loadingSession?.token || '' } });
-      const wasEditing = editing;
+      const wasEditing = editing; emitJojoOutcome('out-invoice', wasEditing ? 'update' : 'create');
       setLoadingSession(null); setLoadingQr(''); setMobilePanelOpen(false); setMobileItems([]); mobileCountRef.current = 0; mobileIdsRef.current = new Set();
       setForm({ invoice_no: '', sanad_no: '', customer: '', kala: '', taghe_code: '', items: [], old_invoice_no: '' });
       setEditing(false);
@@ -4029,7 +4029,7 @@ function UsersManager({ notify, onJojoContext }) {
 
   const save = async () => {
 
-    await api('/users', { method: 'POST', body: form });
+    await api('/users', { method: 'POST', body: form }); emitJojoOutcome('users', 'create');
 
     setForm({ username: '', password: '', role: 'operator' });
 
@@ -4041,7 +4041,7 @@ function UsersManager({ notify, onJojoContext }) {
 
   const toggle = async (id) => { await api(`/users/${id}/toggle`, { method: 'POST' }); await load(); notify('وضعیت کاربر تغییر کرد'); };
 
-  const del = async (id) => { await api(`/users/${id}`, { method: 'DELETE' }); await load(); notify('کاربر حذف شد'); };
+  const del = async (id) => { await api(`/users/${id}`, { method: 'DELETE' }); emitJojoOutcome('users', 'delete'); await load(); notify('کاربر حذف شد'); };
 
   const loadAccess = async (user) => {
 
@@ -4173,7 +4173,7 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
     if (prepared === false) return;
     setBusy(true);
     try {
-      const saved = await api(endpoint, { method: 'POST', body: prepared || form });
+      const saved = await api(endpoint, { method: 'POST', body: prepared || form }); emitJojoOutcome(endpoint, editing ? 'update' : 'create');
       setForm(empty);
       setEditing(false);
       await load();
@@ -4189,7 +4189,7 @@ function CrudPage({ title, endpoint, empty, renderForm, columns, notify, afterSa
 
   const del = async (id) => {
 
-    try { await api(`${endpoint}/${id}`, { method: 'DELETE' }); await load(); afterSave && afterSave(); notify('رکورد حذف شد'); } catch (err) { notify(err?.message || 'حذف رکورد انجام نشد'); }
+    try { await api(`${endpoint}/${id}`, { method: 'DELETE' }); emitJojoOutcome(endpoint, 'delete'); await load(); afterSave && afterSave(); notify('رکورد حذف شد'); } catch (err) { notify(err?.message || 'حذف رکورد انجام نشد'); }
 
   };
 
@@ -4570,7 +4570,7 @@ async function quickAddBasic(kind, refreshLookups, notify, applyValue, valueMode
   const name = entered.trim();
   if (!name) return;
   try {
-    await api(`/basic/${kind}`, { method: 'POST', body: { name } });
+    await api(`/basic/${kind}`, { method: 'POST', body: { name } }); emitJojoOutcome('initial', 'create');
     const fresh = refreshLookups ? await refreshLookups() : null;
     const items = fresh?.[kind] || [];
     const found = items.find(x => String(x?.name ?? '').trim() === name);

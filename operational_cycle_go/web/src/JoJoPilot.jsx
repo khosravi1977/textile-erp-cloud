@@ -42,6 +42,7 @@ const LIVE_TITLES = {
 };
 const SURFACE_BY_TAB = { consumption: 'waste' };
 function liveSurfaceForTab(tab) { return SURFACE_BY_TAB[tab] || tab; }
+const LIVE_SURFACES = LIVE_TABS.map(liveSurfaceForTab);
 
 function toneOf(status) {
   return STATUS_TONE[status] || 'unknown';
@@ -90,6 +91,44 @@ function rememberEvaluation(tab, evaluation) {
   return memory;
 }
 
+const OUTCOME_KEY = 'jojo-coach-outcome-v1';
+const OUTCOME_LABELS = { create: 'ثبت', update: 'ویرایش', delete: 'حذف' };
+
+function readOutcomeMemory(surface) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(OUTCOME_KEY) || '{}');
+    const saved = all && typeof all === 'object' && !Array.isArray(all) ? all[surface] : null;
+    if (!saved || !OUTCOME_LABELS[saved.action] || typeof saved.at !== 'string' || Number.isNaN(new Date(saved.at).getTime())) return null;
+    return { action: saved.action, at: saved.at };
+  } catch {
+    return null;
+  }
+}
+
+function rememberOutcome(surface, action) {
+  if (!OUTCOME_LABELS[action]) return null;
+  const memory = { action, at: new Date().toISOString() };
+  try {
+    let all = {};
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(OUTCOME_KEY) || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.keys(parsed).forEach((key) => {
+          const item = parsed[key];
+          if (item && OUTCOME_LABELS[item.action] && typeof item.at === 'string') all[key] = { action: item.action, at: item.at };
+        });
+      }
+    } catch {
+      all = {};
+    }
+    all[surface] = memory;
+    window.localStorage.setItem(OUTCOME_KEY, JSON.stringify(all));
+  } catch {
+    // Browser storage may be unavailable in privacy mode; the in-tab footnote still updates.
+  }
+  return memory;
+}
+
 function JoJoStepList({ steps }) {
   if (!Array.isArray(steps) || steps.length === 0) return null;
   return (
@@ -132,6 +171,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const [evaluationState, setEvaluationState] = useState({ loading: false, evaluation: null, error: '' });
   const [guideRetry, setGuideRetry] = useState(0);
   const [memory, setMemory] = useState(null);
+  const [outcome, setOutcome] = useState(null);
   const [question, setQuestion] = useState('');
   const [searchState, setSearchState] = useState({ loading: false, results: null, error: '' });
   const closeRef = useRef(null);
@@ -141,6 +181,21 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const contextKey = context && context.surface === evaluationSurface ? JSON.stringify(context) : '';
 
   useEffect(() => { setMemory(readEvaluationMemory(tab)); }, [tab]);
+  useEffect(() => {
+    const saved = readOutcomeMemory(evaluationSurface);
+    setOutcome(saved ? { surface: evaluationSurface, ...saved } : null);
+  }, [evaluationSurface]);
+
+  useEffect(() => {
+    const onOutcome = (event) => {
+      const detail = event && event.detail;
+      if (!detail || !LIVE_SURFACES.includes(detail.surface) || !OUTCOME_LABELS[detail.action]) return;
+      const saved = rememberOutcome(detail.surface, detail.action);
+      if (saved && detail.surface === evaluationSurface) setOutcome({ surface: detail.surface, ...saved });
+    };
+    window.addEventListener('jojo:outcome', onOutcome);
+    return () => window.removeEventListener('jojo:outcome', onOutcome);
+  }, [evaluationSurface]);
 
   useEffect(() => {
     searchSeqRef.current += 1;
@@ -329,6 +384,11 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
                   {!evaluation && !evaluationState.loading && !evaluationState.error && memory && (
                     <p className="jojo-footnote">
                       آخرین ارزیابی این سطح در حافظهٔ این مرورگر: {STATUS_LABELS[memory.status] || 'نامعلوم'} · {memory.workflow_id || '—'} · {formatAsOf(memory.as_of) || 'زمان نامعلوم'}
+                    </p>
+                  )}
+                  {outcome && outcome.surface === evaluationSurface && (
+                    <p className="jojo-footnote">
+                      آخرین اقدام موفق این تب: {OUTCOME_LABELS[outcome.action]} · ساعت {formatAsOf(outcome.at) || 'نامعلوم'}
                     </p>
                   )}
                 </section>

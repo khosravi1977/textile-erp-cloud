@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { draftFromBasicDataForm } from './jojoBridge.js';
+import { draftFromBasicDataForm, emitJojoOutcome } from './jojoBridge.js';
 
 export default function BasicDataManager({ basicDefs, lookups, refresh, notify, request, onJojoContext }) {
   const [values, setValues] = useState({});
@@ -12,7 +12,7 @@ export default function BasicDataManager({ basicDefs, lookups, refresh, notify, 
 
   const add = async (kind) => {
     try {
-      await request(`/basic/${kind}`, { method: 'POST', body: { name: values[kind] || '' } });
+      await request(`/basic/${kind}`, { method: 'POST', body: { name: values[kind] || '' } }); emitJojoOutcome('initial', 'create');
       setValues(current => ({ ...current, [kind]: '' }));
       await refresh();
       notify('اطلاعات اولیه ثبت شد');
@@ -29,7 +29,7 @@ export default function BasicDataManager({ basicDefs, lookups, refresh, notify, 
       return;
     }
     try {
-      await request(`/basic/${kind}`, { method: 'PUT', body: { id: Number(item.id), name } });
+      await request(`/basic/${kind}`, { method: 'PUT', body: { id: Number(item.id), name } }); emitJojoOutcome('initial', 'update');
       setEditValues(current => {
         const next = { ...current };
         delete next[key];
@@ -45,7 +45,7 @@ export default function BasicDataManager({ basicDefs, lookups, refresh, notify, 
   const remove = async (kind, item) => {
     if (!window.confirm(`«${item.name}» از فهرست حذف شود؟ این گزینه بایگانی می‌شود و سوابق قبلی حفظ می‌شوند.`)) return;
     try {
-      await request(`/basic/${kind}`, { method: 'DELETE', body: { id: Number(item.id) } });
+      await request(`/basic/${kind}`, { method: 'DELETE', body: { id: Number(item.id) } }); emitJojoOutcome('initial', 'delete');
       await refresh();
       notify('گزینه از فهرست انتخاب بایگانی شد؛ سوابق محفوظ‌اند');
     } catch (err) {
