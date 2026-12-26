@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.4.0",
+  "graph_version": "0.5.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,21 +69,21 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 674,
-    "edges": 1220,
+    "nodes": 704,
+    "edges": 1263,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 248,
+      "Function": 252,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
-      "Evaluator": 11,
-      "ReasonCode": 44,
-      "Step": 43,
+      "Evaluator": 14,
+      "ReasonCode": 55,
+      "Step": 55,
       "State": 25,
       "Gap": 5,
       "Risk": 8
@@ -97,7 +97,7 @@
     "workflows_total": 27,
     "workflows_core": 18,
     "rule_catalog": 70,
-    "implemented_rule_ids": 32,
+    "implemented_rule_ids": 34,
     "gaps": 5,
     "risks": 8
   },
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.4.0",
+        "graph_version": "0.5.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3045,7 +3045,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorChelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:203"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:224"
       }
     },
     {
@@ -3053,7 +3053,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorGere",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:340"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:361"
       }
     },
     {
@@ -3061,7 +3061,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorNakhSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:480"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:501"
       }
     },
     {
@@ -3070,6 +3070,22 @@
       "label_fa": "evaluateSupervisorEmptyBeam",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_empty_beam_coach.go:35"
+      }
+    },
+    {
+      "id": "function:supervisorExpenseWorkspaceAccounts",
+      "type": "Function",
+      "label_fa": "supervisorExpenseWorkspaceAccounts",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:65"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorExpense",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorExpense",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:135"
       }
     },
     {
@@ -3086,6 +3102,14 @@
       "label_fa": "supervisorFormulaApplyProbe",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:158"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorMachineryService",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorMachineryService",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_machinery_service_coach.go:54"
       }
     },
     {
@@ -3110,6 +3134,14 @@
       "label_fa": "supervisorCanAccessTab",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:352"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorSparePart",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorSparePart",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:61"
       }
     },
     {
@@ -5537,7 +5569,7 @@
         "decision_design": "DELETE مستقیم `h_rozmare` مجاز است؛ ریسک core/workspace در Issue #141",
         "guidance_fa": "WARN: «حذف هزینه می‌تواند رکورد مالی یتیم بگذارد؛ پیش از حذف با حسابدار بررسی کن.»",
         "evidence": "`main.go:3695-3702`؛ Issue #141",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5551,7 +5583,7 @@
         "decision_design": "نقش/tenant از نشست؛ جوجو عملیاتی اختیار مالی ندارد",
         "guidance_fa": "«این صفحه مالی است؛ در نسخهٔ اول جوجو فقط رابط عملیات را هدایت می‌کند.»",
         "evidence": "`docs/architecture/VIORA-INTELLIGENCE-CONTRACT.md:26-31`؛ router مالی",
-        "implemented_in_pilot": false
+        "implemented_in_pilot": true
       }
     },
     {
@@ -5702,6 +5734,48 @@
         "surface": "empty-beam-out",
         "page_id": "page:empty-beam-out",
         "workflow_id": "W-B01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-expense",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده هزینه عملیاتی",
+      "attrs": {
+        "surface": "expenses",
+        "page_id": "page:expenses",
+        "workflow_id": "W-J01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-spare-part",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده انبار قطعات",
+      "attrs": {
+        "surface": "spare-parts",
+        "page_id": "page:spare-parts",
+        "workflow_id": "W-S04",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-machinery-service",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده خدمات ماشین‌آلات",
+      "attrs": {
+        "surface": "machinery-services",
+        "page_id": "page:machinery-services",
+        "workflow_id": "W-S03",
         "endpoint": "/api/operational-supervisor/evaluate",
         "mode": "coach-readonly",
         "rule_set_version": "jojo-coach-0.1.0",
@@ -5873,6 +5947,72 @@
       "id": "reason:INVALID_BEAM",
       "type": "ReasonCode",
       "label_fa": "INVALID_BEAM",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_AMOUNT",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_AMOUNT",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_TARIKH",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_TARIKH",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_HAZINE",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_HAZINE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_OPERATOR",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_OPERATOR",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_WEAVER",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_WEAVER",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_PAY_ACCOUNT",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_PAY_ACCOUNT",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_SERVICE_TYPE",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_SERVICE_TYPE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_SPARE_PART",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_SPARE_PART",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_QUANTITY",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_QUANTITY",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INSUFFICIENT_SPARE_PART_STOCK",
+      "type": "ReasonCode",
+      "label_fa": "INSUFFICIENT_SPARE_PART_STOCK",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_CONDITION_STATUS",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_CONDITION_STATUS",
       "attrs": {}
     },
     {
@@ -6414,6 +6554,126 @@
       }
     },
     {
+      "id": "step:expenses:draft_fields",
+      "type": "Step",
+      "label_fa": "عنوان، ثبت‌کننده و تاریخ هزینه",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-J01"
+      }
+    },
+    {
+      "id": "step:expenses:amount_account",
+      "type": "Step",
+      "label_fa": "مبلغ و حساب پرداخت معتبر",
+      "attrs": {
+        "step_key": "amount_account",
+        "order": 2,
+        "workflow": "W-J01"
+      }
+    },
+    {
+      "id": "step:expenses:sync_effect",
+      "type": "Step",
+      "label_fa": "هشدار همگام‌سازی مالی",
+      "attrs": {
+        "step_key": "sync_effect",
+        "order": 3,
+        "workflow": "W-J01"
+      }
+    },
+    {
+      "id": "step:expenses:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-J01"
+      }
+    },
+    {
+      "id": "step:spare-parts:draft_fields",
+      "type": "Step",
+      "label_fa": "نام، شماره و وضعیت قطعه",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-S04"
+      }
+    },
+    {
+      "id": "step:spare-parts:quantity",
+      "type": "Step",
+      "label_fa": "موجودی و مقدار معتبر",
+      "attrs": {
+        "step_key": "quantity",
+        "order": 2,
+        "workflow": "W-S04"
+      }
+    },
+    {
+      "id": "step:spare-parts:part",
+      "type": "Step",
+      "label_fa": "قطعهٔ معتبر",
+      "attrs": {
+        "step_key": "part",
+        "order": 3,
+        "workflow": "W-S04"
+      }
+    },
+    {
+      "id": "step:spare-parts:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-S04"
+      }
+    },
+    {
+      "id": "step:machinery-services:draft_fields",
+      "type": "Step",
+      "label_fa": "ماشین، تاریخ و نوع سرویس",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-S03"
+      }
+    },
+    {
+      "id": "step:machinery-services:service",
+      "type": "Step",
+      "label_fa": "شرح و اپراتور معتبر",
+      "attrs": {
+        "step_key": "service",
+        "order": 2,
+        "workflow": "W-S03"
+      }
+    },
+    {
+      "id": "step:machinery-services:spare_parts",
+      "type": "Step",
+      "label_fa": "قطعه و مقدار مصرفی معتبر",
+      "attrs": {
+        "step_key": "spare_parts",
+        "order": 3,
+        "workflow": "W-S03"
+      }
+    },
+    {
+      "id": "step:machinery-services:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-S03"
+      }
+    },
+    {
       "id": "state:stored:loading:active",
       "type": "State",
       "label_fa": "active",
@@ -6822,8 +7082,8 @@
       "label_fa": "R-07",
       "attrs": {
         "risk_id": "R-07",
-        "summary_fa": "ارزیابی زنده نه سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی را پوشش می‌دهد",
-        "note_fa": "۱۲ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
+        "summary_fa": "ارزیابی زنده سیزده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات ماشین‌آلات را پوشش می‌دهد",
+        "note_fa": "۸ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
         "review": "REVIEW_REQUIRED"
       }
     },
@@ -13091,6 +13351,137 @@
       "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
     },
     {
+      "from": "evaluator:coach-expense",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-expense",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-J01",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:expenses",
+      "type": "offered_by",
+      "to": "evaluator:coach-expense",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-expense",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:F-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-expense",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:F-003",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-expense",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-expense",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-expense",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-spare-part",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-spare-part",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-S04",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:spare-parts",
+      "type": "offered_by",
+      "to": "evaluator:coach-spare-part",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-spare-part",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-spare-part",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-spare-part",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-machinery-service",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-machinery-service",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-S03",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:machinery-services",
+      "type": "offered_by",
+      "to": "evaluator:coach-machinery-service",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-machinery-service",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-machinery-service",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-machinery-service",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
       "from": "evaluator:page-guide",
       "type": "uses_route",
       "to": "route:/api/operational-supervisor/page-guide",
@@ -13400,6 +13791,72 @@
       "from": "rule:E-002",
       "type": "emits_reason",
       "to": "reason:INVALID_WARPER",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_AMOUNT",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_TARIKH",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_HAZINE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_OPERATOR",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_WEAVER",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_PAY_ACCOUNT",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_SERVICE_TYPE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_SPARE_PART",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_QUANTITY",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INSUFFICIENT_SPARE_PART_STOCK",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_CONDITION_STATUS",
       "certainty": "HIGH"
     },
     {
@@ -13778,6 +14235,78 @@
       "from": "workflow:W-B01",
       "type": "has_step",
       "to": "step:empty-beam-out:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-J01",
+      "type": "has_step",
+      "to": "step:expenses:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-J01",
+      "type": "has_step",
+      "to": "step:expenses:amount_account",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-J01",
+      "type": "has_step",
+      "to": "step:expenses:sync_effect",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-J01",
+      "type": "has_step",
+      "to": "step:expenses:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S04",
+      "type": "has_step",
+      "to": "step:spare-parts:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S04",
+      "type": "has_step",
+      "to": "step:spare-parts:quantity",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S04",
+      "type": "has_step",
+      "to": "step:spare-parts:part",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S04",
+      "type": "has_step",
+      "to": "step:spare-parts:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S03",
+      "type": "has_step",
+      "to": "step:machinery-services:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S03",
+      "type": "has_step",
+      "to": "step:machinery-services:service",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S03",
+      "type": "has_step",
+      "to": "step:machinery-services:spare_parts",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S03",
+      "type": "has_step",
+      "to": "step:machinery-services:ready",
       "certainty": "HIGH"
     },
     {
@@ -14540,6 +15069,8 @@
       "E-006",
       "E-008",
       "E-011",
+      "F-002",
+      "F-003",
       "G-002",
       "I-001",
       "I-002",
@@ -14561,7 +15092,18 @@
         "INVALID_GEREZAN",
         "INVALID_CHELLE",
         "INVALID_BEAM",
-        "INVALID_WARPER"
+        "INVALID_WARPER",
+        "INVALID_AMOUNT",
+        "INVALID_TARIKH",
+        "INVALID_HAZINE",
+        "INVALID_OPERATOR",
+        "INVALID_WEAVER",
+        "INVALID_PAY_ACCOUNT",
+        "INVALID_SERVICE_TYPE",
+        "INVALID_SPARE_PART",
+        "INVALID_QUANTITY",
+        "INSUFFICIENT_SPARE_PART_STOCK",
+        "INVALID_CONDITION_STATUS"
       ],
       "E-001": [
         "CHELLE_NOT_ELIGIBLE",

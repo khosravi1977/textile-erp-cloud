@@ -595,14 +595,14 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
 
     case 'out-invoice': return <OutInvoicePro lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
-    case 'expenses': return <Expenses lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'expenses': return <Expenses lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
     case 'users': return <UsersManager notify={notify} />;
 
     case 'database': return <DatabaseManager notify={notify} />;
 
-    case 'machinery-services': return <MachineryServices lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'machinery-services': return <MachineryServices lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
-    case 'spare-parts': return <SparePartsInventory lookups={lookups} notify={notify} refreshLookups={refreshLookups} />;
+    case 'spare-parts': return <SparePartsInventory lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
     default: return <DashboardMother />;
 
@@ -2286,7 +2286,7 @@ function EmptyBeamOut({ lookups, notify, refreshLookups, onJojoContext }) {
 
 
 
-function Expenses({ lookups, notify, refreshLookups }) {
+function Expenses({ lookups, notify, refreshLookups, onJojoContext }) {
 
   // Same account list the financial هزینه‌ها form uses, served from the
   // financial workspace; the chosen account is what financial stamps as
@@ -2299,7 +2299,7 @@ function Expenses({ lookups, notify, refreshLookups }) {
 
     title="هزینه‌ها"
 
-    endpoint="/expenses"
+    endpoint="/expenses" onJojoContext={onJojoContext}
 
     empty={{ hazine_id: '', operator_id: '', weaver_id: '', mablagh: '', description: '', sanad_no: '', tarikh: '', pay_account: '', pay_account_name: '' }}
 
@@ -3851,7 +3851,7 @@ function DatabaseManager({ notify }) {
 
 
 
-function SparePartsInventory({ lookups, notify, refreshLookups }) {
+function SparePartsInventory({ lookups, notify, refreshLookups, onJojoContext }) {
 
   const vendorOptions = uniqueText([
 
@@ -3867,7 +3867,7 @@ function SparePartsInventory({ lookups, notify, refreshLookups }) {
 
     title="موجودی انبار قطعات"
 
-    endpoint="/spare-parts"
+    endpoint="/spare-parts" onJojoContext={onJojoContext}
 
     empty={{ part_name: '', part_number: '', quantity: '', condition_status: 'سالم', vendor_name: '', description: '' }}
 
@@ -3934,7 +3934,7 @@ function SparePartsInventory({ lookups, notify, refreshLookups }) {
 
 
 
-function MachineryServices({ lookups, notify, refreshLookups }) {
+function MachineryServices({ lookups, notify, refreshLookups, onJojoContext }) {
 
   const [spareParts, setSpareParts] = useState([]);
 
@@ -3948,7 +3948,7 @@ function MachineryServices({ lookups, notify, refreshLookups }) {
 
     title="خدمات ماشین‌آلات"
 
-    endpoint="/machinery-services"
+    endpoint="/machinery-services" onJojoContext={onJojoContext}
 
     empty={{ machinery_name: '', service_date: todayJalali(), service_type_id: '', spare_part_id: '', quantity: 1, description: '', operator_name: '' }}
 

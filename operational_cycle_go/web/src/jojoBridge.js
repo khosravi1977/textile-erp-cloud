@@ -26,6 +26,15 @@ export function draftFromCrudForm(endpoint, form, editing) {
   if (surface === 'empty-beam-out') {
     return { surface, editing_id: editing ? n('id') : 0, beam_id: n('beam_id'), warper_id: n('warper_id'), description: String(form.description || '') };
   }
+  if (surface === 'expenses') {
+    return { surface, editing_id: editing ? n('id') : 0, hazine_id: n('hazine_id'), operator_id: n('operator_id'), weaver_id: n('weaver_id'), mablagh: n('mablagh'), description: String(form.description || ''), sanad_no: String(form.sanad_no || ''), tarikh: String(form.tarikh || ''), pay_account: String(form.pay_account || ''), pay_account_name: String(form.pay_account_name || '') };
+  }
+  if (surface === 'spare-parts') {
+    return { surface, editing_id: editing ? n('id') : 0, spare_part_id: n('spare_part_id'), part_name: String(form.part_name || ''), part_number: String(form.part_number || ''), quantity: n('quantity'), condition_status: String(form.condition_status || ''), vendor_name: String(form.vendor_name || ''), description: String(form.description || '') };
+  }
+  if (surface === 'machinery-services') {
+    return { surface, editing_id: editing ? n('id') : 0, machinery_name: String(form.machinery_name || ''), service_date: String(form.service_date || ''), service_type_id: n('service_type_id'), spare_part_id: n('spare_part_id'), quantity: n('quantity'), description: String(form.description || ''), operator_name: String(form.operator_name || '') };
+  }
   return { surface, ...form };
 }
 

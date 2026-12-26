@@ -134,6 +134,27 @@ func (a *app) supervisorEvaluate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		evaluation = a.evaluateSupervisorEmptyBeam(graph, draft)
+	case "expenses":
+		var draft supervisorExpenseDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorExpense(graph, draft)
+	case "spare-parts":
+		var draft supervisorSparePartDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorSparePart(graph, draft)
+	case "machinery-services":
+		var draft supervisorMachineryServiceDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorMachineryService(graph, draft)
 	default:
 		fail(w, http.StatusNotFound, "این صفحه ارزیابی زنده ندارد.")
 		return
