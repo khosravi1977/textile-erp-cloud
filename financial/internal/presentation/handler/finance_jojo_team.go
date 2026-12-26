@@ -13,7 +13,7 @@ import (
 	"github.com/erpsystem/textile-erp/internal/platform/requestctx"
 )
 
-const financeJojoTeamVersion = "finance-team-guide-0.1.1"
+const financeJojoTeamVersion = "finance-team-guide-0.1.2"
 
 type financeJojoAskRequest struct {
 	Question string `json:"question"`
@@ -70,6 +70,7 @@ type financeJojoAskResponse struct {
 	Findings             []supervisorFinding `json:"findings"`
 	Evidence             financeTeamFacts    `json:"evidence"`
 	TrustedFactsFA       []string            `json:"trusted_facts_fa"`
+	Lookup               *financeJojoLookup  `json:"lookup,omitempty"`
 	RunID                string              `json:"run_id,omitempty"`
 	InputTokens          int64               `json:"input_tokens,omitempty"`
 	OutputTokens         int64               `json:"output_tokens,omitempty"`
@@ -161,6 +162,11 @@ func (h *APIHandler) FinanceJojoAsk(w http.ResponseWriter, r *http.Request) {
 		Supervisor: supervisor,
 	}
 	localAnswer := localFinanceTeamAnswer(question, brief)
+	var lookup *financeJojoLookup
+	if namedAnswer, namedLookup, matched := localFinanceTeamNamedAnswer(question, state, brief); matched {
+		localAnswer = namedAnswer
+		lookup = namedLookup
+	}
 	trustedFindings := append([]string{}, localAnswer.KeyFindingsFA...)
 	answer := localAnswer
 	explanation := ""
@@ -168,30 +174,33 @@ func (h *APIHandler) FinanceJojoAsk(w http.ResponseWriter, r *http.Request) {
 	runID := ""
 	var inputTokens, outputTokens, totalTokens int64
 
-	facts, err := json.Marshal(brief)
-	if err == nil {
-		service := intelligence.NewFromEnv(postgres.DB)
-		provider, providerErr := service.AnswerFinanceQuestion(
-			r.Context(), requestctx.CompanyID(r.Context()), requestctx.UserID(r.Context()),
-			financeTeamExplanationSeed(localAnswer), facts,
-		)
-		if providerErr == nil {
-			mode, model = provider.Mode, provider.Model
-			// Viora may rephrase only. Server-authored numbers, confidence,
-			// warnings, suggestions and findings remain authoritative.
-			answer, explanation = trustedFinanceTeamAnswer(localAnswer, &provider.Answer)
-			runID = provider.RunID
-			inputTokens, outputTokens, totalTokens = provider.InputTokens, provider.OutputTokens, provider.TotalTokens
-		} else {
-			switch {
-			case errors.Is(providerErr, intelligence.ErrDisabled), errors.Is(providerErr, intelligence.ErrNotConfigured):
-				// Viora is optional in this environment; the deterministic answer is the normal fallback.
-			case errors.Is(providerErr, intelligence.ErrLimitReached):
-				mode = "local-fallback"
-				warnings = append(warnings, "سقف مصرف ماهانهٔ Viora AI پر شده است؛ پاسخ از موتور قطعی داخلی است.")
-			default:
-				mode = "local-fallback"
-				warnings = append(warnings, "ارتباط با Viora AI برقرار نشد؛ پاسخ از موتور قطعی داخلی است.")
+	if lookup == nil {
+		facts, err := json.Marshal(brief)
+		if err == nil {
+			service := intelligence.NewFromEnv(postgres.DB)
+			provider, providerErr := service.AnswerFinanceQuestion(
+				r.Context(), requestctx.CompanyID(r.Context()), requestctx.UserID(r.Context()),
+				financeTeamExplanationSeed(localAnswer), facts,
+			)
+			if providerErr == nil {
+				mode, model = provider.Mode, provider.Model
+				// Viora may rephrase only. Server-authored numbers, confidence,
+				// warnings, suggestions and findings remain authoritative. Named
+				// party/document lookups never reach the provider at all.
+				answer, explanation = trustedFinanceTeamAnswer(localAnswer, &provider.Answer)
+				runID = provider.RunID
+				inputTokens, outputTokens, totalTokens = provider.InputTokens, provider.OutputTokens, provider.TotalTokens
+			} else {
+				switch {
+				case errors.Is(providerErr, intelligence.ErrDisabled), errors.Is(providerErr, intelligence.ErrNotConfigured):
+					// Viora is optional in this environment; the deterministic answer is the normal fallback.
+				case errors.Is(providerErr, intelligence.ErrLimitReached):
+					mode = "local-fallback"
+					warnings = append(warnings, "سقف مصرف ماهانهٔ Viora AI پر شده است؛ پاسخ از موتور قطعی داخلی است.")
+				default:
+					mode = "local-fallback"
+					warnings = append(warnings, "ارتباط با Viora AI برقرار نشد؛ پاسخ از موتور قطعی داخلی است.")
+				}
 			}
 		}
 	}
@@ -210,7 +219,8 @@ func (h *APIHandler) FinanceJojoAsk(w http.ResponseWriter, r *http.Request) {
 		AsOf: brief.AsOf, Revision: doc.Revision, GraphVersion: "0.1.0",
 		TeamVersion: financeJojoTeamVersion, Team: financeTeamRoles,
 		Findings: findings, Evidence: brief, TrustedFactsFA: trustedFindings,
-		RunID: runID, InputTokens: inputTokens, OutputTokens: outputTokens, TotalTokens: totalTokens,
+		Lookup: lookup,
+		RunID:  runID, InputTokens: inputTokens, OutputTokens: outputTokens, TotalTokens: totalTokens,
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	RespondJSON(w, http.StatusOK, response)
@@ -312,6 +322,7 @@ func localFinanceTeamAnswer(question string, brief financeTeamFacts) intelligenc
 	return intelligence.FinanceTeamAnswer{
 		AnswerFA: strings.Join(parts, " "), KeyFindingsFA: findings, WarningsFA: warnings,
 		SuggestedQuestionsFA: []string{
+			"چک‌های وصول‌نشده را لیست کن",
 			"وضعیت نقدینگی و مطالبات چطور است؟",
 			"مهم‌ترین ریسک‌ها یا ایرادهای گزارش ناظر مالی چیست؟",
 			"سود عملیاتی ثبت‌شده و اجزای آن چقدر است؟",

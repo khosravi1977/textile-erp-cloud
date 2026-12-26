@@ -37,6 +37,26 @@ async function fixture(page, permissions = financialPageIds) {
         findings: [{ id: 'fixture:1', severity: 'warning', category: 'آزمون', title: 'تذکر آزمایشی حسابرس داخلی', detail: 'شرح آزمایشی', page: 'dashboard', reference: 'fixture' }],
         team: [{ id: 'chief_accountant', role_fa: 'مدیر حسابداری', scope_fa: 'آزمون' }],
       };
+      if (lastJojoQuestion.includes('وصول‌نشده')) {
+        data = {
+          success: true, mode: 'local', model: 'fixture-finance-team',
+          answer_fa: '۲ چک دریافتنی با وضعیت باز (وصول‌نشده) ثبت شده و جمع مبلغ آن‌ها 1700 ریال است.',
+          warnings_fa: ['این فهرست بر پایهٔ وضعیت ثبت‌شدهٔ اسناد مالی است؛ استعلام بانک یا تضمین وصول نیست.'],
+          needs_more_data_fa: ['وضعیت روز چک‌ها از درگاه بانک یا تأیید وصول'],
+          suggested_questions_fa: ['وضعیت نقدینگی چطور است؟'], confidence: 'medium', revision, as_of: new Date().toISOString(),
+          trusted_facts_fa: ['تعداد چک‌های دریافتنی باز: 2', 'جمع مبلغ چک‌های دریافتنی باز: 1700 ریال'],
+          findings: [], team: [{ id: 'chief_accountant', role_fa: 'مدیر حسابداری', scope_fa: 'آزمون' }],
+          lookup: {
+            kind: 'open_receivable_cheques', title_fa: 'چک‌های دریافتنی باز (وصول‌نشده)',
+            total_count: 2, total_amount: 1700, truncated: false,
+            items: [
+              { reference: '101', party: 'طرف حساب آزمایشی', amount: 500, due_date_label: '1404/12/11', status: 'باز (وصول‌نشده)', detail: 'بانک: ملت' },
+              { reference: '100', party: 'طرف حساب دیگر', amount: 1200, due_date_label: '1404/12/14', status: 'باز (وصول‌نشده)' },
+            ],
+            note_fa: 'فقط اسناد دریافتنی با وضعیت ثبت‌شدهٔ «open» (باز) در این فهرست هستند؛ این فهرست استعلام بانکی نیست.',
+          },
+        };
+      }
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
   });
@@ -211,4 +231,19 @@ test('finance JoJo ignores a late answer after the guide page changes', async ({
   await expect(nextDialog).toBeVisible();
   await expect(nextDialog).not.toContainText('پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.');
   await expect(nextDialog).not.toContainText('توضیح تکمیلی Viora');
+});
+
+test('finance JoJo renders a structured open-cheque list from a named query', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/?page=dashboard');
+  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس').fill('چک‌های وصول‌نشده را لیست کن');
+  await dialog.getByRole('button', { name: 'بپرس', exact: true }).click();
+  await expect(dialog).toContainText('چک‌های دریافتنی باز (وصول‌نشده)');
+  await expect(dialog).toContainText('شمارهٔ چک: 101');
+  await expect(dialog).toContainText('طرف حساب آزمایشی');
+  await expect(dialog).toContainText('۵۰۰ ریال');
+  await expect(dialog).toContainText('سررسید: 1404/12/11');
+  await expect(dialog).toContainText('این فهرست استعلام بانکی نیست.');
 });

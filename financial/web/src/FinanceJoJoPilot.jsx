@@ -19,6 +19,11 @@ function stringList(value) {
   return Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()) : [];
 }
 
+function formatLookupRial(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `${amount.toLocaleString('fa-IR')} ریال` : '—';
+}
+
 function GuideList({ title, items, className = '' }) {
   if (!Array.isArray(items) || items.length === 0) return null;
   return (
@@ -39,6 +44,8 @@ function TeamAnswer({ answer, onPick }) {
   const needs = stringList(answer.needs_more_data_fa);
   const suggestions = stringList(answer.suggested_questions_fa);
   const findings = Array.isArray(answer.findings) ? answer.findings : [];
+  const lookup = answer.lookup && typeof answer.lookup === 'object' ? answer.lookup : null;
+  const lookupItems = lookup && Array.isArray(lookup.items) ? lookup.items : [];
   return (
     <section className="jojo-team-answer" aria-live="polite">
       <div className="jojo-answer-meta">
@@ -55,6 +62,38 @@ function TeamAnswer({ answer, onPick }) {
 
       <h3>{answer.mode === 'provider' ? 'پاسخ قطعی مدیر حسابداری' : 'پاسخ مدیر حسابداری'}</h3>
       <p className="jojo-answer-text">{answer.answer_fa}</p>
+
+      {lookup && (
+        <div className="jojo-answer-block jojo-lookup-card">
+          <h4>{lookup.title_fa || 'شاهد دفتری'}</h4>
+          {lookupItems.length > 0 ? (
+            <ul className="jojo-lookup-list">
+              {lookupItems.map((item, index) => (
+                <li key={`lookup-${index}`} className="jojo-lookup-item">
+                  <div className="jojo-lookup-primary">
+                    <strong>شمارهٔ چک: {item.reference || '—'}</strong>
+                    {item.party ? <span> · {item.party}</span> : null}
+                    <span> · {formatLookupRial(item.amount)}</span>
+                  </div>
+                  <div className="jojo-lookup-detail">
+                    {item.due_date_label ? `سررسید: ${item.due_date_label}` : 'سررسید ثبت نشده'}
+                    {item.status ? ` · وضعیت: ${item.status}` : ''}
+                    {item.detail ? ` · ${item.detail}` : ''}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="jojo-footnote">موردی برای نمایش در این کارت نیست.</p>
+          )}
+          {lookup.truncated && (
+            <p className="jojo-footnote">
+              فهرست کامل {lookup.total_count} مورد است و این کارت فقط موارد اول را نشان می‌دهد.
+            </p>
+          )}
+          {lookup.note_fa && <p className="jojo-footnote">{lookup.note_fa}</p>}
+        </div>
+      )}
 
       {trustedFacts.length > 0 && (
         <div className="jojo-answer-block">
@@ -274,10 +313,20 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate, api
               <section className="jojo-guide-section jojo-team-ask">
                 <h3>از مدیر حسابداری بپرس</h3>
                 <p className="jojo-team-intro">
-                  یک سؤال از وضعیت مالی بپرس؛ مدیر حسابداری با نگاه تیم مالی پاسخ می‌دهد و منبع، هشدار و موارد نامعلوم را جدا نشان می‌دهد.
+                  سؤالت را بنویس؛ مثلاً «ماندهٔ خالص مهرداد قربانیان چقدر است؟» یا «چک‌های وصول‌نشده را لیست کن».
+                  مدیر حسابداری با شاهد دفتری، هشدار و موارد نامعلوم پاسخ می‌دهد.
                 </p>
                 <div className="jojo-team-chips" aria-label="تیم مالی پشت پاسخ">
                   {FINANCE_TEAM.map(role => <span key={role} className="jojo-team-chip">{role}</span>)}
+                </div>
+                <div className="jojo-suggested-questions" aria-label="نمونه پرسش">
+                  <button
+                    type="button"
+                    className="jojo-suggestion"
+                    onClick={() => setQuestion('چک‌های وصول‌نشده را لیست کن')}
+                  >
+                    چک‌های وصول‌نشده را لیست کن
+                  </button>
                 </div>
                 <form className="jojo-question-form" onSubmit={askQuestion}>
                   <label htmlFor="jojo-finance-question">سؤال خود را از مدیر حسابداری بپرس</label>
@@ -287,7 +336,7 @@ export default function FinanceJoJoPilot({ page, allowedPageIds, onNavigate, api
                     maxLength={800}
                     value={question}
                     onChange={(event) => setQuestion(event.target.value)}
-                    placeholder="مثلاً: وضعیت نقدینگی و مطالبات چطور است؟"
+                    placeholder="مثلاً: مانده خالص مهرداد قربانیان چقدر است؟ یا: چک‌های وصول‌نشده را لیست کن"
                   />
                   <div className="jojo-question-actions">
                     <button type="submit" className="jojo-ask-button" disabled={asking || !question.trim()}>
