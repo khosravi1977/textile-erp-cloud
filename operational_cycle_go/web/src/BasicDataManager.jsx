@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { draftFromBasicDataForm } from './jojoBridge.js';
 
-export default function BasicDataManager({ basicDefs, lookups, refresh, notify, request }) {
+export default function BasicDataManager({ basicDefs, lookups, refresh, notify, request, onJojoContext }) {
   const [values, setValues] = useState({});
   const [editValues, setEditValues] = useState({});
+  const [activeKind, setActiveKind] = useState('');
+
+  useEffect(() => {
+    if (activeKind && typeof onJojoContext === 'function') onJojoContext(draftFromBasicDataForm(activeKind, values[activeKind]));
+  }, [activeKind, values, onJojoContext]);
 
   const add = async (kind) => {
     try {
@@ -51,7 +57,7 @@ export default function BasicDataManager({ basicDefs, lookups, refresh, notify, 
     <p className="basic-info-help">با ویرایش نام، نام جدید در سوابق مرتبط هم اعمال می‌شود. حذف، گزینه را از فهرست انتخاب کنار می‌گذارد و اطلاعات تاریخی را حفظ می‌کند؛ افزودن دوبارهٔ همان نام، آن را بازمی‌گرداند.</p>
     <div className="grid two">{basicDefs.map(([kind, title]) => <section className="panel" key={kind}>
       <h2>{title}</h2>
-      <div className="row"><input value={values[kind] || ''} onChange={e => setValues(current => ({ ...current, [kind]: e.target.value }))} placeholder={`ثبت ${title}`} /><button onClick={() => add(kind)}>ثبت</button></div>
+      <div className="row"><input value={values[kind] || ''} onChange={e => setValues(current => ({ ...current, [kind]: e.target.value }))} onFocus={() => setActiveKind(kind)} placeholder={`ثبت ${title}`} /><button onClick={() => add(kind)}>ثبت</button></div>
       <div className="chips">{(lookups[kind] || []).map(item => {
         const key = `${kind}:${item.id}`;
         const isEditing = Object.prototype.hasOwnProperty.call(editValues, key);

@@ -21,8 +21,9 @@ const STATUS_TONE = {
   UNKNOWN: 'unknown',
   BLOCK: 'block',
 };
-const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'consumption', 'formulas', 'out-invoice', 'expenses', 'spare-parts', 'machinery-services', 'v-kh-moto', 'users'];
+const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'consumption', 'formulas', 'out-invoice', 'expenses', 'spare-parts', 'machinery-services', 'v-kh-moto', 'users', 'initial'];
 const LIVE_TITLES = {
+  initial: 'اطلاعات اولیه',
   salon: 'وضعیت زندهٔ ثبت طاقه',
   chelle: 'وضعیت زندهٔ ثبت چله',
   gere: 'وضعیت زندهٔ ثبت گره',

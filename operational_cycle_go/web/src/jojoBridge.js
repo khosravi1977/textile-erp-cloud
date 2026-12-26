@@ -47,6 +47,10 @@ export function draftFromWasteForm(form, editing) {
   return { surface: 'waste', editing_id: editing ? Number(f.id || 0) : 0, machine: String(f.machine || ''), chelle_id: Number(f.chelle_id || 0), shom_chelle: String(f.shom_chelle || ''), waste_type: String(f.waste_type || ''), weight: Number(f.weight || 0), reason: String(f.reason || ''), description: String(f.description || ''), corrective_action: String(f.corrective_action || '') };
 }
 
+export function draftFromBasicDataForm(kind, name) {
+  return { surface: 'initial', kind: String(kind || ''), name: String(name || ''), editing_id: 0, original_name: '' };
+}
+
 export function draftFromOutInvoiceForm(form, editing, loadingSession) {
   const f = form || {};
   return { surface: 'out-invoice', editing_id: editing ? 1 : 0, invoice_no: String(f.invoice_no || ''), sanad_no: String(f.sanad_no || ''), customer: String(f.customer || ''), kala: String(f.kala || ''), items: Array.isArray(f.items) ? f.items : [], old_invoice_no: String(f.old_invoice_no || ''), loading_session_token: (loadingSession && loadingSession.token) || '' };
