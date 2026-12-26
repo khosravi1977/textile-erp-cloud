@@ -150,11 +150,11 @@ func requireCoachInitialUnknown(t *testing.T, graph *supervisorgraph.Graph, eval
 
 func TestSupervisorInitialDraftJSONShape(t *testing.T) {
 	var draft supervisorInitialDraft
-	payload := `{"kind":"customers","name":"نام آزمایشی","editing_id":12,"original_name":"نام قبلی"}`
+	payload := `{"kind":"customers","name":"نام آزمایشی","editing_id":12,"original_name":"نام قبلی","delete":true}`
 	if err := json.Unmarshal([]byte(payload), &draft); err != nil {
 		t.Fatal(err)
 	}
-	if draft.Kind != "customers" || draft.Name != "نام آزمایشی" || draft.EditingID != 12 || draft.OriginalName != "نام قبلی" {
+	if draft.Kind != "customers" || draft.Name != "نام آزمایشی" || draft.EditingID != 12 || draft.OriginalName != "نام قبلی" || !draft.Delete {
 		t.Fatalf("initial draft JSON keys do not map to the draft: %+v", draft)
 	}
 	encoded, err := json.Marshal(supervisorInitialDraft{Kind: "yarns", Name: "نخ", EditingID: 3, OriginalName: "قدیمی"})
@@ -165,13 +165,24 @@ func TestSupervisorInitialDraftJSONShape(t *testing.T) {
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"kind", "name", "editing_id", "original_name"} {
+	for _, key := range []string{"kind", "name", "editing_id", "original_name", "delete"} {
 		if _, ok := fields[key]; !ok {
 			t.Fatalf("initial draft JSON is missing %q: %s", key, encoded)
 		}
 	}
-	if len(fields) != 4 {
-		t.Fatalf("initial draft JSON should carry only the four draft keys: %s", encoded)
+	if len(fields) != 5 {
+		t.Fatalf("initial draft JSON should carry only the five draft keys: %s", encoded)
+	}
+	if fields["delete"] != false {
+		t.Fatalf("delete should default to false: %s", encoded)
+	}
+	// An explicit delete:false keeps decoding as the create/update draft.
+	var withoutDelete supervisorInitialDraft
+	if err := json.Unmarshal([]byte(`{"kind":"customers","name":"مشتری","editing_id":7,"original_name":""}`), &withoutDelete); err != nil {
+		t.Fatal(err)
+	}
+	if withoutDelete.Delete {
+		t.Fatalf("a payload without delete must not decode as a delete draft: %+v", withoutDelete)
 	}
 }
 
@@ -930,4 +941,395 @@ func TestSupervisorInitialDatabaseErrorsBecomeUnknown(t *testing.T) {
 		}
 		requireCoachInitialDoneStepsHaveEvidence(t, evaluation)
 	})
+}
+
+func requireCoachInitialDeleteAllowed(t *testing.T, graph *supervisorgraph.Graph, evaluation supervisorEvaluation, kind string, targetID int64, storedName string) {
+	t.Helper()
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("existing initial-data row delete should be ALLOW without findings: %+v", evaluation)
+	}
+	if evaluation.Operation != "basic_data.delete" || evaluation.Surface != "initial" ||
+		evaluation.EvaluatorID != "evaluator:coach-initial" || evaluation.WorkflowID != "W-S01" ||
+		evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+		evaluation.Mode != "coach-readonly" {
+		t.Fatalf("initial delete metadata is not graph-grounded: %+v", evaluation)
+	}
+	for _, ruleID := range []string{"E-002", "G-002"} {
+		if !graph.HasActiveRule(evaluation.EvaluatorID, ruleID) {
+			t.Fatalf("initial evaluator should have active rule %s", ruleID)
+		}
+	}
+	if got, want := coachInitialStepStates(evaluation), "done,done,done,current"; got != want {
+		t.Fatalf("initial delete step states=%s, want %s: %+v", got, want, evaluation.Steps)
+	}
+	requireCoachInitialDoneStepsHaveEvidence(t, evaluation)
+
+	fields := coachInitialStep(t, evaluation, "draft_fields")
+	for _, want := range []string{
+		"delete=true", "fields=complete", "kind=" + kind,
+		fmt.Sprintf("edit_id=%d", targetID), "exists=true", "active=true",
+		"handler=basic", "stored_name=" + storedName,
+	} {
+		if !strings.Contains(fields.Evidence, want) {
+			t.Fatalf("initial delete draft_fields evidence %q should contain %q", fields.Evidence, want)
+		}
+	}
+	kindStep := coachInitialStep(t, evaluation, "kind_valid")
+	if kindStep.State != "done" || !strings.Contains(kindStep.Evidence, "kind="+kind) ||
+		!strings.Contains(kindStep.Evidence, "allowed=true") {
+		t.Fatalf("initial delete kind_valid evidence=%q", kindStep.Evidence)
+	}
+	unique := coachInitialStep(t, evaluation, "name_unique")
+	if unique.State != "done" || !strings.Contains(unique.Evidence, "name_unique=not_applicable_for_delete") ||
+		!strings.Contains(unique.Evidence, "handler_ignores_name=true") {
+		t.Fatalf("initial delete must record that the name rule does not apply: %+v", unique)
+	}
+	ready := coachInitialStep(t, evaluation, "ready")
+	if ready.State != "current" {
+		t.Fatalf("initial delete ready step should be current: %+v", ready)
+	}
+	for _, want := range []string{
+		"delete=true", fmt.Sprintf("edit_id=%d", targetID), "final_delete=user_confirmed",
+		"handler_final_check=basic", "awaits_handler=true", "coach_deleted=false",
+	} {
+		if !strings.Contains(ready.Evidence, want) {
+			t.Fatalf("initial delete ready evidence %q should contain %q", ready.Evidence, want)
+		}
+	}
+	for _, want := range []string{"حذف", "بایگانی", "is_active=0", storedName, "سوابق", "handler", "جوجو"} {
+		if !strings.Contains(evaluation.Summary, want) {
+			t.Fatalf("initial delete ALLOW summary %q should mention %q", evaluation.Summary, want)
+		}
+	}
+}
+
+func TestSupervisorInitialDeleteAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, graph := newCoachInitialFixture(t)
+	const storedName = "مشتری آزمایش حذف جوجو"
+	targetID := insertCoachLookup(t, application, "mosh_name", "id_mosh_name", "name_mosh", storedName)
+	before := coachInitialRowCounts(t, application)
+
+	// The DELETE handler reads only the id. A stale or unrelated name in the
+	// form is not a guard: the id selects the row, and the summary says so.
+	evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+		Kind: " customers ", EditingID: targetID, Name: "نام ناهمخوان فرم جوجو",
+		OriginalName: "نام قدیمی فرم جوجو", Delete: true,
+	})
+	requireCoachInitialDeleteAllowed(t, graph, evaluation, "customers", targetID, storedName)
+	if !strings.Contains(evaluation.Summary, "نام ناهمخوان فرم جوجو") {
+		t.Fatalf("delete summary %q should disclose the ignored mismatched draft name", evaluation.Summary)
+	}
+	if !strings.Contains(coachInitialStep(t, evaluation, "draft_fields").Evidence, "name_matches=false") {
+		t.Fatalf("delete evidence should record the mismatched name: %+v", evaluation.Steps)
+	}
+
+	// Name and original_name are not required for a delete: the handler does
+	// not read them, so an otherwise empty form for the selected id is ALLOW.
+	noName := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+		Kind: "customers", EditingID: targetID, Delete: true,
+	})
+	requireCoachInitialDeleteAllowed(t, graph, noName, "customers", targetID, storedName)
+	if strings.Contains(noName.Summary, "نام واردشده در فرم") {
+		t.Fatalf("empty draft name must not produce a mismatch caution: %q", noName.Summary)
+	}
+
+	requireCoachInitialRowsUnchanged(t, application, before)
+	var storedAfter string
+	var active int
+	if err := application.queryRow(`SELECT name_mosh, COALESCE(is_active,1) FROM mosh_name WHERE id_mosh_name=?`, targetID).Scan(&storedAfter, &active); err != nil {
+		t.Fatal(err)
+	}
+	if storedAfter != storedName || active != 1 {
+		t.Fatalf("initial delete evaluator changed the target: name=%q active=%d", storedAfter, active)
+	}
+}
+
+func TestSupervisorInitialDeleteAcceptsEveryKindOfferedByBasicData(t *testing.T) {
+	application, graph := newCoachInitialFixture(t)
+	kinds := []string{
+		"customers", "yarns", "fabrics", "warpers", "beams", "tiers", "operators",
+		"drivers", "costs", "weavers", "serviceTypes", "spareParts", "labelHeaders",
+	}
+	type deleteFixture struct {
+		kind, name string
+		id         int64
+	}
+	fixtures := make([]deleteFixture, 0, len(kinds))
+	for _, kind := range kinds {
+		table, idCol, nameCol, ok := basicMap(kind)
+		if !ok {
+			t.Fatalf("kind %q is offered by App.jsx but unknown to basicMap", kind)
+		}
+		name := "مورد حذف آزمایشی جوجو-" + kind
+		fixtures = append(fixtures, deleteFixture{
+			kind: kind, name: name, id: insertCoachLookup(t, application, table, idCol, nameCol, name),
+		})
+	}
+	before := coachInitialRowCounts(t, application)
+
+	for _, fixture := range fixtures {
+		table, idCol, nameCol, _ := basicMap(fixture.kind)
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: fixture.kind, EditingID: fixture.id, Delete: true,
+		})
+		requireCoachInitialDeleteAllowed(t, graph, evaluation, fixture.kind, fixture.id, fixture.name)
+
+		var active int
+		query := fmt.Sprintf("SELECT COALESCE(is_active,1) FROM %s WHERE %s=?", quoteIdent(table), quoteIdent(idCol))
+		if err := application.queryRow(query, fixture.id).Scan(&active); err != nil {
+			t.Fatal(err)
+		}
+		if active != 1 {
+			t.Fatalf("initial delete evaluator archived %s row %d: is_active=%d", fixture.kind, fixture.id, active)
+		}
+		var stored string
+		nameQuery := fmt.Sprintf("SELECT %s FROM %s WHERE %s=?", quoteIdent(nameCol), quoteIdent(table), quoteIdent(idCol))
+		if err := application.queryRow(nameQuery, fixture.id).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored != fixture.name {
+			t.Fatalf("initial delete evaluator changed %s row %d: got %q want %q", fixture.kind, fixture.id, stored, fixture.name)
+		}
+	}
+	requireCoachInitialRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorInitialDeleteGuidesMissingKindOrTarget(t *testing.T) {
+	application, graph := newCoachInitialFixture(t)
+	before := coachInitialRowCounts(t, application)
+	cases := []struct {
+		name        string
+		draft       supervisorInitialDraft
+		wantMissing string
+	}{
+		{"no kind and no id", supervisorInitialDraft{Delete: true}, "نوع اطلاعات اولیه، شناسهٔ گزینه برای حذف"},
+		{"kind without id", supervisorInitialDraft{Kind: "customers", Delete: true}, "شناسهٔ گزینه برای حذف"},
+		{"id without kind", supervisorInitialDraft{EditingID: 12, Delete: true}, "نوع اطلاعات اولیه"},
+		{"whitespace only", supervisorInitialDraft{Kind: " \t ", Name: "مشتری جوجو", OriginalName: "مشتری جوجو", Delete: true}, "نوع اطلاعات اولیه، شناسهٔ گزینه برای حذف"},
+		{"negative id", supervisorInitialDraft{Kind: "customers", EditingID: -4, Delete: true}, "شناسهٔ گزینه برای حذف"},
+		{"name alone is not a delete target", supervisorInitialDraft{Kind: "customers", Name: "مشتری جوجو", OriginalName: "مشتری جوجو", Delete: true}, "شناسهٔ گزینه برای حذف"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			evaluation := application.evaluateSupervisorInitial(graph, tc.draft)
+			if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.delete" || len(evaluation.Findings) != 1 {
+				t.Fatalf("incomplete delete draft should be a GUIDE basic_data.delete with one finding: %+v", evaluation)
+			}
+			finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "DRAFT_INCOMPLETE" ||
+				!strings.Contains(finding.Message, "حذف") || !strings.Contains(finding.Message, tc.wantMissing) {
+				t.Fatalf("incomplete delete finding=%+v should name %q", finding, tc.wantMissing)
+			}
+			if finding.NextAction == nil || finding.NextAction.Tab != "initial" || finding.NextAction.Field != "form" {
+				t.Fatalf("incomplete delete guidance should point at the initial form: %+v", finding.NextAction)
+			}
+			if got, want := coachInitialStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+				t.Fatalf("incomplete delete step states=%s, want %s: %+v", got, want, evaluation.Steps)
+			}
+			for _, step := range evaluation.Steps {
+				if step.State == "done" || strings.TrimSpace(step.Evidence) != "" {
+					t.Fatalf("an incomplete delete must not verify any step: %+v", step)
+				}
+			}
+		})
+	}
+	requireCoachInitialRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorInitialDeleteGuidesInvalidKind(t *testing.T) {
+	application, graph := newCoachInitialFixture(t)
+	before := coachInitialRowCounts(t, application)
+	for _, kind := range []string{"unknown", "Customers", "customer", "customers/yarns", "service_types"} {
+		t.Run(kind, func(t *testing.T) {
+			evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+				Kind: kind, EditingID: 777, Delete: true,
+			})
+			if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.delete" || len(evaluation.Findings) != 1 {
+				t.Fatalf("invalid delete kind %q should be a GUIDE basic_data.delete with one finding: %+v", kind, evaluation)
+			}
+			finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "INVALID_KIND" || !strings.Contains(finding.Message, "حذف") {
+				t.Fatalf("invalid delete kind %q finding=%+v", kind, finding)
+			}
+			if finding.NextAction == nil || finding.NextAction.Tab != "initial" || finding.NextAction.Field != "kind" {
+				t.Fatalf("invalid delete kind guidance should point at the kind field: %+v", finding.NextAction)
+			}
+			if got, want := coachInitialStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+				t.Fatalf("invalid delete kind step states=%s, want %s: %+v", got, want, evaluation.Steps)
+			}
+			for _, step := range evaluation.Steps {
+				if step.State == "done" || strings.TrimSpace(step.Evidence) != "" {
+					t.Fatalf("an invalid delete kind must not verify any step: %+v", step)
+				}
+			}
+		})
+	}
+	requireCoachInitialRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorInitialDeleteGuidesMissingOrArchivedRow(t *testing.T) {
+	t.Run("missing row in the selected kind", func(t *testing.T) {
+		application, graph := newCoachInitialFixture(t)
+		before := coachInitialRowCounts(t, application)
+		const missingID int64 = 987654321
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: "customers", EditingID: missingID, Delete: true,
+		})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.delete" || len(evaluation.Findings) != 1 {
+			t.Fatalf("missing delete row should be a GUIDE basic_data.delete with one finding: %+v", evaluation)
+		}
+		finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", missingID)) {
+			t.Fatalf("missing delete row finding=%+v", finding)
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "initial" || finding.NextAction.Field != "editing_id" {
+			t.Fatalf("missing delete row guidance should point at refreshing the initial list: %+v", finding.NextAction)
+		}
+		if finding.Numbers == nil || finding.Numbers["edit_id"] != float64(missingID) || finding.Numbers["delete_id"] != float64(missingID) {
+			t.Fatalf("missing delete row should retain the checked id as a number: %+v", finding.Numbers)
+		}
+		if got, want := coachInitialStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+			t.Fatalf("missing delete row step states=%s, want %s: %+v", got, want, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" || strings.TrimSpace(step.Evidence) != "" {
+				t.Fatalf("a missing delete row must not verify any step: %+v", step)
+			}
+		}
+		requireCoachInitialRowsUnchanged(t, application, before)
+	})
+
+	t.Run("already archived row", func(t *testing.T) {
+		application, graph := newCoachInitialFixture(t)
+		const archivedName = "نخ بایگانی‌شدهٔ در حال حذف جوجو"
+		result, err := application.exec(`INSERT INTO nakh_name (name_nakh_name, is_active) VALUES (?, 0)`, archivedName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		targetID, err := result.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := coachInitialRowCounts(t, application)
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: "yarns", EditingID: targetID, Delete: true,
+		})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "basic_data.delete" || len(evaluation.Findings) != 1 {
+			t.Fatalf("archived delete row should be a GUIDE basic_data.delete with one finding: %+v", evaluation)
+		}
+		finding := requireCoachInitialFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "ALREADY_ARCHIVED" ||
+			!strings.Contains(finding.Message, "بایگانی") || !strings.Contains(finding.Message, archivedName) {
+			t.Fatalf("archived delete row finding=%+v", finding)
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "initial" || finding.NextAction.Field != "editing_id" {
+			t.Fatalf("archived delete row guidance should point at refreshing the initial list: %+v", finding.NextAction)
+		}
+		if got, want := coachInitialStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+			t.Fatalf("archived delete row step states=%s, want %s: %+v", got, want, evaluation.Steps)
+		}
+		requireCoachInitialRowsUnchanged(t, application, before)
+		var storedName string
+		var active int
+		if err := application.queryRow(`SELECT name_nakh_name, COALESCE(is_active,1) FROM nakh_name WHERE id_nakh_name=?`, targetID).Scan(&storedName, &active); err != nil {
+			t.Fatal(err)
+		}
+		if storedName != archivedName || active != 0 {
+			t.Fatalf("archived delete row was changed/restored: name=%q active=%d", storedName, active)
+		}
+	})
+}
+
+func TestSupervisorInitialDeleteDatabaseErrorsBecomeUnknown(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, graph := newCoachInitialFixture(t)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: "customers", EditingID: 42, Delete: true,
+		})
+		requireCoachInitialUnknown(t, graph, evaluation)
+		if evaluation.Operation != "basic_data.delete" {
+			t.Fatalf("closed-database delete should retain the delete operation: %+v", evaluation)
+		}
+		if got, want := coachInitialStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+			t.Fatalf("closed-database delete step states=%s, want %s: %+v", got, want, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" || strings.TrimSpace(step.Evidence) != "" {
+				t.Fatalf("closed-database delete must not verify any step: %+v", step)
+			}
+		}
+	})
+
+	t.Run("missing customers table", func(t *testing.T) {
+		application, graph := newCoachInitialFixture(t)
+		if _, err := application.exec(`DROP TABLE mosh_name`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorInitial(graph, supervisorInitialDraft{
+			Kind: "customers", EditingID: 42, Delete: true,
+		})
+		requireCoachInitialUnknown(t, graph, evaluation)
+		if evaluation.Operation != "basic_data.delete" {
+			t.Fatalf("missing-table delete should retain the delete operation: %+v", evaluation)
+		}
+		if got, want := coachInitialStepStates(evaluation), "current,remaining,remaining,remaining"; got != want {
+			t.Fatalf("missing-table delete step states=%s, want %s: %+v", got, want, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" || strings.TrimSpace(step.Evidence) != "" {
+				t.Fatalf("missing-table delete must not verify any step: %+v", step)
+			}
+		}
+	})
+}
+
+func TestSupervisorInitialDeletePreflightThroughEvaluateRoute(t *testing.T) {
+	application, mux, token := newSupervisorSalonTestApp(t)
+	const storedName = "مشتری مسیر زندهٔ حذف جوجو"
+	targetID := insertCoachLookup(t, application, "mosh_name", "id_mosh_name", "name_mosh", storedName)
+	before := coachInitialRowCounts(t, application)
+
+	// The live evaluate route decodes the delete flag and the bridge's
+	// editing_id target; the ignored name and the extra id field do not block it.
+	record, evaluation := postSupervisorEvaluate(t, mux, token, "initial", map[string]any{
+		"surface": "initial", "kind": "customers", "name": "نام بی‌ربط فرم",
+		"editing_id": targetID, "original_name": "", "delete": true, "id": targetID,
+	})
+	if record.Code != 200 {
+		t.Fatalf("initial delete evaluate route status=%d body=%s", record.Code, record.Body.String())
+	}
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "basic_data.delete" || len(evaluation.Findings) != 0 {
+		t.Fatalf("route initial delete should be ALLOW basic_data.delete: %+v", evaluation)
+	}
+	if evaluation.Surface != "initial" || evaluation.EvaluatorID != "evaluator:coach-initial" || evaluation.WorkflowID != "W-S01" || evaluation.Mode != "coach-readonly" {
+		t.Fatalf("route initial delete metadata=%+v", evaluation)
+	}
+	if got, want := coachInitialStepStates(evaluation), "done,done,done,current"; got != want {
+		t.Fatalf("route initial delete step states=%s, want %s: %+v", got, want, evaluation.Steps)
+	}
+	if !strings.Contains(evaluation.Summary, "بایگانی") || !strings.Contains(evaluation.Summary, "is_active=0") {
+		t.Fatalf("route initial delete summary should explain the soft archive: %q", evaluation.Summary)
+	}
+
+	// Explicit delete:false keeps the create/update branches untouched.
+	_, updateEvaluation := postSupervisorEvaluate(t, mux, token, "initial", map[string]any{
+		"surface": "initial", "kind": "customers", "name": storedName,
+		"editing_id": targetID, "original_name": storedName, "delete": false,
+	})
+	if updateEvaluation.Operation != "basic_data.update" || updateEvaluation.GlobalStatus != "ALLOW" {
+		t.Fatalf("delete:false should keep the existing update guidance: %+v", updateEvaluation)
+	}
+
+	requireCoachInitialRowsUnchanged(t, application, before)
+	var active int
+	if err := application.queryRow(`SELECT COALESCE(is_active,1) FROM mosh_name WHERE id_mosh_name=?`, targetID).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
+	if active != 1 {
+		t.Fatalf("route initial delete evaluator archived the target: is_active=%d", active)
+	}
 }

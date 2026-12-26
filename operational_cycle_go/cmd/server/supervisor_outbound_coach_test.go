@@ -1198,3 +1198,283 @@ func TestSupervisorOutInvoiceEditAllowMatchesOutInvoiceHandler(t *testing.T) {
 		t.Fatalf("handler did not replace the removed line 7102: count=%d err=%v", count, err)
 	}
 }
+
+// The out-invoice list page deletes an invoice with
+// DELETE /api/out-invoice/<invoice_no>. outInvoiceByPath() then runs
+// DELETE FROM f_khor WHERE shom_f_khor=? and has no field, taghe,
+// loading-session, reservation or stock guard. These tests pin the read-only
+// pre-delete preflight: only invoice_no is a target, its f_khor rows must
+// exist, and the evaluator never writes.
+func TestSupervisorOutInvoiceDeleteAllowsValidInvoiceAndStaysReadOnly(t *testing.T) {
+	t.Run("valid invoice", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		graph := coachOutInvoiceGraph(t)
+
+		deleting := supervisorOutInvoiceDraft{Delete: true, InvoiceNo: draft.InvoiceNo}
+		evaluation := evaluateCoachOutInvoice(t, application, deleting)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("valid delete should be ALLOW without findings: %+v", evaluation)
+		}
+		if evaluation.Operation != "out_invoice.delete" || evaluation.Surface != "out-invoice" ||
+			evaluation.EvaluatorID != "evaluator:coach-outbound" || evaluation.WorkflowID != "W-I01" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("delete metadata is not graph-grounded: %+v", evaluation)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,done,done,done,current" {
+			t.Fatalf("delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		for _, want := range []string{
+			"delete=true", "exists=true", "handler=outInvoiceByPath", "invoice_no=" + draft.InvoiceNo,
+			"rows=2", "taghes=2",
+		} {
+			if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("delete target evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{"delete=true", "field_guard=not_applicable_for_delete"} {
+			if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("delete taghe evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{"delete=true", "handler_dependency_guard=none"} {
+			if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("delete dependency evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{
+			"delete=true", "loading_session_guard=none", "loading_reservation_cleanup=none", "stock_guard=none",
+		} {
+			if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("delete loading evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{
+			"delete=true", "final_delete=user_confirmed", "handler_final_check=outInvoiceByPath",
+			"awaits_handler=true", "coach_deleted=false",
+		} {
+			if evidence := evaluation.Steps[4].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("delete ready evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{"حذف", draft.InvoiceNo, "outInvoiceByPath", "f_khor", "تأیید", "جوجو فقط می‌خواند"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("delete summary=%q is missing %q", evaluation.Summary, want)
+			}
+		}
+		if strings.Contains(evaluation.Summary, "WARN") || strings.Contains(evaluation.Summary, "هشدار") {
+			t.Fatalf("allowed delete summary must not read like a warning: %q", evaluation.Summary)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("delete evaluation is not JSON-safe: %v", err)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("delete ignores create and update field requirements", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		editing := supervisorOutInvoiceDraft{
+			Delete: true, InvoiceNo: draft.InvoiceNo, EditingID: 1, OldInvoiceNo: draft.InvoiceNo,
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, editing)
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.delete" || len(evaluation.Findings) != 0 {
+			t.Fatalf("delete draft with an edit marker status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("delete flag unmarshals from draft JSON", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		raw, err := json.Marshal(map[string]any{"delete": true, "invoice_no": draft.InvoiceNo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parsed supervisorOutInvoiceDraft
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			t.Fatalf("delete draft unmarshal: %v", err)
+		}
+		if !parsed.Delete {
+			t.Fatal("delete flag was not parsed")
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, parsed)
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.delete" {
+			t.Fatalf("parsed delete draft status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+	})
+
+	t.Run("loading session and reservation are not delete guards", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		future := time.Now().UTC().Add(time.Hour)
+		insertCoachOutInvoiceLoadingSession(t, application, "session-open", "token-open", draft.InvoiceNo, draft.Customer, draft.Kala, "active", future)
+		reserveCoachOutInvoiceTaghe(t, application, "7101", "session-open")
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+
+		evaluation := evaluateCoachOutInvoice(t, application, supervisorOutInvoiceDraft{Delete: true, InvoiceNo: draft.InvoiceNo})
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.delete" || len(evaluation.Findings) != 0 {
+			t.Fatalf("delete with an open loading session status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if hasCoachRule(evaluation, "I-003") || hasCoachRule(evaluation, "I-004") {
+			t.Fatalf("loading guards must not apply to the handler's delete branch: %+v", evaluation.Findings)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("counts only the target invoice rows", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		insertCoachOutInvoiceTaghe(t, application, 7103, draft.Kala)
+		insertCoachOutInvoiceRow(t, application, "OUT-OTHER", "7103", "مشتری دیگر", "000333", draft.Kala)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, supervisorOutInvoiceDraft{Delete: true, InvoiceNo: draft.InvoiceNo})
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.delete" {
+			t.Fatalf("delete beside another invoice status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "rows=2") || !strings.Contains(evidence, "taghes=2") {
+			t.Fatalf("delete evidence must count only the target invoice: %q", evidence)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+}
+
+func TestSupervisorOutInvoiceDeleteGuidesMissingInvoice(t *testing.T) {
+	t.Run("invoice rows missing", func(t *testing.T) {
+		application, _ := newCoachOutInvoiceFixture(t)
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+
+		evaluation := evaluateCoachOutInvoice(t, application, supervisorOutInvoiceDraft{Delete: true, InvoiceNo: "OUT-GHOST"})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.delete" {
+			t.Fatalf("missing invoice rows status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") {
+			t.Fatalf("missing invoice rows should be one E-002 GUIDE: %+v", evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" ||
+			!strings.Contains(finding.Message, "OUT-GHOST") || finding.NextAction == nil ||
+			finding.NextAction.Tab != "out-invoice" || finding.NextAction.Field != "invoice_no" {
+			t.Fatalf("missing invoice rows guidance=%+v", finding)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "current,remaining,remaining,remaining,remaining" {
+			t.Fatalf("missing invoice rows steps=%s", states)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("missing invoice number", func(t *testing.T) {
+		application, _ := newCoachOutInvoiceFixture(t)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+
+		for _, deleting := range []supervisorOutInvoiceDraft{
+			{Delete: true},
+			{Delete: true, InvoiceNo: "   "},
+		} {
+			evaluation := evaluateCoachOutInvoice(t, application, deleting)
+			if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.delete" {
+				t.Fatalf("missing invoice number status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+			}
+			finding := requireOutInvoiceFinding(t, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+				finding.NextAction.Tab != "out-invoice" || finding.NextAction.Field != "invoice_no" {
+				t.Fatalf("missing invoice number guidance=%+v", finding)
+			}
+			if states := outInvoiceStepStates(evaluation); states != "current,remaining,remaining,remaining,remaining" {
+				t.Fatalf("missing invoice number steps=%s", states)
+			}
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("editing marker and old invoice number are not delete targets", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+
+		// The handler deletes by the invoice number in the URL, never by the
+		// form's edit marker or old_invoice_no.
+		evaluation := evaluateCoachOutInvoice(t, application, supervisorOutInvoiceDraft{
+			Delete: true, EditingID: 1, OldInvoiceNo: draft.InvoiceNo,
+		})
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.delete" {
+			t.Fatalf("edit markers as delete target status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if finding := requireOutInvoiceFinding(t, evaluation, "E-002"); finding.ReasonCode != "NOT_FOUND" {
+			t.Fatalf("edit markers as delete target guidance=%+v", finding)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("invoice number must match exactly", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, supervisorOutInvoiceDraft{
+			Delete: true, InvoiceNo: strings.ToLower(draft.InvoiceNo),
+		})
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.delete" {
+			t.Fatalf("case-different delete invoice status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if finding := requireOutInvoiceFinding(t, evaluation, "E-002"); finding.ReasonCode != "NOT_FOUND" {
+			t.Fatalf("case-different delete invoice must not resolve: %+v", finding)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+}
+
+func TestSupervisorOutInvoiceDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("transaction", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, supervisorOutInvoiceDraft{Delete: true, InvoiceNo: draft.InvoiceNo})
+		if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "out_invoice.delete" {
+			t.Fatalf("closed database status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database guidance=%+v", finding)
+		}
+		if hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("closed database must not also claim the invoice is missing: %+v", evaluation.Findings)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "current,remaining,remaining,remaining,remaining" {
+			t.Fatalf("closed database steps=%s", states)
+		}
+	})
+	t.Run("f_khor", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		if _, err := application.exec(`DROP TABLE f_khor`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, supervisorOutInvoiceDraft{Delete: true, InvoiceNo: draft.InvoiceNo})
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "out_invoice.delete" {
+			t.Fatalf("missing f_khor table status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if finding := requireOutInvoiceFinding(t, evaluation, "G-002"); finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing f_khor table guidance=%+v", finding)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "current,remaining,remaining,remaining,remaining" {
+			t.Fatalf("missing f_khor table steps=%s", states)
+		}
+	})
+	t.Run("tables the delete handler does not read are not required", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		for _, table := range []string{"salon", "loading_sessions", "loading_reservations"} {
+			if _, err := application.exec(`DROP TABLE ` + table); err != nil {
+				t.Fatal(err)
+			}
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, supervisorOutInvoiceDraft{Delete: true, InvoiceNo: draft.InvoiceNo})
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.delete" || len(evaluation.Findings) != 0 {
+			t.Fatalf("delete must only depend on f_khor rows: status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,done,done,done,current" {
+			t.Fatalf("delete without unrelated tables steps=%s", states)
+		}
+	})
+}

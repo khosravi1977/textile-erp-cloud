@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.16.0",
+  "graph_version": "0.17.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,20 +69,20 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 763,
-    "edges": 1304,
+    "nodes": 770,
+    "edges": 1307,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 276,
+      "Function": 280,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
       "Evaluator": 17,
-      "ReasonCode": 75,
+      "ReasonCode": 78,
       "Step": 67,
       "State": 25,
       "Gap": 5,
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.16.0",
+        "graph_version": "0.17.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3117,7 +3117,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorFormula",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:55"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:56"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorFormulaDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorFormulaDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:175"
       }
     },
     {
@@ -3125,7 +3133,7 @@
       "type": "Function",
       "label_fa": "supervisorFormulaApplyProbe",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:158"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:288"
       }
     },
     {
@@ -3149,7 +3157,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorInitial",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_initial_coach.go:76"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_initial_coach.go:84"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorInitialDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorInitialDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_initial_coach.go:250"
       }
     },
     {
@@ -3221,7 +3237,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorOutInvoice",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_outbound_coach.go:130"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_outbound_coach.go:139"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorOutInvoiceDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorOutInvoiceDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_outbound_coach.go:449"
       }
     },
     {
@@ -3309,7 +3333,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorUser",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_user_coach.go:61"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_user_coach.go:68"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorUserDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorUserDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_user_coach.go:196"
       }
     },
     {
@@ -6262,6 +6294,12 @@
       "attrs": {}
     },
     {
+      "id": "reason:ALREADY_ARCHIVED",
+      "type": "ReasonCode",
+      "label_fa": "ALREADY_ARCHIVED",
+      "attrs": {}
+    },
+    {
       "id": "reason:MACHINERY_SERVICE_NOT_FOUND",
       "type": "ReasonCode",
       "label_fa": "MACHINERY_SERVICE_NOT_FOUND",
@@ -6355,6 +6393,18 @@
       "id": "reason:DUPLICATE_USERNAME",
       "type": "ReasonCode",
       "label_fa": "DUPLICATE_USERNAME",
+      "attrs": {}
+    },
+    {
+      "id": "reason:USER_NOT_FOUND",
+      "type": "ReasonCode",
+      "label_fa": "USER_NOT_FOUND",
+      "attrs": {}
+    },
+    {
+      "id": "reason:PROTECTED_ADMIN",
+      "type": "ReasonCode",
+      "label_fa": "PROTECTED_ADMIN",
       "attrs": {}
     },
     {
@@ -14407,6 +14457,12 @@
     {
       "from": "rule:E-002",
       "type": "emits_reason",
+      "to": "reason:ALREADY_ARCHIVED",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
       "to": "reason:MACHINERY_SERVICE_NOT_FOUND",
       "certainty": "HIGH"
     },
@@ -14498,6 +14554,18 @@
       "from": "rule:E-002",
       "type": "emits_reason",
       "to": "reason:DUPLICATE_USERNAME",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:USER_NOT_FOUND",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:PROTECTED_ADMIN",
       "certainty": "HIGH"
     },
     {
@@ -15821,6 +15889,7 @@
         "INVALID_CHELLE",
         "INVALID_KIND",
         "DUPLICATE_NAME",
+        "ALREADY_ARCHIVED",
         "MACHINERY_SERVICE_NOT_FOUND",
         "INVALID_SERVICE_TYPE",
         "INVALID_SPARE_PART",
@@ -15836,7 +15905,9 @@
         "INVALID_CONDITION_STATUS",
         "USERNAME_HAS_SURROUNDING_SPACES",
         "INVALID_ROLE",
-        "DUPLICATE_USERNAME"
+        "DUPLICATE_USERNAME",
+        "USER_NOT_FOUND",
+        "PROTECTED_ADMIN"
       ],
       "E-001": [
         "CHELLE_NOT_ELIGIBLE",
