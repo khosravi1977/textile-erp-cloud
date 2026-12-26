@@ -277,3 +277,15 @@ test('clicking the unassigned balance fills an empty settlement amount without s
   await expect(balances).toBeDisabled();
   expect(mock.requests.filter(request => request.method !== 'GET')).toHaveLength(0);
 });
+
+test('floating Windows Calculator shortcut uses the registered ms-calculator protocol', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/?page=dashboard');
+  const shortcut = page.getByRole('link', { name: 'بازکردن ماشین حساب ویندوز' });
+  await expect(shortcut).toBeVisible();
+  await expect(shortcut).toHaveAttribute('href', 'ms-calculator:');
+  await expect(shortcut).toHaveAttribute('title', 'بازکردن ماشین حساب ویندوز');
+  await page.screenshot({ path: 'test-results/floating-calculator.png', fullPage: true });
+  await page.goto('/?page=invoices');
+  await expect(shortcut).toBeVisible();
+});

@@ -16,6 +16,7 @@ import { buildCustomerStatement } from './customerStatement.js';
 import { customerFinance as customerFinanceCore } from './customerFinance.js';
 import CustomerStatement from './CustomerStatement.jsx';
 import FinanceJoJoPilot from './FinanceJoJoPilot.jsx';
+import FinanceCalculatorShortcut from './FinanceCalculatorShortcut.jsx';
 
 const FINANCIAL_DEV_ORIGIN = `${window.location.protocol}//${window.location.hostname}:5173`;
 const FINANCIAL_DEV_ORIGINS = new Set([
@@ -1768,6 +1769,7 @@ export default function App() {
         api={apiJSON}
         onNavigate={(nextPage) => { if (allowedPageIds.includes(nextPage)) setCurrentPage(nextPage); }}
       />
+      <FinanceCalculatorShortcut />
     </div>
   );
 }
