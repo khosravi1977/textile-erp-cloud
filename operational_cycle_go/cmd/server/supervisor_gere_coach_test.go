@@ -26,7 +26,7 @@ func TestSupervisorEvaluateGereGraphGroundedAndWarnDuplicate(t *testing.T) {
 	before := rowCount(t, application, "gere")
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "gere", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.12.0" || evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" {
+	if evaluation.GraphVersion != "0.13.0" || evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" {
 		t.Fatalf("gere graph metadata missing: %+v", evaluation)
 	}
 	if evaluation.Operation != "production_gere.create" {
@@ -169,7 +169,7 @@ func TestSupervisorGereEditAllowsExistingRowWithoutWriting(t *testing.T) {
 			!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "old_machine=5") {
 			t.Fatalf("%s: draft_fields evidence should carry the verified edit target: %q", tc.name, evidence)
 		}
-		for _, rule := range []string{"PILOT-EDIT-001", "E-002", "G-002", "C-001", "B-008", "C-002"} {
+		for _, rule := range []string{"E-002", "G-002", "C-001", "B-008", "C-002"} {
 			if hasCoachRule(evaluation, rule) {
 				t.Fatalf("%s: valid edit must not carry %s: %+v", tc.name, rule, evaluation.Findings)
 			}

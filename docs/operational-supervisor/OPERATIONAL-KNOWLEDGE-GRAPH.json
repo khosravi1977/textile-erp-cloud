@@ -3041,22 +3041,6 @@
       }
     },
     {
-      "id": "function:evaluateSupervisorSalonEdit",
-      "type": "Function",
-      "label_fa": "evaluateSupervisorSalonEdit",
-      "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor.go:500"
-      }
-    },
-    {
-      "id": "function:readSupervisorEditedSalonMaterialStock",
-      "type": "Function",
-      "label_fa": "readSupervisorEditedSalonMaterialStock",
-      "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor.go:842"
-      }
-    },
-    {
       "id": "function:evaluateSupervisorChelle",
       "type": "Function",
       "label_fa": "evaluateSupervisorChelle",
@@ -3206,6 +3190,22 @@
       "label_fa": "supervisorCanAccessTab",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:410"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorSalonEdit",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorSalonEdit",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_salon_edit.go:42"
+      }
+    },
+    {
+      "id": "function:readSupervisorEditedSalonMaterialStock",
+      "type": "Function",
+      "label_fa": "readSupervisorEditedSalonMaterialStock",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_salon_edit.go:384"
       }
     },
     {

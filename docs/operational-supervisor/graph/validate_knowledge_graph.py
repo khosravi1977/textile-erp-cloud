@@ -152,14 +152,14 @@ for key in ("nodes", "edges", "baseline", "authority"):
 # Coverage manifest: every recorded file is present, hashed, and line-counted.
 with MANIFEST_PATH.open(encoding="utf-8", newline="") as stream:
     rows = list(csv.DictReader(stream))
-if len(rows) != 125:
-    fail(f"manifest rows={len(rows)}, expected 125")
+if len(rows) != 126:
+    fail(f"manifest rows={len(rows)}, expected 126")
 source_groups = Counter(row["group"] for row in rows)
-if source_groups["server_production_go"] != 48:
+if source_groups["server_production_go"] != 49:
     fail("server production file count wrong")
 if source_groups["web_react_source"] != 18:
     fail("web source file count wrong")
-if sum(int(row["lines"]) for row in rows) != 39287:
+if sum(int(row["lines"]) for row in rows) != 39298:
     fail("manifest line total wrong")
 for row in rows:
     path = REPO / row["path"]

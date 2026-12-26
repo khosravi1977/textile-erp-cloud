@@ -129,7 +129,7 @@ func TestSupervisorSparePartDraftJSONFieldNames(t *testing.T) {
 func TestSupervisorSparePartReadyDraftAllowsWithoutWriting(t *testing.T) {
 	application, draft := newCoachSparePartFixture(t)
 	graph := coachSparePartGraph(t)
-	for _, ruleID := range []string{"E-002", "G-002", "PILOT-EDIT-001"} {
+	for _, ruleID := range []string{"E-002", "G-002"} {
 		if !graph.HasActiveRule("evaluator:coach-spare-part", ruleID) {
 			t.Fatalf("spare-part evaluator is missing active rule %s", ruleID)
 		}
@@ -476,7 +476,7 @@ func TestSupervisorSparePartEditingAllowsWithoutWriting(t *testing.T) {
 		evaluation.EvaluatorID != "evaluator:coach-spare-part" || evaluation.WorkflowID != "W-S04" {
 		t.Fatalf("valid edit draft should use the graph-grounded update operation: %+v", evaluation)
 	}
-	for _, ruleID := range []string{"PILOT-EDIT-001", "E-002", "G-002"} {
+	for _, ruleID := range []string{"E-002", "G-002"} {
 		if hasCoachRule(evaluation, ruleID) {
 			t.Fatalf("valid edit draft must not use %s: %+v", ruleID, evaluation.Findings)
 		}

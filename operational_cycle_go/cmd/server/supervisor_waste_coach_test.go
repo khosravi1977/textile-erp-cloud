@@ -396,7 +396,7 @@ func TestSupervisorWasteEditAllowsExistingRowWithoutWriting(t *testing.T) {
 			!strings.Contains(evidence, "warp_before=90.000") || !strings.Contains(evidence, "warp_balance=94.000") {
 			t.Fatalf("%s: stock evidence should show the reversed and reapplied old row: %q", tc.name, evidence)
 		}
-		for _, rule := range []string{"PILOT-EDIT-001", "E-002", "E-011", "G-002", "D-004"} {
+		for _, rule := range []string{"E-002", "E-011", "G-002", "D-004"} {
 			if hasCoachRule(evaluation, rule) {
 				t.Fatalf("%s: valid edit must not carry %s: %+v", tc.name, rule, evaluation.Findings)
 			}

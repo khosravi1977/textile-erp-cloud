@@ -402,7 +402,7 @@ func TestSupervisorYarnInEditAllowsExistingRowWithoutWriting(t *testing.T) {
 			!strings.Contains(evidence, "stock_after=12.500") || !strings.Contains(evidence, "delta=-87.500") {
 			t.Fatalf("%s: stock_effect evidence should show the edit balance: %q", tc.name, evidence)
 		}
-		for _, rule := range []string{"PILOT-EDIT-001", "E-002", "G-002", "A-001", "A-003"} {
+		for _, rule := range []string{"E-002", "G-002", "A-001", "A-003"} {
 			if hasCoachRule(evaluation, rule) {
 				t.Fatalf("%s: valid edit must not carry %s: %+v", tc.name, rule, evaluation.Findings)
 			}

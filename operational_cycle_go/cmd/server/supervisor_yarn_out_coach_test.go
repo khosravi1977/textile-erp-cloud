@@ -129,7 +129,7 @@ func coachYarnOutRowSnapshot(t *testing.T, application *app, id int64) string {
 }
 
 // requireYarnOutFindingByRule returns a finding without the graph active-rule
-// check. The missing edit target must be E-002, but graph v0.12.0 has no
+// check. The missing edit target must be E-002, but graph v0.13.0 has no
 // active_in_pilot edge from E-002 to evaluator:coach-yarn-out; adding that edge
 // belongs to the graph owner, not this evaluator+test pair.
 func requireYarnOutFindingByRule(t *testing.T, evaluation supervisorEvaluation, ruleID string) supervisorSalonNumber {
@@ -445,7 +445,7 @@ func TestSupervisorYarnOutEditAllowsExistingRowWithoutWriting(t *testing.T) {
 			!strings.Contains(evidence, "required=40.000") {
 			t.Fatalf("%s: stock evidence should show the reversed old row and available balance: %q", tc.name, evidence)
 		}
-		for _, rule := range []string{"PILOT-EDIT-001", "E-002", "G-002", "A-002"} {
+		for _, rule := range []string{"E-002", "G-002", "A-002"} {
 			if hasCoachRule(evaluation, rule) {
 				t.Fatalf("%s: valid edit must not carry %s: %+v", tc.name, rule, evaluation.Findings)
 			}

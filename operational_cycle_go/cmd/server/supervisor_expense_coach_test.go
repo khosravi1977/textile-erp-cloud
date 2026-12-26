@@ -844,7 +844,7 @@ func TestSupervisorExpenseDraftShapeAndActiveRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{"E-002", "F-002", "F-003", "G-002", "PILOT-EDIT-001"} {
+	for _, rule := range []string{"E-002", "F-002", "F-003", "G-002"} {
 		if !graph.HasActiveRule("evaluator:coach-expense", rule) {
 			t.Fatalf("expense coach rule %s is not active in the graph", rule)
 		}

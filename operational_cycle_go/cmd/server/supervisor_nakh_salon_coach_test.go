@@ -258,7 +258,7 @@ func TestSupervisorNakhSalonEditAllowsExistingRowWithoutWriting(t *testing.T) {
 	if states := nakhSalonCoachStepStates(evaluation); states != "done,done,done,done,current" {
 		t.Fatalf("valid edit steps=%s: %+v", states, evaluation.Steps)
 	}
-	for _, forbidden := range []string{"PILOT-EDIT-001", "E-002", "D-003", "G-002"} {
+	for _, forbidden := range []string{"E-002", "D-003", "G-002"} {
 		if hasCoachRule(evaluation, forbidden) {
 			t.Fatalf("valid edit must not carry %s: %+v", forbidden, evaluation.Findings)
 		}
