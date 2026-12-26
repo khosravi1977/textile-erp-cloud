@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -26,7 +27,7 @@ func TestSupervisorEvaluateGereGraphGroundedAndWarnDuplicate(t *testing.T) {
 	before := rowCount(t, application, "gere")
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "gere", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.15.0" || evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" {
+	if evaluation.GraphVersion != "0.16.0" || evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" {
 		t.Fatalf("gere graph metadata missing: %+v", evaluation)
 	}
 	if evaluation.Operation != "production_gere.create" {
@@ -541,5 +542,417 @@ func TestSupervisorGereEditDatabaseErrorsAreUnknown(t *testing.T) {
 				t.Fatalf("%s: database error step states=%s: %+v", tc.name, states, evaluation.Steps)
 			}
 		})
+	}
+}
+
+// coachGereChelleMachine reads the stored active machine of one chelle so
+// delete-preflight tests can prove the evaluator did not apply the handler's
+// assignment recalculation.
+func coachGereChelleMachine(t *testing.T, application *app, id int64) string {
+	t.Helper()
+	var machine string
+	if err := application.queryRow(`SELECT COALESCE(machin_chelle,'') FROM chelle WHERE id_chelle=?`, id).Scan(&machine); err != nil {
+		t.Fatal(err)
+	}
+	return machine
+}
+
+func TestSupervisorGereDeleteAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, mux, token, draft := newCoachGereFixture(t, "5")
+	graph := coachGereGraph(t)
+	rowID := insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE", "5", draft.ChelleID)
+	if _, err := application.exec(`UPDATE chelle SET machin_chelle='5' WHERE id_chelle=?`, draft.ChelleID); err != nil {
+		t.Fatal(err)
+	}
+	before := coachGereCounts(t, application)
+	beforeRow := coachGereRowSnapshot(t, application, rowID)
+	beforeMachine := coachGereChelleMachine(t, application, draft.ChelleID)
+
+	// A delete draft carries only the target id: the create/update field
+	// checks must not run on this path.
+	evaluation := evaluateCoachGere(t, application, graph, supervisorGereDraft{ID: rowID, Delete: true})
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("valid gere delete should be ALLOW without findings: %+v", evaluation)
+	}
+	if evaluation.Operation != "production_gere.delete" || evaluation.Surface != "gere" ||
+		evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" ||
+		evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+		evaluation.Mode != "coach-readonly" {
+		t.Fatalf("gere delete metadata is not graph-grounded: %+v", evaluation)
+	}
+	if states := coachGereStepStates(evaluation); states != "done,done,done,current" {
+		t.Fatalf("gere delete step states=%s: %+v", states, evaluation.Steps)
+	}
+	if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "delete=true") ||
+		!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "gereByID") ||
+		!strings.Contains(evidence, "machine=5") {
+		t.Fatalf("gere delete target evidence=%q", evidence)
+	}
+	// The deleted row was the only gere for machine 5, so the handler's
+	// recalculation leaves that machine without an active chelle.
+	if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "handler_dependency_guard=none") ||
+		!strings.Contains(evidence, "active_chelle_after=none") {
+		t.Fatalf("gere delete assignment evidence=%q", evidence)
+	}
+	if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, "final_delete=user_confirmed") ||
+		!strings.Contains(evidence, "handler_final_check=gereByID") || !strings.Contains(evidence, "coach_deleted=false") {
+		t.Fatalf("gere delete ready evidence=%q", evidence)
+	}
+	for _, want := range []string{"حذف", "gereByID", "تأیید", "فعال", "چیزی حذف نمی‌کند"} {
+		if !strings.Contains(evaluation.Summary, want) {
+			t.Fatalf("gere delete summary=%q is missing %q", evaluation.Summary, want)
+		}
+	}
+	if _, err := json.Marshal(evaluation); err != nil {
+		t.Fatalf("gere delete evaluation is not JSON-safe: %v", err)
+	}
+	requireCoachGereCountsUnchanged(t, application, before)
+	if after := coachGereRowSnapshot(t, application, rowID); after != beforeRow {
+		t.Fatalf("gere evaluator changed the delete target row: before=%q after=%q", beforeRow, after)
+	}
+	if after := coachGereChelleMachine(t, application, draft.ChelleID); after != beforeMachine {
+		t.Fatalf("gere evaluator changed the chelle active machine: before=%q after=%q", beforeMachine, after)
+	}
+
+	// The same draft through the live HTTP route must decode "delete":true and
+	// stay read-only.
+	record, delivered := postSupervisorEvaluate(t, mux, token, "gere", map[string]any{"id": rowID, "delete": true})
+	requireCoachStatus(t, record, delivered, "ALLOW")
+	if delivered.Operation != "production_gere.delete" || len(delivered.Findings) != 0 {
+		t.Fatalf("gere delete HTTP evaluation: %+v", delivered)
+	}
+	requireCoachGereCountsUnchanged(t, application, before)
+	if after := coachGereRowSnapshot(t, application, rowID); after != beforeRow {
+		t.Fatalf("gere HTTP evaluator changed the delete target row: before=%q after=%q", beforeRow, after)
+	}
+	if after := coachGereChelleMachine(t, application, draft.ChelleID); after != beforeMachine {
+		t.Fatalf("gere HTTP evaluator changed the chelle active machine: before=%q after=%q", beforeMachine, after)
+	}
+}
+
+func TestSupervisorGereDeleteTargetSelection(t *testing.T) {
+	application, _, _, draft := newCoachGereFixture(t, "5")
+	graph := coachGereGraph(t)
+	rowID := insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE", "5", draft.ChelleID)
+	before := coachGereCounts(t, application)
+
+	for _, tc := range []struct {
+		name       string
+		draft      supervisorGereDraft
+		wantStatus string
+	}{
+		{name: "editing_id fallback", draft: supervisorGereDraft{EditingID: rowID, Delete: true}, wantStatus: "ALLOW"},
+		{name: "id wins over a different editing_id", draft: supervisorGereDraft{ID: rowID, EditingID: 987654, Delete: true}, wantStatus: "ALLOW"},
+		{name: "missing id wins over a valid editing_id", draft: supervisorGereDraft{ID: 987654, EditingID: rowID, Delete: true}, wantStatus: "GUIDE"},
+		{name: "complete form fields do not override delete", draft: supervisorGereDraft{ID: rowID, EditingID: rowID, GerezanID: draft.GerezanID, ChelleID: draft.ChelleID, Machine: "5", Delete: true}, wantStatus: "ALLOW"},
+		{name: "invalid create fields are ignored for delete", draft: supervisorGereDraft{ID: rowID, GerezanID: 999999, ChelleID: 999999, Machine: "not-a-machine", Delete: true}, wantStatus: "ALLOW"},
+	} {
+		evaluation := evaluateCoachGere(t, application, graph, tc.draft)
+		if !evaluation.Success || evaluation.GlobalStatus != tc.wantStatus || evaluation.Operation != "production_gere.delete" {
+			t.Fatalf("%s: status=%s op=%q findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if tc.wantStatus == "GUIDE" {
+			if len(evaluation.Findings) != 1 {
+				t.Fatalf("%s: missing target should be one GUIDE: %+v", tc.name, evaluation.Findings)
+			}
+			finding := requireCoachGereFinding(t, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" ||
+				finding.Numbers["id"] != 987654 || finding.Numbers["edit_id"] != 987654 ||
+				finding.NextAction == nil || finding.NextAction.Tab != "gere" || finding.NextAction.Field != "id" {
+				t.Fatalf("%s: missing target guidance=%+v", tc.name, finding)
+			}
+		} else if len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: valid delete should have no findings: %+v", tc.name, evaluation.Findings)
+		}
+	}
+	requireCoachGereCountsUnchanged(t, application, before)
+}
+
+func TestSupervisorGereDeleteGuidesMissingTarget(t *testing.T) {
+	application, _, _, draft := newCoachGereFixture(t, "5")
+	graph := coachGereGraph(t)
+	// Seed one live row so a missing target is distinguishable from an empty
+	// table.
+	insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE", "5", draft.ChelleID)
+	before := coachGereCounts(t, application)
+
+	for _, tc := range []struct {
+		name       string
+		draft      supervisorGereDraft
+		wantNumber float64
+	}{
+		{name: "no id", draft: supervisorGereDraft{Delete: true}},
+		{name: "unknown editing_id", draft: supervisorGereDraft{EditingID: 987654, Delete: true}, wantNumber: 987654},
+		{name: "unknown id", draft: supervisorGereDraft{ID: 987655, Delete: true}, wantNumber: 987655},
+	} {
+		evaluation := evaluateCoachGere(t, application, graph, tc.draft)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "production_gere.delete" {
+			t.Fatalf("%s: status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing delete target should be one E-002 GUIDE: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachGereFinding(t, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "gere" || finding.NextAction.Field != "id" ||
+			strings.TrimSpace(finding.Message) == "" {
+			t.Fatalf("%s: missing delete target guidance=%+v", tc.name, finding)
+		}
+		if tc.wantNumber > 0 {
+			if finding.Numbers["id"] != tc.wantNumber || finding.Numbers["edit_id"] != tc.wantNumber ||
+				!strings.Contains(finding.Message, fmt.Sprintf("%d", int64(tc.wantNumber))) ||
+				!strings.Contains(finding.Message, "پیدا نشد") {
+				t.Fatalf("%s: missing delete target guidance=%+v", tc.name, finding)
+			}
+		}
+		if states := coachGereStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("%s: missing delete target step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("%s: missing delete target marked a step done: %+v", tc.name, evaluation.Steps)
+			}
+		}
+	}
+	requireCoachGereCountsUnchanged(t, application, before)
+}
+
+func TestSupervisorGereDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		arrange     func(t *testing.T, application *app)
+		wantStates  string
+		checkTables []string
+	}{
+		{name: "closed database", wantStates: "current,remaining,remaining,remaining",
+			arrange: func(t *testing.T, application *app) {
+				if err := application.db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		{name: "gere read", wantStates: "current,remaining,remaining,remaining",
+			checkTables: []string{"chelle", "chelle_formul", "gerezan"},
+			arrange: func(t *testing.T, application *app) {
+				if _, err := application.exec(`DROP TABLE gere`); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		{name: "replacement chelle read", wantStates: "done,current,remaining,remaining",
+			checkTables: []string{"gere", "chelle_formul", "gerezan"},
+			arrange: func(t *testing.T, application *app) {
+				if _, err := application.exec(`DROP TABLE chelle`); err != nil {
+					t.Fatal(err)
+				}
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			application, _, _, draft := newCoachGereFixture(t, "5")
+			graph := coachGereGraph(t)
+			rowID := insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE", "5", draft.ChelleID)
+			before := make(map[string]int, len(tc.checkTables))
+			for _, table := range tc.checkTables {
+				before[table] = rowCount(t, application, table)
+			}
+			tc.arrange(t, application)
+
+			evaluation := evaluateCoachGere(t, application, graph, supervisorGereDraft{ID: rowID, Delete: true})
+			if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "production_gere.delete" {
+				t.Fatalf("%s: database error status=%s op=%q findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+				t.Fatalf("%s: database error should be one UNKNOWN G-002 finding: %+v", tc.name, evaluation.Findings)
+			}
+			finding := requireCoachGereFinding(t, evaluation, "G-002")
+			if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" || strings.TrimSpace(finding.Message) == "" {
+				t.Fatalf("%s: database error guidance=%+v", tc.name, finding)
+			}
+			if states := coachGereStepStates(evaluation); states != tc.wantStates {
+				t.Fatalf("%s: database error step states=%s want=%s: %+v", tc.name, states, tc.wantStates, evaluation.Steps)
+			}
+			for table, want := range before {
+				if after := rowCount(t, application, table); after != want {
+					t.Fatalf("%s: database error evaluation wrote %s rows: before=%d after=%d", tc.name, table, want, after)
+				}
+			}
+		})
+	}
+}
+
+// gereByID() does not check salon, nakh_salon or chelle rows before deleting
+// a gere record: it only removes the gere row and recalculates the active
+// chelle of its machine. The coach mirrors that and never blocks the delete
+// because of such references.
+func TestSupervisorGereDeleteDoesNotBlockOnSalonReferences(t *testing.T) {
+	application, _, _, draft := newCoachGereFixture(t, "5")
+	graph := coachGereGraph(t)
+	rowID := insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE", "5", draft.ChelleID)
+	if _, err := application.exec(`UPDATE chelle SET machin_chelle='5' WHERE id_chelle=?`, draft.ChelleID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := application.exec(`INSERT INTO salon (id_salon, metr_salon, w_salon, machin_salon, user_salon, tarikh_salon, kala_salon, ham_pod_salon, ham_chelle_salon, shom_chelle_salon, chelle_id_salon)
+		VALUES (901, 12, 3, '5', 'کاربر آزمایشی', '1405/10/01', 'پارچهٔ آزمایشی جوجو', 'پود A', 'هم‌بافت گره جوجو', 'CH-JOJO-GERE', ?)`, draft.ChelleID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := application.exec(`INSERT INTO nakh_salon (tarikh_nakh_salon, shom_machin_nakh_salon, ham_nakh_salon, w_nakh_salon, shom_chelle_nakh_salon, mosh_name_nakh_salon, vor_khor_nakh_salon, nakh_name_nakh_salon, chelle_id_nakh_salon)
+		VALUES ('1405/10/01', '5', 'پود A', 100, 'CH-JOJO-GERE', 'مشتری آزمایشی', 'vorud', 'نخ پود A', ?)`, draft.ChelleID); err != nil {
+		t.Fatal(err)
+	}
+	before := coachGereCounts(t, application)
+	salonBefore := rowCount(t, application, "salon")
+	nakhBefore := rowCount(t, application, "nakh_salon")
+	beforeRow := coachGereRowSnapshot(t, application, rowID)
+	beforeMachine := coachGereChelleMachine(t, application, draft.ChelleID)
+
+	evaluation := evaluateCoachGere(t, application, graph, supervisorGereDraft{ID: rowID, Delete: true})
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("gere delete with salon/nakh_salon references should still be ALLOW like gereByID: %+v", evaluation)
+	}
+	if evaluation.Operation != "production_gere.delete" {
+		t.Fatalf("gere delete with references operation=%q", evaluation.Operation)
+	}
+	requireCoachGereCountsUnchanged(t, application, before)
+	if after := rowCount(t, application, "salon"); after != salonBefore {
+		t.Fatalf("gere delete evaluator wrote salon rows: before=%d after=%d", salonBefore, after)
+	}
+	if after := rowCount(t, application, "nakh_salon"); after != nakhBefore {
+		t.Fatalf("gere delete evaluator wrote nakh_salon rows: before=%d after=%d", nakhBefore, after)
+	}
+	if after := coachGereRowSnapshot(t, application, rowID); after != beforeRow {
+		t.Fatalf("gere delete evaluator changed the target row: before=%q after=%q", beforeRow, after)
+	}
+	if after := coachGereChelleMachine(t, application, draft.ChelleID); after != beforeMachine {
+		t.Fatalf("gere delete evaluator changed the chelle active machine: before=%q after=%q", beforeMachine, after)
+	}
+}
+
+// After DELETE FROM gere the handler calls
+// activateLatestChelleForMachineTx(tx, machine, 0): it clears the machine's
+// active chelle and reactivates the latest remaining gere of that machine
+// whose chelle is free or already on the machine. The evaluator predicts that
+// choice read-only.
+func TestSupervisorGereDeleteMirrorsHandlerReactivation(t *testing.T) {
+	application, _, _, draft := newCoachGereFixture(t, "5")
+	graph := coachGereGraph(t)
+	firstChelle := draft.ChelleID
+	result, err := application.exec(`INSERT INTO chelle (shom_chelle,hambaft_chelle,w_chelle,machin_chelle) VALUES ('CH-JOJO-GERE-2','هم‌بافت گره جوجو',90,'')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondChelle, _ := result.LastInsertId()
+	if _, err := application.exec(`UPDATE chelle SET machin_chelle='5' WHERE id_chelle IN (?,?)`, firstChelle, secondChelle); err != nil {
+		t.Fatal(err)
+	}
+	firstRow := insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE", "5", firstChelle)
+	secondRow := insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE-2", "5", secondChelle)
+	before := coachGereCounts(t, application)
+	beforeFirst := coachGereRowSnapshot(t, application, firstRow)
+	beforeSecond := coachGereRowSnapshot(t, application, secondRow)
+
+	// Deleting the newest row falls back to the older remaining assignment of
+	// the same machine.
+	evaluation := evaluateCoachGere(t, application, graph, supervisorGereDraft{ID: secondRow, Delete: true})
+	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("gere delete with a remaining assignment status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	}
+	if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, fmt.Sprintf("active_chelle_after=%d", firstChelle)) ||
+		!strings.Contains(evidence, "shom_chelle=CH-JOJO-GERE") {
+		t.Fatalf("gere delete should predict the older remaining chelle: %q", evidence)
+	}
+	if !strings.Contains(evaluation.Summary, "CH-JOJO-GERE") || !strings.Contains(evaluation.Summary, "فعال خواهد شد") {
+		t.Fatalf("gere delete summary should name the reactivated chelle: %q", evaluation.Summary)
+	}
+	requireCoachGereCountsUnchanged(t, application, before)
+
+	// Deleting the older row reactivates the newer remaining row instead.
+	evaluation = evaluateCoachGere(t, application, graph, supervisorGereDraft{ID: firstRow, Delete: true})
+	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("gere delete of the older assignment status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	}
+	if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, fmt.Sprintf("active_chelle_after=%d", secondChelle)) ||
+		!strings.Contains(evidence, "shom_chelle=CH-JOJO-GERE-2") {
+		t.Fatalf("gere delete should predict the newer remaining chelle: %q", evidence)
+	}
+	if !strings.Contains(evaluation.Summary, "CH-JOJO-GERE-2") {
+		t.Fatalf("gere delete summary should name the reactivated chelle: %q", evaluation.Summary)
+	}
+	requireCoachGereCountsUnchanged(t, application, before)
+
+	// A candidate chelle active on another machine is not eligible, exactly
+	// like the handler's machin_chelle IN ('', machine) filter.
+	if _, err := application.exec(`UPDATE chelle SET machin_chelle='9' WHERE id_chelle=?`, secondChelle); err != nil {
+		t.Fatal(err)
+	}
+	evaluation = evaluateCoachGere(t, application, graph, supervisorGereDraft{ID: firstRow, Delete: true})
+	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("gere delete with only an other-machine candidate status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	}
+	if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "active_chelle_after=none") {
+		t.Fatalf("gere delete should ignore a chelle active on another machine: %q", evidence)
+	}
+	if !strings.Contains(evaluation.Summary, "فعال نمی‌ماند") {
+		t.Fatalf("gere delete summary should say no chelle stays active: %q", evaluation.Summary)
+	}
+	requireCoachGereCountsUnchanged(t, application, before)
+
+	// Legacy gere rows without a chelle id are not candidates: the handler's
+	// recalculation query requires chelle_id_gere > 0.
+	insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE-2", "5", 0)
+	afterLegacy := coachGereCounts(t, application)
+	evaluation = evaluateCoachGere(t, application, graph, supervisorGereDraft{ID: firstRow, Delete: true})
+	if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "active_chelle_after=none") {
+		t.Fatalf("gere delete should ignore legacy rows without chelle id: %q", evidence)
+	}
+	requireCoachGereCountsUnchanged(t, application, afterLegacy)
+
+	// A chelle already on this same machine stays eligible.
+	if _, err := application.exec(`UPDATE chelle SET machin_chelle='5' WHERE id_chelle=?`, secondChelle); err != nil {
+		t.Fatal(err)
+	}
+	evaluation = evaluateCoachGere(t, application, graph, supervisorGereDraft{ID: firstRow, Delete: true})
+	if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, fmt.Sprintf("active_chelle_after=%d", secondChelle)) {
+		t.Fatalf("gere delete should accept a same-machine candidate: %q", evidence)
+	}
+
+	requireCoachGereCountsUnchanged(t, application, afterLegacy)
+	if after := coachGereRowSnapshot(t, application, firstRow); after != beforeFirst {
+		t.Fatalf("gere delete evaluator changed the first row: before=%q after=%q", beforeFirst, after)
+	}
+	if after := coachGereRowSnapshot(t, application, secondRow); after != beforeSecond {
+		t.Fatalf("gere delete evaluator changed the second row: before=%q after=%q", beforeSecond, after)
+	}
+	if got := coachGereChelleMachine(t, application, secondChelle); got != "5" {
+		t.Fatalf("gere delete evaluator applied the reactivation: second chelle machine=%q", got)
+	}
+}
+
+func TestSupervisorGereDeleteFlagKeepsCreateAndUpdatePaths(t *testing.T) {
+	var decoded supervisorGereDraft
+	if err := json.Unmarshal([]byte(`{"id":5,"editing_id":6,"delete":true}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.Delete || decoded.ID != 5 || decoded.EditingID != 6 {
+		t.Fatalf("gere delete JSON flag did not decode: %+v", decoded)
+	}
+
+	application, _, _, draft := newCoachGereFixture(t, "5")
+	graph := coachGereGraph(t)
+	created := evaluateCoachGere(t, application, graph, draft)
+	if created.Operation != "production_gere.create" || created.GlobalStatus != "ALLOW" || len(created.Findings) != 0 {
+		t.Fatalf("gere create path changed: %+v", created)
+	}
+	rowID := insertCoachGereRow(t, application, "گره‌زن جوجو", "CH-JOJO-GERE", "5", draft.ChelleID)
+	edit := draft
+	edit.ID = rowID
+	updated := evaluateCoachGere(t, application, graph, edit)
+	if updated.Operation != "production_gere.update" || updated.GlobalStatus != "ALLOW" || len(updated.Findings) != 0 {
+		t.Fatalf("gere update path changed: %+v", updated)
+	}
+	invalid := supervisorGereDraft{ID: rowID}
+	guided := evaluateCoachGere(t, application, graph, invalid)
+	if guided.Operation != "production_gere.update" || guided.GlobalStatus != "GUIDE" {
+		t.Fatalf("delete=false update validation changed: %+v", guided)
+	}
+	if finding := requireCoachGereFinding(t, guided, "E-002"); finding.ReasonCode != "DRAFT_INCOMPLETE" {
+		t.Fatalf("delete=false update should still report missing fields: %+v", guided.Findings)
 	}
 }

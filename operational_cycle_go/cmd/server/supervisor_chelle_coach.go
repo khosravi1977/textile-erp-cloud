@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -12,10 +13,11 @@ import (
 
 // supervisorChelleDraft mirrors the fields the chelle form sends for pre-save
 // guidance. The coach only reads this draft; it never forwards it to chelle()
-// and never inserts or updates a chelle row.
+// or chelleByID() and never inserts, updates or deletes a chelle row.
 type supervisorChelleDraft struct {
 	ID          int64   `json:"id"`
 	EditingID   int64   `json:"editing_id"`
+	Delete      bool    `json:"delete"`
 	ShomChelle  string  `json:"shom_chelle"`
 	NakhID      int64   `json:"nakh_id"`
 	Weight      float64 `json:"weight"`
@@ -49,7 +51,14 @@ type supervisorChelleDraft struct {
 // handler. Reducing the weight below the warp already consumed or wasted is
 // rejected by the handler's 409 guard, mirrored here with
 // readSalonMaterialStock() on the old machine/shom row values.
+//
+// When Delete is true the evaluator runs the read-only delete preflight in
+// evaluateSupervisorChelleDelete instead: only the target id (id, or editing_id
+// as fallback) matters and the create/update field checks do not apply.
 func (a *app) evaluateSupervisorChelle(graph *supervisorgraph.Graph, draft supervisorChelleDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorChelleDelete(graph, draft)
+	}
 	editID := draft.ID
 	if editID <= 0 {
 		editID = draft.EditingID
@@ -280,4 +289,237 @@ func (a *app) supervisorChelleWarperYarnAmounts(warper, owner, hambaft, yarn str
 		return 0, 0, err
 	}
 	return sent, returned, nil
+}
+
+// evaluateSupervisorChelleDelete is the read-only delete preflight for the
+// chelle form (W-B02). chelleByID() takes the URL id, opens a transaction and
+// runs one EXISTS guard over salon, nakh_salon, production_waste and gere: a
+// chelle referenced by any of them is refused with 409. Only after that guard
+// passes does it DELETE offline_weft_reservations, chelle_formul and the
+// chelle row itself.
+//
+// This evaluator mirrors that guard with SELECTs only:
+//   - the target row is read and a missing target is GUIDE E-002 (NOT_FOUND);
+//   - the handler's exact reference predicate is evaluated, including the
+//     legacy shom fallback for salon/nakh_salon/production_waste (gere has no
+//     shom fallback);
+//   - a referenced target is GUIDE B-004 (USED_BY_MATERIAL_FLOW) and nothing
+//     after the guard is treated as verified;
+//   - for an allowed delete the evidence and summary describe what the handler
+//     would do: the rows it cleans up, the warper "returned" yarn that drops
+//     by this chelle's weight (so the available yarn rises), and the returned
+//     empty-beam exits that become open again because this chelle was their
+//     only returning row. None of those rows are written here.
+//
+// Any read error becomes UNKNOWN G-002. Only SELECTs run inside a read-only
+// transaction: this never calls chelleByID() or any INSERT/UPDATE/DELETE, and
+// the final delete remains the user's confirmed action checked again by the
+// handler.
+func (a *app) evaluateSupervisorChelleDelete(graph *supervisorgraph.Graph, draft supervisorChelleDraft) supervisorEvaluation {
+	targetID := draft.ID
+	if targetID <= 0 {
+		targetID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "chelle", "production_chelle.delete")
+	if targetID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    "شناسهٔ چله برای حذف مشخص نیست؛ چلهٔ موجود را از فهرست چله‌ها انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "chelle", Label: "انتخاب چله برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن چلهٔ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	defer tx.Rollback()
+
+	var shom, nakh, pich, mosh, hambaft, beam, machine string
+	var weight float64
+	err = txQueryRow(a.dialect, tx, `SELECT COALESCE(shom_chelle,''), COALESCE(w_chelle,0),
+		COALESCE(nakh_chelle,''), COALESCE(pich_chelle,''), COALESCE(mosh_chelle,''),
+		COALESCE(hambaft_chelle,''), COALESCE(codnavard_chelle,''), COALESCE(machin_chelle,'')
+		FROM chelle WHERE id_chelle=?`, targetID).
+		Scan(&shom, &weight, &nakh, &pich, &mosh, &hambaft, &beam, &machine)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message: fmt.Sprintf("چلهٔ در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و چلهٔ موجود را دوباره برای حذف انتخاب کن.", targetID),
+			Numbers: map[string]float64{
+				"id": float64(targetID), "edit_id": float64(targetID), "delete_id": float64(targetID),
+			},
+			NextAction: &supervisorNext{Tab: "chelle", Label: "تازه‌سازی فهرست چله‌ها", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن چلهٔ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true edit_id=%d exists=true handler=chelleByID shom=%s weight=%.3f nakh=%s pich=%s mosh=%s hambaft=%s beam=%s machine=%s",
+			targetID, shom, weight, nakh, pich, mosh, hambaft, beam, machine))
+
+	// Exact guard from chelleByID(): a chelle referenced by salon, nakh_salon,
+	// production_waste (by id, or by shom when the stored id is 0/NULL) or gere
+	// (by id only) is refused with 409.
+	var referenced bool
+	err = txQueryRow(a.dialect, tx, `SELECT EXISTS(SELECT 1 FROM chelle c WHERE c.id_chelle=? AND (
+		EXISTS(SELECT 1 FROM salon s WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM nakh_salon n WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM production_waste w WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle))
+		OR EXISTS(SELECT 1 FROM gere g WHERE g.chelle_id_gere=c.id_chelle)))`, targetID).Scan(&referenced)
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن وابستگی‌های ثبت‌شدهٔ چله برای بررسی حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	var salonRefs, nakhRefs, wasteRefs, gereRefs int64
+	for _, ref := range []struct {
+		count *int64
+		query string
+	}{
+		{&salonRefs, `SELECT COUNT(*) FROM salon s JOIN chelle c ON c.id_chelle=?
+			WHERE s.chelle_id_salon=c.id_chelle OR (COALESCE(s.chelle_id_salon,0)=0 AND s.shom_chelle_salon=c.shom_chelle)`},
+		{&nakhRefs, `SELECT COUNT(*) FROM nakh_salon n JOIN chelle c ON c.id_chelle=?
+			WHERE n.chelle_id_nakh_salon=c.id_chelle OR (COALESCE(n.chelle_id_nakh_salon,0)=0 AND n.shom_chelle_nakh_salon=c.shom_chelle)`},
+		{&wasteRefs, `SELECT COUNT(*) FROM production_waste w JOIN chelle c ON c.id_chelle=?
+			WHERE w.chelle_id_waste=c.id_chelle OR (COALESCE(w.chelle_id_waste,0)=0 AND w.shom_chelle=c.shom_chelle)`},
+		{&gereRefs, `SELECT COUNT(*) FROM gere g JOIN chelle c ON c.id_chelle=? WHERE g.chelle_id_gere=c.id_chelle`},
+	} {
+		if err := txQueryRow(a.dialect, tx, ref.query, targetID).Scan(ref.count); err != nil {
+			addSupervisorUnknown(&evaluation, "خواندن ارجاع‌های ثبت‌شدهٔ چله برای بررسی حذف انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+	}
+	referenceBreakdown := fmt.Sprintf("سالن=%d، نخ سالن=%d، ضایعات=%d، گره=%d", salonRefs, nakhRefs, wasteRefs, gereRefs)
+	referenceEvidence := fmt.Sprintf("salon=%d nakh_salon=%d production_waste=%d gere=%d", salonRefs, nakhRefs, wasteRefs, gereRefs)
+
+	if referenced {
+		setSupervisorStep(&evaluation, "open_beam", "remaining",
+			fmt.Sprintf("delete=true edit_id=%d dependency_guard=blocked blocked=true referenced=true %s handler=chelleByID handler_status=409",
+				targetID, referenceEvidence))
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "B-004", Decision: "GUIDE", ReasonCode: "USED_BY_MATERIAL_FLOW",
+			Message: fmt.Sprintf("این چله در گردش مواد، تولید یا ضایعات ثبت‌شده استفاده شده و قابل حذف نیست: ارجاع‌های ثبت‌شده %s است. handler حذف چله (chelleByID) این حذف را با 409 رد می‌کند؛ ابتدا این ارجاع‌ها را بررسی یا اصلاح کن یا چلهٔ دیگری را برای حذف انتخاب کن.", referenceBreakdown),
+			Numbers: map[string]float64{
+				"id": float64(targetID), "edit_id": float64(targetID), "delete_id": float64(targetID),
+				"salon_refs": float64(salonRefs), "nakh_salon_refs": float64(nakhRefs),
+				"production_waste_refs": float64(wasteRefs), "gere_refs": float64(gereRefs),
+				"references": float64(salonRefs + nakhRefs + wasteRefs + gereRefs),
+			},
+			NextAction: &supervisorNext{Tab: "chelle", Label: "بازبینی ارجاع‌های چله در سالن، نخ سالن، ضایعات و گره", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف چله شمارهٔ %d (%s): رکورد در chelle وجود دارد، اما handler حذف چله (chelleByID) این حذف را با 409 رد می‌کند، زیرا این چله در گردش مواد، تولید یا ضایعات ثبت‌شده استفاده شده است. ارجاع‌های ثبت‌شده: %s. تا این ارجاع‌ها بررسی یا اصلاح نشوند، چله قابل حذف نیست؛ جوجو فقط می‌خواند و چیزی تغییر نمی‌دهد.", targetID, shom, referenceBreakdown)
+		return evaluation
+	}
+	setSupervisorStep(&evaluation, "open_beam", "done",
+		fmt.Sprintf("delete=true edit_id=%d dependency_guard=passed referenced=false %s handler=chelleByID",
+			targetID, referenceEvidence))
+
+	// The handler cleans these two tables up before deleting the chelle row.
+	// Count them for the evidence; deleting them is the handler's job.
+	var reservationRows, formulaRows int64
+	if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM offline_weft_reservations WHERE chelle_id=?`, targetID).
+		Scan(&reservationRows); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن رزروهای نخ آفلاین مرتبط با چلهٔ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM chelle_formul WHERE chelle_id=?`, targetID).
+		Scan(&formulaRows); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن فرمول‌های مرتبط با چلهٔ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	// Beam effect: an empty_beam_out row is "returned" when a chelle matches
+	// emptyBeamReturnMatch. Count the exits this chelle returns, and those that
+	// have no other returning chelle and would therefore be open again after
+	// this delete. The handler never writes empty_beam_out: the status is
+	// derived from the surviving chelle rows.
+	var returnedBeamExits, reopenedBeamExits int64
+	if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM empty_beam_out e
+		WHERE EXISTS (SELECT 1 FROM chelle c WHERE c.id_chelle=? AND `+emptyBeamReturnMatch+`)`, targetID).
+		Scan(&returnedBeamExits); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن خروج‌های نورد خالیِ برگشتی این چله برای بررسی حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx, `SELECT COUNT(*) FROM empty_beam_out e
+		WHERE EXISTS (SELECT 1 FROM chelle c WHERE c.id_chelle=? AND `+emptyBeamReturnMatch+`)
+		  AND NOT EXISTS (SELECT 1 FROM chelle c WHERE c.id_chelle<>? AND `+emptyBeamReturnMatch+`)`,
+		targetID, targetID).Scan(&reopenedBeamExits); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن خروج‌های نورد خالیِ بازشدنی این چله برای بررسی حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	stillReturnedBeamExits := returnedBeamExits - reopenedBeamExits
+
+	// Yarn effect: the same two aggregates warperYarnAmounts() runs for
+	// chelle(). returnedBefore includes every chelle of this
+	// (warper, owner, hambaft, yarn) bucket; returnedAfter is what survives the
+	// delete. The difference is this row's contribution, so available yarn
+	// (sent-returned, clamped at 0 like the chelle create/update coach) rises
+	// by that much.
+	var sent, returnedBefore, returnedAfter float64
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
+		WHERE moshname_nakh_khor=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=?
+		AND COALESCE(destination_type_nakh_khor,'warper')='warper'
+		AND COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=?`,
+		pich, hambaft, nakh, mosh).Scan(&sent); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن خروج نخ به چله‌پیچ برای بررسی حذف چله انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(w_chelle),0) FROM chelle
+		WHERE pich_chelle=? AND mosh_chelle=? AND hambaft_chelle=? AND nakh_chelle=?`,
+		pich, mosh, hambaft, nakh).Scan(&returnedBefore); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن چله‌های برگشتی نزد چله‌پیچ برای بررسی حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx, `SELECT COALESCE(SUM(w_chelle),0) FROM chelle
+		WHERE pich_chelle=? AND mosh_chelle=? AND hambaft_chelle=? AND nakh_chelle=? AND id_chelle<>?`,
+		pich, mosh, hambaft, nakh, targetID).Scan(&returnedAfter); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن چله‌های برگشتیِ باقی‌مانده برای بررسی حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	availableBefore := math.Max(sent-returnedBefore, 0)
+	availableAfter := math.Max(sent-returnedAfter, 0)
+	targetReturned := returnedBefore - returnedAfter
+	if targetReturned < 0 {
+		targetReturned = 0
+	}
+
+	setSupervisorStep(&evaluation, "yarn_balance", "done",
+		fmt.Sprintf("delete=true edit_id=%d cleanup_offline_weft_reservations=%d cleanup_chelle_formul=%d returned_beam_exits=%d reopened_beam_exits=%d still_returned_beam_exits=%d sent=%.3f returned_before=%.3f returned_after=%.3f available_before=%.3f available_after=%.3f",
+			targetID, reservationRows, formulaRows, returnedBeamExits, reopenedBeamExits, stillReturnedBeamExits,
+			sent, returnedBefore, returnedAfter, availableBefore, availableAfter))
+
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true edit_id=%d final_delete=user_confirmed handler_final_check=chelleByID awaits_handler=true; coach_deleted=false", targetID))
+
+	beamEffect := "این چله با هیچ خروج نورد خالیِ برگشتی منطبق نیست، پس وضعیت برگشت نورد تغییر نمی‌کند. "
+	if returnedBeamExits > 0 {
+		beamEffect = fmt.Sprintf("اثر بر نورد: این چله با %d خروج نورد خالیِ برگشتی منطبق است؛ پس از حذف، %d خروج دوباره باز (در انتظار برگشت) می‌شود و %d خروج همچنان با چله‌های دیگر برگشته می‌ماند. handler رکورد empty_beam_out را تغییر نمی‌دهد و وضعیت برگشت از چله‌های باقی‌مانده مشتق می‌شود. ",
+			returnedBeamExits, reopenedBeamExits, stillReturnedBeamExits)
+	}
+	evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف چله شمارهٔ %d (%s): رکورد در chelle وجود دارد؛ وزن %.3f کیلوگرم، چله‌پیچ %s، مالک %s، هم‌بافت %s، نوع نخ %s و نورد %s است. گارد وابستگی handler (chelleByID) با بررسی salon، nakh_salon، production_waste و gere هیچ ارجاعی پیدا نکرد (%s)، پس handler حذف را می‌پذیرد و %d ردیف offline_weft_reservations، %d ردیف chelle_formul و خود ردیف chelle را حذف می‌کند. اثر بر نخ برگشتی: جمع چله‌های برگشتی نزد چله‌پیچ برای همین مالک، هم‌بافت و نوع نخ از %.3f به %.3f کیلوگرم کاهش می‌یابد (سهم این چله %.3f کیلوگرم) و مانده قابل ثبت نخ از %.3f به %.3f کیلوگرم می‌رسد. %sحذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.",
+		targetID, shom, weight, pich, mosh, hambaft, nakh, beam, referenceBreakdown,
+		reservationRows, formulaRows, returnedBefore, returnedAfter, targetReturned, availableBefore, availableAfter, beamEffect)
+	return evaluation
 }

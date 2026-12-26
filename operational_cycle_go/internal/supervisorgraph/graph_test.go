@@ -11,7 +11,7 @@ func TestEmbeddedGraphIsCurrentReviewedArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if graph.GraphVersion != "0.15.0" {
+	if graph.GraphVersion != "0.16.0" {
 		t.Fatalf("graph version = %q", graph.GraphVersion)
 	}
 	if len(graph.Baseline) != 40 {
@@ -40,8 +40,8 @@ func TestCoachEvaluatorsAndStepsComeFromGraph(t *testing.T) {
 		surface, evaluator, workflow, version string
 		active, steps                         int
 	}{
-		{"salon", "evaluator:salon-state", "W-E01", "jojo-guide-pilot-0.1.0", 7, 5},
-		{"chelle", "evaluator:coach-chel", "W-B02", "jojo-coach-0.1.0", 5, 4},
+		{"salon", "evaluator:salon-state", "W-E01", "jojo-guide-pilot-0.1.0", 8, 5},
+		{"chelle", "evaluator:coach-chel", "W-B02", "jojo-coach-0.1.0", 6, 4},
 		{"gere", "evaluator:coach-gere", "W-C01", "jojo-coach-0.1.0", 5, 4},
 		{"nakh-salon", "evaluator:coach-weft", "W-D01", "jojo-coach-0.1.0", 7, 5},
 	}

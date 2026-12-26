@@ -1706,7 +1706,7 @@ function Salon({ lookups, notify, refreshLookups, onJojoContext, salonDraft, onS
 
   };
 
-  const del = async (id) => { try { await api(`/salon/${id}`, { method: 'DELETE' }); emitJojoOutcome('salon', 'delete'); await load(); notify('طاقه حذف شد'); } catch (err) { notify(err?.message || 'حذف طاقه انجام نشد'); } };
+  const del = async (id) => { if (!(await confirmJojoDelete(api, '/salon', { id }))) return; try { await api(`/salon/${id}`, { method: 'DELETE' }); emitJojoOutcome('salon', 'delete'); await load(); notify('طاقه حذف شد'); } catch (err) { notify(err?.message || 'حذف طاقه انجام نشد'); } };
 
 
 

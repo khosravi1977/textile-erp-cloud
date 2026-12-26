@@ -1,6 +1,6 @@
 # گراف دانش بخش عملیاتی — راهنمای ساختار و پرس‌وجو
 
-> **نسخه:** `0.15.0`؛ **baseline ممیزی:** `2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ **شاخهٔ اجرا:** `feat/jojo-initial-coach` بر پایهٔ `27dddae6e2ad3925e7573493a9b4f13e70167d3f`
+> **نسخه:** `0.16.0`؛ **baseline ممیزی:** `2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ **شاخهٔ اجرا:** `feat/jojo-initial-coach` بر پایهٔ `27dddae6e2ad3925e7573493a9b4f13e70167d3f`
 > **فایل ماشین‌خوان:** [OPERATIONAL-KNOWLEDGE-GRAPH.json](OPERATIONAL-KNOWLEDGE-GRAPH.json)
 > **سازنده:** [graph/build_knowledge_graph.py](graph/build_knowledge_graph.py) — **اعتبارسنج:** [graph/validate_knowledge_graph.py](graph/validate_knowledge_graph.py)
 
@@ -25,7 +25,7 @@
 | `ReasonCode` | ۳۹ | `FACTS_UNAVAILABLE`، `WARP_SHORTAGE`، `OPEN_BEAM_MISSING`، `INVALID_WASTE_TYPE` |
 | `Gap` | ۵ | `gap:N-01` تا `gap:N-05` |
 | `Risk` | ۸ | `risk:R-01` تا `risk:R-08` |
-| **کل** | **۷۵۵** | **۱٬۳۰۰ یال** |
+| **کل** | **۷۶۳** | **۱٬۳۰۴ یال** |
 
 ضبط روایت‌محور و توضیح هر دامنه/ریسک/شکاف در [OPERATIONAL-360-VIEW.fa.md](OPERATIONAL-360-VIEW.fa.md) است.
 
@@ -65,7 +65,7 @@
 - ارزیاب زندهٔ سالن: `evaluator:salon-state` با `rule_set_version = jojo-guide-pilot-0.1.0` و `surface = salon`؛ راهنمای صفحات: `evaluator:page-guide` با `jojo-page-guide-0.1.0`.
 - شش مربی زندهٔ `jojo-coach-0.1.0` با `mode = coach-readonly` (همه روی یک `POST /api/operational-supervisor/evaluate`):
   `coach-chel` (`chelle`, `W-B02`)، `coach-gere` (`gere`, `W-C01`)، `coach-weft` (`nakh-salon`, `W-D01`)، `coach-waste` (`waste`, `W-E02`, صفحهٔ `consumption`)، `coach-formula` (`formulas`, `W-E03`) و `coach-outbound` (`out-invoice`, `W-I01`). سالن (`salon`, `W-E01`) با `evaluator:salon-state` و نسخهٔ `jojo-guide-pilot-0.1.0` هم از همین endpoint ارزیابی می‌شود.
-- ۳۴ شناسهٔ قاعدهٔ فعال در مجموع شانزده ارزیاب: ۸ قاعدهٔ پایلوت سالن (`E-001..E-006`, `G-002`, `PILOT-EDIT-001`) + `B-001..B-003`, `B-008`, `C-001`, `C-002`, `D-001..D-004`, `D-008`, `E-008`, `E-011`, `I-001..I-004`، `A-001..A-005`، `B-006`، `B-007`، `F-002`، `F-003` (با هم‌پوشانی‌ها). ۷۷ یال `active_in_pilot` وضعیت فعال‌بودن هر قاعده را به تفکیک ارزیاب ثبت می‌کند. سایر قواعد **فقط کاتالوگ/پیشنهاد**اند.
+- ۳۶ شناسهٔ قاعدهٔ فعال در مجموع شانزده ارزیاب: ۸ قاعدهٔ پایلوت سالن (`E-001..E-006`, `G-002`, `PILOT-EDIT-001`) + `B-001..B-003`, `B-008`, `C-001`, `C-002`, `D-001..D-004`, `D-008`, `E-008`, `E-011`, `I-001..I-004`، `A-001..A-005`، `B-006`، `B-007`، `F-002`، `F-003` (با هم‌پوشانی‌ها). ۷۷ یال `active_in_pilot` وضعیت فعال‌بودن هر قاعده را به تفکیک ارزیاب ثبت می‌کند. سایر قواعد **فقط کاتالوگ/پیشنهاد**اند.
 - `gap:N-*`ها عمداً در گراف می‌مانند تا ناظر در جای نامعلوم «نمی‌دانم» بگوید.
 
 ## 3. هفت پرس‌وجوی نمونه
@@ -151,9 +151,9 @@ module:operational --has_gap--> gap:N-01 | gap:N-03 | gap:N-04
 - تطابق تعداد گره‌ها با `counts` و با ترکیب انتظاری (۲۱ تب، ۶۸ route، ۶۴ جدول، ۲۷ گردش، ۷۱ قاعده، ۲۵ وضعیت، ۶۷ گام، ۱۷ ارزیاب، ۵ شکاف، ۸ ریسک)؛
 - پوشش راهنمای صفحه برای هر ۲۱ تب؛ وجود route برای هر صفحه؛ تعریف مجوز برای هر route؛ دامنه برای هر قاعده؛
 - وجود حداقل یک edge شاهد برای هر گردش؛ اتصال ruleهای پیاده‌شده به ارزیاب‌های متناظر؛ ارائهٔ هر شانزده ارزیاب زنده از صفحهٔ مربوط؛
-- صحت ۱۲۸ ردیف manifest: وجود فایل، SHA-256 و تعداد خطوط.
+- صحت ۱۲۹ ردیف manifest: وجود فایل، SHA-256 و تعداد خطوط.
 
-اجرای فعلی: **PASS** روی ۷۵۵ گره، ۱٬۳۰۰ یال و ۴۰٬۴۸۷ خط متن در ۱۲۸ فایل.
+اجرای فعلی: **PASS** روی ۷۶۳ گره، ۱٬۳۰۴ یال و ۴۱٬۳۷۷ خط متن در ۱۲۹ فایل.
 
 ## 5. آنچه گراف نیست
 

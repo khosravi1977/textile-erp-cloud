@@ -34,6 +34,7 @@ type supervisorSalonDraft struct {
 	PodPercent       float64 `json:"pod_percent"`
 	FormulaConfirmed bool    `json:"formula_confirmed"`
 	EditingID        int64   `json:"editing_id"`
+	Delete           bool    `json:"delete"`
 }
 
 type supervisorSalonNumber struct {
@@ -105,6 +106,21 @@ func parseSupervisorSalonDraft(values url.Values) (supervisorSalonDraft, error) 
 		HamPod:     machineDigits(strings.TrimSpace(values.Get("ham_pod"))),
 		HamChelle:  machineDigits(strings.TrimSpace(values.Get("ham_chelle"))),
 		ShomChelle: machineDigits(strings.TrimSpace(values.Get("shom_chelle"))),
+	}
+	deleteValue := strings.ToLower(strings.TrimSpace(values.Get("delete")))
+	draft.Delete = deleteValue == "1" || deleteValue == "true"
+	if draft.Delete {
+		// salonByPath()'s DELETE branch reads only the URL id. The other salon
+		// form fields do not apply, so a malformed one must not hide the
+		// delete preflight behind a 400. id wins over editing_id, like edit.
+		var err error
+		if draft.ID, err = parseSupervisorInt(values, "id"); err != nil {
+			return draft, err
+		}
+		if draft.EditingID, err = parseSupervisorInt(values, "editing_id"); err != nil {
+			return draft, err
+		}
+		return draft, nil
 	}
 	var err error
 	if draft.Metr, err = parseSupervisorFloat(values, "metr"); err != nil {
@@ -246,6 +262,9 @@ func (a *app) supervisorSalonState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) evaluateSupervisorSalonSalon(ctx context.Context, draft supervisorSalonDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorSalonDelete(ctx, draft)
+	}
 	editID := draft.ID
 	if editID <= 0 {
 		editID = draft.EditingID

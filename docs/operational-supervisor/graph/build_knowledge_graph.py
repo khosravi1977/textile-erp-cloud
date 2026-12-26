@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.15.0"
+GRAPH_VERSION = "0.16.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 
@@ -561,6 +561,10 @@ if len(catalog_rules) != 70:
     raise ValueError(f"expected 70 catalog rules, got {len(catalog_rules)}")
 
 supervisor_text = read(SERVER / "supervisor.go")
+for extra_source in ("supervisor_salon_edit.go", "supervisor_salon_delete.go"):
+    extra_path = SERVER / extra_source
+    if extra_path.exists():
+        supervisor_text += "\n" + read(extra_path)
 salon_pairs = re.findall(r'RuleID:\s*"([^"]+)".*?ReasonCode:\s*"([^"]+)"', supervisor_text, re.S)
 salon_reasons: dict[str, list[str]] = {}
 for rid, reason in salon_pairs:
@@ -568,7 +572,7 @@ for rid, reason in salon_pairs:
     if reason not in salon_reasons[rid]:
         salon_reasons[rid].append(reason)
 salon_rule_ids = sorted(salon_reasons)
-if len(salon_rule_ids) != 7:
+if len(salon_rule_ids) != 8:
     raise ValueError("unexpected salon pilot rule ids: " + repr(salon_rule_ids))
 
 coach_path = SERVER / "supervisor_coach.go"
@@ -586,7 +590,7 @@ for rid, reason in all_pairs:
 
 ACTIVE_BY_EVALUATOR = {
     "evaluator:salon-state": salon_rule_ids,
-    "evaluator:coach-chel": ["B-001", "B-002", "B-003", "E-002", "G-002"],
+    "evaluator:coach-chel": ["B-001", "B-002", "B-003", "B-004", "E-002", "G-002"],
     "evaluator:coach-gere": ["B-008", "C-001", "C-002", "E-002", "G-002"],
     "evaluator:coach-weft": ["D-001", "D-002", "D-003", "D-004", "D-008", "E-002", "G-002"],
     "evaluator:coach-waste": ["D-004", "E-002", "E-011", "G-002"],

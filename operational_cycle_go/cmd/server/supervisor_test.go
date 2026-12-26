@@ -884,3 +884,405 @@ func TestSupervisorSalonEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		requireUnknown(t, application.evaluateSupervisorSalonSalon(context.Background(), edit))
 	})
 }
+
+// supervisorSalonDeleteCounts covers every table the delete preflight reads
+// plus the two tables the real DELETE handler would write (salon and the
+// rebuilt machine_consumption snapshot, salon_code_history).
+func supervisorSalonDeleteCounts(t *testing.T, application *app) string {
+	t.Helper()
+	parts := make([]string, 0, 8)
+	for _, table := range []string{"salon", "machine_consumption", "chelle_formul", "nakh_salon", "salon_code_history", "f_khor", "loading_reservations", "offline_weft_reservations"} {
+		var count int
+		if err := application.queryRow(`SELECT COUNT(*) FROM ` + table).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		parts = append(parts, fmt.Sprintf("%s=%d", table, count))
+	}
+	return strings.Join(parts, ",")
+}
+
+func TestSupervisorSalonDeleteAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, mux, token := newSupervisorSalonTestApp(t)
+	_ = seedSupervisorSalonFixture(t, application)
+	rowID := seedSupervisorSalonEditRow(t, application, 10)
+	beforeCounts := supervisorSalonDeleteCounts(t, application)
+	beforeRow := supervisorSalonRowSnapshot(t, application, rowID)
+	beforeFormula := supervisorSalonFormulaSnapshot(t, application, 301)
+
+	// GET form: delete=true and id only. The handler's DELETE branch reads no
+	// other salon field.
+	values := url.Values{"delete": {"true"}, "id": {strconv.FormatInt(rowID, 10)}}
+	record, evaluation := getSupervisorSalonState(t, mux, token, values)
+	if record.Code != http.StatusOK || !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "production_roll.delete" {
+		t.Fatalf("delete state: %d %s", record.Code, record.Body.String())
+	}
+	if evaluation.Mode != "guide" || evaluation.RuleSetVersion != supervisorGuideRuleSet || evaluation.AsOf == "" {
+		t.Fatalf("unexpected delete metadata: %+v", evaluation)
+	}
+	if len(evaluation.Findings) != 0 {
+		t.Fatalf("valid delete findings=%+v", evaluation.Findings)
+	}
+	if len(evaluation.Steps) != 5 {
+		t.Fatalf("expected 5 guide steps, got %d", len(evaluation.Steps))
+	}
+	if states := supervisorSalonStepStates(evaluation); states != "done,done,done,done,current" {
+		t.Fatalf("valid delete steps=%s: %+v", states, evaluation.Steps)
+	}
+	for _, tc := range []struct {
+		index int
+		wants []string
+	}{
+		{0, []string{"delete=true", fmt.Sprintf("edit_id=%d", rowID), "exists=true", "handler=salonByPath", "machine=5", "shom_chelle=CH-JOJO-301", "chelle_id=301", "weight=10.000"}},
+		{1, []string{"delete=true", "dependency_guard=passed", "invoice_refs=0", "loading_refs=0"}},
+		{2, []string{"delete=true", "stock_guard=none", "rebuild_consumption=handler", "warp_balance_before=195.000", "warp_balance_after=200.000", "freed_warp=5.000"}},
+		{3, []string{"delete=true", "stock_guard=none", "rebuild_consumption=handler", "weft_balance_before=95.000", "weft_balance_after=100.000", "freed_weft=5.000"}},
+		{4, []string{"delete=true", fmt.Sprintf("edit_id=%d", rowID), "final_delete=user_confirmed", "awaits_handler=true", "coach_deleted=false"}},
+	} {
+		for _, want := range tc.wants {
+			if !strings.Contains(evaluation.Steps[tc.index].Evidence, want) {
+				t.Fatalf("delete step %d evidence=%q does not contain %q", tc.index, evaluation.Steps[tc.index].Evidence, want)
+			}
+		}
+	}
+	for _, want := range []string{"حذف", strconv.FormatInt(rowID, 10), "CH-JOJO-301", "195.000", "200.000", "95.000", "100.000", "بازسازی", "تأیید"} {
+		if !strings.Contains(evaluation.Summary, want) {
+			t.Fatalf("delete summary=%q does not contain %q", evaluation.Summary, want)
+		}
+	}
+	if _, err := json.Marshal(evaluation); err != nil {
+		t.Fatalf("delete evaluation is not JSON-safe: %v", err)
+	}
+
+	// JSON draft: delete is the only relevant flag; id is the target.
+	record, evaluation = postSupervisorEvaluate(t, mux, token, "salon", supervisorSalonDraft{ID: rowID, Delete: true})
+	requireCoachStatus(t, record, evaluation, "ALLOW")
+	if evaluation.Operation != "production_roll.delete" || len(evaluation.Findings) != 0 {
+		t.Fatalf("JSON delete evaluation: %+v", evaluation)
+	}
+
+	// Read-only proof: every table and the target row/formula are untouched.
+	if after := supervisorSalonDeleteCounts(t, application); after != beforeCounts {
+		t.Fatalf("delete evaluator changed row counts: before=%s after=%s", beforeCounts, after)
+	}
+	if after := supervisorSalonRowSnapshot(t, application, rowID); after != beforeRow {
+		t.Fatalf("delete evaluator changed the target row: before=%q after=%q", beforeRow, after)
+	}
+	if after := supervisorSalonFormulaSnapshot(t, application, 301); after != beforeFormula {
+		t.Fatalf("delete evaluator changed the stored formula: before=%s after=%s", beforeFormula, after)
+	}
+	stock, err := application.readSalonMaterialStock(nil, "5", 301, "CH-JOJO-301")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stock.warpBalance != 195 || stock.weftBalance() != 95 {
+		t.Fatalf("delete evaluator changed the derived stock: warp=%v weft=%v", stock.warpBalance, stock.weftBalance())
+	}
+}
+
+func TestSupervisorSalonDeleteTargetSelectionAndIgnoresFormFields(t *testing.T) {
+	application, mux, token := newSupervisorSalonTestApp(t)
+	kalaID := seedSupervisorSalonFixture(t, application)
+	rowID := seedSupervisorSalonEditRow(t, application, 10)
+	beforeCounts := supervisorSalonDeleteCounts(t, application)
+	beforeRow := supervisorSalonRowSnapshot(t, application, rowID)
+
+	for name, deleteDraft := range map[string]supervisorSalonDraft{
+		"editing_id fallback":           {EditingID: rowID, Delete: true},
+		"both ids":                      {ID: rowID, EditingID: rowID, Delete: true},
+		"id wins over other editing_id": {ID: rowID, EditingID: rowID + 500, Delete: true},
+		"create/update fields ignored": {ID: rowID, Delete: true, Machine: " ", Metr: -1, Weight: -5,
+			KalaID: 0, ChelleID: 0, HamPod: " ", HamChelle: " ", ShomChelle: " ", TarPercent: 999, PodPercent: -5},
+	} {
+		evaluation := application.evaluateSupervisorSalonSalon(context.Background(), deleteDraft)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "production_roll.delete" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: delete evaluation = %+v", name, evaluation)
+		}
+	}
+
+	// id is the handler's target: a missing id must not fall back to a valid
+	// editing_id.
+	missingPreferred := application.evaluateSupervisorSalonSalon(context.Background(),
+		supervisorSalonDraft{ID: rowID + 987654, EditingID: rowID, Delete: true})
+	if missingPreferred.GlobalStatus != "GUIDE" || missingPreferred.Operation != "production_roll.delete" {
+		t.Fatalf("missing id must win over a valid editing_id: %+v", missingPreferred)
+	}
+	if finding, ok := supervisorFindingByRule(missingPreferred, "E-002"); !ok || finding.ReasonCode != "NOT_FOUND" ||
+		finding.Numbers["delete_id"] != float64(rowID+987654) ||
+		!strings.Contains(finding.Message, fmt.Sprint(rowID+987654)) || !strings.Contains(finding.Message, "پیدا نشد") {
+		t.Fatalf("missing preferred id guidance=%+v", missingPreferred.Findings)
+	}
+
+	// delete=false keeps the update branch and its field checks unchanged.
+	edit := supervisorSalonEditDraft("5", 301, kalaID, 10, 50, 50)
+	edit.ID, edit.Machine, edit.Weight = rowID, " ", 0
+	guided := application.evaluateSupervisorSalonSalon(context.Background(), edit)
+	if guided.GlobalStatus != "GUIDE" || guided.Operation != "production_roll.update" || !hasCoachRule(guided, "E-002") {
+		t.Fatalf("delete=false update validation changed: %+v", guided)
+	}
+	// delete=false keeps the create branch and its field checks unchanged.
+	create := supervisorSalonEditDraft("5", 301, kalaID, 0, 50, 50)
+	guided = application.evaluateSupervisorSalonSalon(context.Background(), create)
+	if guided.GlobalStatus != "GUIDE" || guided.Operation != "production_roll.create" || !hasCoachRule(guided, "E-002") {
+		t.Fatalf("delete=false create validation changed: %+v", guided)
+	}
+
+	// The JSON field decodes both explicitly true and explicitly false.
+	var decoded supervisorSalonDraft
+	if err := json.Unmarshal([]byte(`{"id":7,"editing_id":8,"delete":true}`), &decoded); err != nil {
+		t.Fatalf("salon delete draft JSON does not decode: %v", err)
+	}
+	if !decoded.Delete || decoded.ID != 7 || decoded.EditingID != 8 {
+		t.Fatalf("salon delete flag did not decode: %+v", decoded)
+	}
+	var plain supervisorSalonDraft
+	if err := json.Unmarshal([]byte(`{"id":7,"editing_id":8}`), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if plain.Delete {
+		t.Fatalf("absent delete flag should stay false: %+v", plain)
+	}
+	var explicitFalse supervisorSalonDraft
+	if err := json.Unmarshal([]byte(`{"id":7,"editing_id":8,"delete":false}`), &explicitFalse); err != nil {
+		t.Fatal(err)
+	}
+	if explicitFalse.Delete {
+		t.Fatalf("explicit delete=false should stay false: %+v", explicitFalse)
+	}
+
+	// The GET query form reads delete=1/true too. Malformed salon form fields
+	// are irrelevant to a delete and must not turn it into a 400.
+	record, evaluation := getSupervisorSalonState(t, mux, token, url.Values{
+		"delete": {"1"}, "id": {strconv.FormatInt(rowID, 10)}, "weight": {"not-a-number"},
+	})
+	if record.Code != http.StatusOK || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "production_roll.delete" {
+		t.Fatalf("GET delete=1 should ignore other fields: %d %s", record.Code, record.Body.String())
+	}
+	// delete=false in the GET query still reaches the create path.
+	record, evaluation = getSupervisorSalonState(t, mux, token, url.Values{"delete": {"false"}})
+	if record.Code != http.StatusOK || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "production_roll.create" {
+		t.Fatalf("GET delete=false should keep create path: %d %s", record.Code, record.Body.String())
+	}
+
+	if after := supervisorSalonDeleteCounts(t, application); after != beforeCounts {
+		t.Fatalf("delete target selection wrote rows: before=%s after=%s", beforeCounts, after)
+	}
+	if after := supervisorSalonRowSnapshot(t, application, rowID); after != beforeRow {
+		t.Fatalf("delete target selection changed the row: before=%q after=%q", beforeRow, after)
+	}
+}
+
+func TestSupervisorSalonDeleteGuidesInvoiceAndLoadingUsage(t *testing.T) {
+	t.Run("out-invoice reference blocks the handler", func(t *testing.T) {
+		application, mux, token := newSupervisorSalonTestApp(t)
+		_ = seedSupervisorSalonFixture(t, application)
+		rowID := seedSupervisorSalonEditRow(t, application, 10)
+		code := strconv.FormatInt(rowID, 10)
+		if _, err := application.exec(`INSERT INTO f_khor
+			(tarikh_f_khor,shom_f_khor,taghe_cod_f_khor,mosh_f_khor,shomare_sanad,kala_name_f_khor)
+			VALUES ('1405/10/01','INV-JOJO-9001',?,'مشتری آزمایشی','SANAD-1','پارچهٔ آزمایشی جوجو')`, code); err != nil {
+			t.Fatal(err)
+		}
+		beforeCounts := supervisorSalonDeleteCounts(t, application)
+		beforeRow := supervisorSalonRowSnapshot(t, application, rowID)
+
+		record, evaluation := getSupervisorSalonState(t, mux, token,
+			url.Values{"delete": {"true"}, "id": {code}})
+		if record.Code != http.StatusOK || !evaluation.Success || evaluation.GlobalStatus != "GUIDE" ||
+			evaluation.Operation != "production_roll.delete" {
+			t.Fatalf("invoice-referenced delete: %d %s", record.Code, record.Body.String())
+		}
+		if len(evaluation.Findings) != 1 {
+			t.Fatalf("invoice-referenced delete should have one finding: %+v", evaluation.Findings)
+		}
+		finding, ok := supervisorFindingByRule(evaluation, "E-007")
+		if !ok || finding.Decision != "GUIDE" || finding.ReasonCode != "ROLL_IN_USE" {
+			t.Fatalf("invoice-referenced delete guidance=%+v", evaluation.Findings)
+		}
+		if finding.Numbers["invoice_refs"] != 1 || finding.Numbers["loading_refs"] != 0 ||
+			finding.Numbers["id"] != float64(rowID) || finding.Numbers["delete_id"] != float64(rowID) {
+			t.Fatalf("invoice-referenced delete numbers=%+v", finding.Numbers)
+		}
+		for _, want := range []string{"INV-JOJO-9001", "فاکتور خروج یا بارگیری", "قابل حذف نیست", "409", "salonByPath"} {
+			if !strings.Contains(finding.Message, want) {
+				t.Fatalf("invoice-referenced delete message=%q does not contain %q", finding.Message, want)
+			}
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "out-invoice" {
+			t.Fatalf("invoice-referenced delete next action=%+v", finding.NextAction)
+		}
+		if states := supervisorSalonStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("invoice-referenced delete steps=%s: %+v", states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "dependency_guard=blocked") ||
+			!strings.Contains(evidence, "handler_status=409") || !strings.Contains(evidence, "invoice_refs=1") ||
+			!strings.Contains(evidence, "loading_refs=0") {
+			t.Fatalf("invoice-referenced delete evidence=%q", evidence)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("invoice-referenced delete is not JSON-safe: %v", err)
+		}
+		if after := supervisorSalonDeleteCounts(t, application); after != beforeCounts {
+			t.Fatalf("invoice-referenced evaluation wrote rows: before=%s after=%s", beforeCounts, after)
+		}
+		if after := supervisorSalonRowSnapshot(t, application, rowID); after != beforeRow {
+			t.Fatalf("invoice-referenced evaluation changed the row: before=%q after=%q", beforeRow, after)
+		}
+	})
+
+	t.Run("loading reservation reference blocks the handler", func(t *testing.T) {
+		application, _, _ := newSupervisorSalonTestApp(t)
+		_ = seedSupervisorSalonFixture(t, application)
+		rowID := seedSupervisorSalonEditRow(t, application, 10)
+		code := strconv.FormatInt(rowID, 10)
+		if _, err := application.exec(`INSERT INTO loading_reservations (taghe_code,session_id,reserved_at)
+			VALUES (?,'LOAD-JOJO-9002','1405-10-01T00:00:00Z')`, code); err != nil {
+			t.Fatal(err)
+		}
+		beforeCounts := supervisorSalonDeleteCounts(t, application)
+
+		evaluation := application.evaluateSupervisorSalonSalon(context.Background(), supervisorSalonDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "production_roll.delete" {
+			t.Fatalf("loading-referenced delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 {
+			t.Fatalf("loading-referenced delete should have one finding: %+v", evaluation.Findings)
+		}
+		finding, ok := supervisorFindingByRule(evaluation, "E-007")
+		if !ok || finding.Decision != "GUIDE" || finding.ReasonCode != "ROLL_IN_USE" ||
+			finding.Numbers["invoice_refs"] != 0 || finding.Numbers["loading_refs"] != 1 {
+			t.Fatalf("loading-referenced delete guidance=%+v", evaluation.Findings)
+		}
+		for _, want := range []string{"LOAD-JOJO-9002", "رزرو بارگیری", "409"} {
+			if !strings.Contains(finding.Message, want) {
+				t.Fatalf("loading-referenced delete message=%q does not contain %q", finding.Message, want)
+			}
+		}
+		if states := supervisorSalonStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("loading-referenced delete steps=%s", states)
+		}
+		if after := supervisorSalonDeleteCounts(t, application); after != beforeCounts {
+			t.Fatalf("loading-referenced evaluation wrote rows: before=%s after=%s", beforeCounts, after)
+		}
+	})
+
+	t.Run("both references are reported together", func(t *testing.T) {
+		application, _, _ := newSupervisorSalonTestApp(t)
+		_ = seedSupervisorSalonFixture(t, application)
+		rowID := seedSupervisorSalonEditRow(t, application, 10)
+		code := strconv.FormatInt(rowID, 10)
+		if _, err := application.exec(`INSERT INTO f_khor
+			(tarikh_f_khor,shom_f_khor,taghe_cod_f_khor,mosh_f_khor,shomare_sanad,kala_name_f_khor)
+			VALUES ('1405/10/01','INV-JOJO-9003',?,'مشتری آزمایشی','SANAD-2','پارچهٔ آزمایشی جوجو')`, code); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := application.exec(`INSERT INTO loading_reservations (taghe_code,session_id,reserved_at)
+			VALUES (?,'LOAD-JOJO-9003','1405-10-01T00:00:00Z')`, code); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorSalonSalon(context.Background(), supervisorSalonDraft{ID: rowID, Delete: true})
+		finding, ok := supervisorFindingByRule(evaluation, "E-007")
+		if !ok || finding.Numbers["invoice_refs"] != 1 || finding.Numbers["loading_refs"] != 1 {
+			t.Fatalf("both-referenced delete guidance=%+v", evaluation.Findings)
+		}
+		for _, want := range []string{"INV-JOJO-9003", "LOAD-JOJO-9003"} {
+			if !strings.Contains(finding.Message, want) {
+				t.Fatalf("both-referenced delete message=%q does not contain %q", finding.Message, want)
+			}
+		}
+	})
+
+	t.Run("references to another roll do not block", func(t *testing.T) {
+		application, _, _ := newSupervisorSalonTestApp(t)
+		_ = seedSupervisorSalonFixture(t, application)
+		rowID := seedSupervisorSalonEditRow(t, application, 10)
+		otherCode := strconv.FormatInt(rowID+1, 10)
+		if _, err := application.exec(`INSERT INTO f_khor
+			(tarikh_f_khor,shom_f_khor,taghe_cod_f_khor,mosh_f_khor,shomare_sanad,kala_name_f_khor)
+			VALUES ('1405/10/01','INV-JOJO-OTHER',?,'مشتری آزمایشی','SANAD-3','پارچهٔ آزمایشی جوجو')`, otherCode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := application.exec(`INSERT INTO loading_reservations (taghe_code,session_id,reserved_at)
+			VALUES (?,'LOAD-JOJO-OTHER','1405-10-01T00:00:00Z')`, otherCode); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorSalonSalon(context.Background(), supervisorSalonDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "production_roll.delete" || len(evaluation.Findings) != 0 {
+			t.Fatalf("another roll's references must not block this delete: %+v", evaluation)
+		}
+	})
+}
+
+func TestSupervisorSalonDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	requireUnknown := func(t *testing.T, evaluation supervisorEvaluation) {
+		t.Helper()
+		if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "production_roll.delete" {
+			t.Fatalf("expected UNKNOWN delete evaluation: %+v", evaluation)
+		}
+		if len(evaluation.Findings) != 1 {
+			t.Fatalf("expected one G-002 UNKNOWN finding: %+v", evaluation.Findings)
+		}
+		finding, ok := supervisorFindingByRule(evaluation, "G-002")
+		if !ok || finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" || strings.TrimSpace(finding.Message) == "" {
+			t.Fatalf("missing G-002 unknown finding: %+v", evaluation.Findings)
+		}
+		if _, ok := supervisorFindingByRule(evaluation, "E-002"); ok {
+			t.Fatalf("a read error must not become NOT_FOUND: %+v", evaluation.Findings)
+		}
+		if ready := evaluation.Steps[supervisorStepIndex(evaluation.Steps, "ready")]; ready.State != "remaining" {
+			t.Fatalf("unknown delete should leave ready remaining: %+v", ready)
+		}
+	}
+	newFixture := func(t *testing.T) (*app, int64) {
+		t.Helper()
+		application, _, _ := newSupervisorSalonTestApp(t)
+		_ = seedSupervisorSalonFixture(t, application)
+		return application, seedSupervisorSalonEditRow(t, application, 10)
+	}
+
+	t.Run("closed database", func(t *testing.T) {
+		application, rowID := newFixture(t)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		requireUnknown(t, application.evaluateSupervisorSalonSalon(context.Background(), supervisorSalonDraft{ID: rowID, Delete: true}))
+	})
+	for _, table := range []string{"salon", "f_khor", "loading_reservations", "chelle", "nakh_salon", "production_waste"} {
+		t.Run("unreadable "+table, func(t *testing.T) {
+			application, rowID := newFixture(t)
+			if _, err := application.exec(`DROP TABLE ` + table); err != nil {
+				t.Fatal(err)
+			}
+			evaluation := application.evaluateSupervisorSalonSalon(context.Background(), supervisorSalonDraft{ID: rowID, Delete: true})
+			requireUnknown(t, evaluation)
+		})
+	}
+}
+
+// salonByPath() has no stock guard on DELETE: it removes the row and then
+// rebuilds the consumption snapshot. A missing chelle row therefore only makes
+// the read-only preview unavailable; it must not turn into a fake shortage
+// block.
+func TestSupervisorSalonDeleteDoesNotInventStockGuard(t *testing.T) {
+	application, mux, token := newSupervisorSalonTestApp(t)
+	_ = seedSupervisorSalonFixture(t, application)
+	rowID := seedSupervisorSalonEditRow(t, application, 10)
+	if _, err := application.exec(`DELETE FROM chelle WHERE id_chelle=301`); err != nil {
+		t.Fatal(err)
+	}
+	record, evaluation := getSupervisorSalonState(t, mux, token,
+		url.Values{"delete": {"true"}, "id": {strconv.FormatInt(rowID, 10)}})
+	if record.Code != http.StatusOK || !evaluation.Success || evaluation.GlobalStatus != "ALLOW" ||
+		evaluation.Operation != "production_roll.delete" || len(evaluation.Findings) != 0 {
+		t.Fatalf("handler has no stock guard, so delete should stay ALLOW: %d %s", record.Code, record.Body.String())
+	}
+	if states := supervisorSalonStepStates(evaluation); states != "done,done,done,done,current" {
+		t.Fatalf("preview-unavailable delete steps=%s: %+v", states, evaluation.Steps)
+	}
+	evidence := evaluation.Steps[supervisorStepIndex(evaluation.Steps, "warp_stock")].Evidence
+	if !strings.Contains(evidence, "stock_preview=unavailable") || !strings.Contains(evidence, "stock_guard=none") {
+		t.Fatalf("preview-unavailable delete evidence=%q", evidence)
+	}
+	if !strings.Contains(evaluation.Summary, "حذف") || !strings.Contains(evaluation.Summary, "در دسترس نبود") {
+		t.Fatalf("preview-unavailable delete summary=%q", evaluation.Summary)
+	}
+}

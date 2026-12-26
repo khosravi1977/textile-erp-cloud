@@ -966,3 +966,619 @@ func TestSupervisorNakhSalonReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		})
 	}
 }
+
+func requireSupervisorNakhSalonDeleteAllowed(t *testing.T, evaluation supervisorEvaluation, graph *supervisorgraph.Graph, rowID int64) {
+	t.Helper()
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("valid nakh-salon delete should be ALLOW without findings: %+v", evaluation)
+	}
+	if evaluation.Operation != "production_weft.delete" || evaluation.Surface != "nakh-salon" ||
+		evaluation.EvaluatorID != "evaluator:coach-weft" || evaluation.WorkflowID != "W-D01" ||
+		evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+		evaluation.Mode != "coach-readonly" {
+		t.Fatalf("nakh-salon delete metadata is not graph-grounded: %+v", evaluation)
+	}
+	if states := nakhSalonCoachStepStates(evaluation); states != "done,done,done,done,current" {
+		t.Fatalf("nakh-salon delete step states=%s: %+v", states, evaluation.Steps)
+	}
+	for i := 0; i < 4; i++ {
+		if evaluation.Steps[i].State != "done" || evaluation.Steps[i].Evidence == "" {
+			t.Fatalf("nakh-salon delete step %d=%+v, want done with evidence", i, evaluation.Steps[i])
+		}
+	}
+	if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "delete=true") ||
+		!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "handler=nakhSalonByID") ||
+		!strings.Contains(evidence, fmt.Sprintf("edit_id=%d", rowID)) {
+		t.Fatalf("nakh-salon delete target evidence=%q", evidence)
+	}
+	if evidence := evaluation.Steps[4].Evidence; !strings.Contains(evidence, "final_delete=user_confirmed") ||
+		!strings.Contains(evidence, "handler_final_check=nakhSalonByID") ||
+		!strings.Contains(evidence, "awaits_handler=true") || !strings.Contains(evidence, "coach_deleted=false") {
+		t.Fatalf("nakh-salon delete ready evidence=%q", evidence)
+	}
+	for _, want := range []string{"حذف", "تأیید", "nakhSalonByID", "نخ سالن", "چله", "رزرو", "جوجو"} {
+		if !strings.Contains(evaluation.Summary, want) {
+			t.Fatalf("nakh-salon delete summary=%q is missing %q", evaluation.Summary, want)
+		}
+	}
+	if _, err := json.Marshal(evaluation); err != nil {
+		t.Fatalf("nakh-salon delete evaluation is not JSON-safe: %v", err)
+	}
+}
+
+func TestSupervisorNakhSalonDeleteAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, mux, token, draft, _ := newCoachNakhSalonFixture(t)
+	rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+	graph := coachNakhSalonGraph(t)
+	before := nakhSalonCoachRowCounts(t, application)
+	beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+	// Delete is the only relevant flag: the rest of the form is ignored and
+	// the target is taken from id. The HTTP endpoint proves the JSON flag
+	// reaches the evaluator.
+	record, evaluation := postSupervisorEvaluate(t, mux, token, "nakh-salon", supervisorNakhSalonDraft{ID: rowID, Delete: true})
+	requireCoachStatus(t, record, evaluation, "ALLOW")
+	requireSupervisorNakhSalonDeleteAllowed(t, evaluation, graph, rowID)
+	if len(evaluation.Findings) != 0 {
+		t.Fatalf("valid nakh-salon delete findings=%+v", evaluation.Findings)
+	}
+	for _, want := range []string{
+		"delete=true", "exists=true", "handler=nakhSalonByID", fmt.Sprintf("edit_id=%d", rowID),
+		"machine=5", "shom_chelle=CH-JOJO-WEFT", "ham_nakh=" + draft.HamNakh,
+		"weight=100.000", "mosh=" + draft.MoshName, "nakh=" + draft.NakhName, "vor_khor=vorud",
+	} {
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, want) {
+			t.Fatalf("nakh-salon delete target evidence=%q does not contain %q", evidence, want)
+		}
+	}
+	for _, want := range []string{
+		"delete=true", fmt.Sprintf("edit_id=%d", rowID), "old_weight=100.000", "reduction=100.000",
+		"batch=100.000", "weft_balance=100.000", "locked=0.000", "locked_batch=0.000",
+		"available=100.000", "stock_guard=passed", "reservation_guard=passed",
+		"dependency_guard=passed", "handler=nakhSalonByID", "handler_status=200",
+	} {
+		if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, want) {
+			t.Fatalf("nakh-salon delete stock evidence=%q does not contain %q", evidence, want)
+		}
+	}
+	for _, want := range []string{"100.000", "CH-JOJO-WEFT", draft.HamNakh, draft.MoshName, draft.NakhName, "vorud"} {
+		if !strings.Contains(evaluation.Summary, want) {
+			t.Fatalf("nakh-salon delete summary=%q does not contain %q", evaluation.Summary, want)
+		}
+	}
+	requireNakhSalonFindingsActive(t, evaluation)
+	requireNakhSalonRowsUnchanged(t, application, before)
+	if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("nakh-salon delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorNakhSalonDeleteUsesTargetIDAndIgnoresFormFields(t *testing.T) {
+	application, _, _, draft, _ := newCoachNakhSalonFixture(t)
+	rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+	graph := coachNakhSalonGraph(t)
+	before := nakhSalonCoachRowCounts(t, application)
+	beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+	for name, deleteDraft := range map[string]supervisorNakhSalonDraft{
+		"editing_id fallback":           {EditingID: rowID, Delete: true},
+		"both ids":                      {ID: rowID, EditingID: rowID, Delete: true},
+		"id wins over other editing_id": {ID: rowID, EditingID: rowID + 500, Delete: true},
+		"create/update fields ignored": {ID: rowID, Delete: true, Machine: "  ", HamNakh: " ", Weight: -5,
+			ChelleID: 0, MoshName: " ", NakhName: " ", VorKhor: "نامعتبر", AllowOwnerMismatch: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			evaluation := evaluateCoachNakhSalon(t, application, deleteDraft)
+			requireSupervisorNakhSalonDeleteAllowed(t, evaluation, graph, rowID)
+		})
+	}
+
+	// id is the handler's target: a missing id must not fall back to a valid
+	// editing_id.
+	missingPreferred := evaluateCoachNakhSalon(t, application,
+		supervisorNakhSalonDraft{ID: rowID + 987654, EditingID: rowID, Delete: true})
+	if missingPreferred.GlobalStatus != "GUIDE" || missingPreferred.Operation != "production_weft.delete" {
+		t.Fatalf("missing id must win over a valid editing_id: %+v", missingPreferred)
+	}
+	if finding, ok := coachFindingByRule(missingPreferred, "E-002"); !ok || finding.ReasonCode != "NOT_FOUND" ||
+		finding.Numbers["delete_id"] != float64(rowID+987654) {
+		t.Fatalf("missing preferred id guidance=%+v", missingPreferred.Findings)
+	}
+
+	// delete=false keeps the create/update branches unchanged: the update
+	// field checks still run and the operation is still an update.
+	notDelete := draft
+	notDelete.ID, notDelete.Machine, notDelete.Weight = rowID, " ", 0
+	guided := evaluateCoachNakhSalon(t, application, notDelete)
+	if guided.GlobalStatus != "GUIDE" || guided.Operation != "production_weft.update" ||
+		!hasCoachRule(guided, "E-002") {
+		t.Fatalf("delete=false update validation changed: %+v", guided)
+	}
+	notDelete = draft
+	notDelete.Weight = 0
+	guided = evaluateCoachNakhSalon(t, application, notDelete)
+	if guided.GlobalStatus != "GUIDE" || guided.Operation != "production_weft.create" ||
+		!hasCoachRule(guided, "E-002") {
+		t.Fatalf("delete=false create validation changed: %+v", guided)
+	}
+
+	requireNakhSalonRowsUnchanged(t, application, before)
+	if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("nakh-salon delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorNakhSalonDeleteFlagDecodesFromJSON(t *testing.T) {
+	var decoded supervisorNakhSalonDraft
+	if err := json.Unmarshal([]byte(`{"id":7,"editing_id":8,"delete":true,"machine":"5","weight":12.5}`), &decoded); err != nil {
+		t.Fatalf("nakh-salon delete draft JSON does not decode: %v", err)
+	}
+	if !decoded.Delete || decoded.ID != 7 || decoded.EditingID != 8 || decoded.Machine != "5" || decoded.Weight != 12.5 {
+		t.Fatalf("nakh-salon delete flag did not decode: %+v", decoded)
+	}
+	var plain supervisorNakhSalonDraft
+	if err := json.Unmarshal([]byte(`{"id":7,"editing_id":8}`), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if plain.Delete {
+		t.Fatalf("absent delete flag should stay false: %+v", plain)
+	}
+}
+
+func TestSupervisorNakhSalonDeleteGuidesMissingTarget(t *testing.T) {
+	application, _, _, draft, _ := newCoachNakhSalonFixture(t)
+	rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+	before := nakhSalonCoachRowCounts(t, application)
+	beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		draft  supervisorNakhSalonDraft
+		wantID int64
+	}{
+		{name: "no target id", draft: supervisorNakhSalonDraft{Delete: true}},
+		{name: "missing id", draft: supervisorNakhSalonDraft{ID: 4242, Delete: true}, wantID: 4242},
+		{name: "missing editing_id", draft: supervisorNakhSalonDraft{EditingID: 4243, Delete: true}, wantID: 4243},
+		{name: "both missing ids", draft: supervisorNakhSalonDraft{ID: 4244, EditingID: 4244, Delete: true}, wantID: 4244},
+		{name: "id wins over a different editing_id", draft: supervisorNakhSalonDraft{ID: 4245, EditingID: 4246, Delete: true}, wantID: 4245},
+		{name: "missing id with create/update fields", draft: supervisorNakhSalonDraft{ID: 4247, Delete: true, Machine: "5", Weight: -5}, wantID: 4247},
+	} {
+		evaluation := evaluateCoachNakhSalon(t, application, tc.draft)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "production_weft.delete" {
+			t.Fatalf("%s: missing target status=%s op=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") ||
+			hasCoachRule(evaluation, "D-003") || hasCoachRule(evaluation, "D-004") ||
+			hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing target should be one plain E-002 GUIDE: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireNakhSalonFinding(t, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "nakh-salon" || finding.NextAction.Field != "id" {
+			t.Fatalf("%s: missing target guidance=%+v", tc.name, finding)
+		}
+		if tc.wantID > 0 {
+			if finding.Numbers["edit_id"] != float64(tc.wantID) ||
+				finding.Numbers["delete_id"] != float64(tc.wantID) ||
+				finding.Numbers["id"] != float64(tc.wantID) ||
+				!strings.Contains(finding.Message, fmt.Sprintf("%d", tc.wantID)) ||
+				!strings.Contains(finding.Message, "پیدا نشد") {
+				t.Fatalf("%s: missing target guidance=%+v", tc.name, finding)
+			}
+		} else if !strings.Contains(finding.Message, "شناسهٔ نخ سالن") {
+			t.Fatalf("%s: target-less draft message=%q", tc.name, finding.Message)
+		}
+		if states := nakhSalonCoachStepStates(evaluation); states != "current,remaining,remaining,remaining,remaining" {
+			t.Fatalf("%s: missing target step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("%s: missing target marked a step done: %+v", tc.name, evaluation.Steps)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: missing target evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+
+	requireNakhSalonRowsUnchanged(t, application, before)
+	if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("missing-target delete evaluations changed the existing row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorNakhSalonDeleteMirrorsSalonWeftConsumptionGuard(t *testing.T) {
+	t.Run("salon consumption makes deleting the allocation exceed the usable batch", func(t *testing.T) {
+		application, _, _, draft, chelleID := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		// 100 kg of roll at 50% weft consumes 50 kg of this hambaft's weft, so
+		// only 50 kg of the 100 kg allocation can still be removed.
+		if _, err := application.exec(`INSERT INTO salon
+			(id_salon,w_salon,machin_salon,ham_pod_salon,shom_chelle_salon,chelle_id_salon,ham_chelle_salon,tar_percent_salon,pod_percent_salon)
+			VALUES (7301,100,'5',?,'CH-JOJO-WEFT',?,'هم‌بافت تار جوجو',50,50)`, draft.HamNakh, chelleID); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "production_weft.delete" {
+			t.Fatalf("salon consumption delete status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") ||
+			hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("salon consumption delete should be one plain D-003 guide: %+v", evaluation.Findings)
+		}
+		finding := requireNakhSalonFinding(t, evaluation, "D-003")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "WEFT_STOCK_CONFLICT" ||
+			!strings.Contains(finding.Message, "مانده قابل استفاده") ||
+			strings.Contains(finding.Message, "رزرو") ||
+			!strings.Contains(finding.Message, "409") || !strings.Contains(finding.Message, "nakhSalonByID") {
+			t.Fatalf("salon consumption delete guidance=%+v", finding)
+		}
+		if finding.Numbers["old_weight"] != 100 || finding.Numbers["weight"] != 100 ||
+			finding.Numbers["edit_id"] != float64(rowID) || finding.Numbers["delete_id"] != float64(rowID) ||
+			finding.Numbers["batch"] != 50 || finding.Numbers["weft_balance"] != 50 ||
+			finding.Numbers["available"] != 50 || finding.Numbers["deficit"] != 50 {
+			t.Fatalf("salon consumption delete numbers=%+v", finding.Numbers)
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "nakh-salon" {
+			t.Fatalf("salon consumption delete next action=%+v", finding.NextAction)
+		}
+		if states := nakhSalonCoachStepStates(evaluation); states != "done,done,done,current,remaining" {
+			t.Fatalf("salon consumption delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.Key == "ready" && step.State == "done" {
+				t.Fatalf("blocked delete marked ready done: %+v", evaluation.Steps)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("salon consumption delete is not JSON-safe: %v", err)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("salon consumption delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("another allocation leaves enough usable weft for the delete", func(t *testing.T) {
+		application, _, _, draft, chelleID := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		if _, err := application.exec(`INSERT INTO salon
+			(id_salon,w_salon,machin_salon,ham_pod_salon,shom_chelle_salon,chelle_id_salon,ham_chelle_salon,tar_percent_salon,pod_percent_salon)
+			VALUES (7302,100,'5',?,'CH-JOJO-WEFT',?,'هم‌بافت تار جوجو',50,50)`, draft.HamNakh, chelleID); err != nil {
+			t.Fatal(err)
+		}
+		insertCoachNakhSalonRow(t, application, draft, 60)
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		// 100 + 60 allocated - 50 woven = 110 available, enough to remove 100.
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		requireSupervisorNakhSalonDeleteAllowed(t, evaluation, coachNakhSalonGraph(t), rowID)
+		for _, want := range []string{
+			"old_weight=100.000", "reduction=100.000", "batch=110.000",
+			"weft_balance=110.000", "available=110.000",
+		} {
+			if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("covered salon consumption delete evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("covered salon consumption delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("production waste reduces the usable weft", func(t *testing.T) {
+		application, _, _, draft, chelleID := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		if _, err := application.exec(`INSERT INTO production_waste
+			(waste_date,machine,shom_chelle,waste_type,weight,chelle_id_waste)
+			VALUES ('1405/10/02','5','CH-JOJO-WEFT','pod',60,?)`, chelleID); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		finding := requireNakhSalonFinding(t, evaluation, "D-003")
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "production_weft.delete" ||
+			finding.ReasonCode != "WEFT_STOCK_CONFLICT" {
+			t.Fatalf("production waste delete guidance=%+v status=%s", finding, evaluation.GlobalStatus)
+		}
+		if finding.Numbers["batch"] != 100 || finding.Numbers["weft_balance"] != 40 ||
+			finding.Numbers["available"] != 40 || finding.Numbers["deficit"] != 60 {
+			t.Fatalf("production waste delete numbers=%+v", finding.Numbers)
+		}
+		if states := nakhSalonCoachStepStates(evaluation); states != "done,done,done,current,remaining" {
+			t.Fatalf("production waste delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("production waste delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("a khoroj return row is always removable", func(t *testing.T) {
+		application, _, _, draft, chelleID := newCoachNakhSalonFixture(t)
+		returnDraft := draft
+		returnDraft.VorKhor, returnDraft.Weight = "khoroj", 10
+		rowID := insertCoachNakhSalonRow(t, application, returnDraft, -100)
+		if _, err := application.exec(`INSERT INTO salon
+			(id_salon,w_salon,machin_salon,ham_pod_salon,shom_chelle_salon,chelle_id_salon,ham_chelle_salon,tar_percent_salon,pod_percent_salon)
+			VALUES (7303,300,'5',?,'CH-JOJO-WEFT',?,'هم‌بافت تار جوجو',50,50)`, draft.HamNakh, chelleID); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		// A negative (return) row cannot be a reduction, so the handler's guard
+		// allows its deletion even when the batch was fully consumed.
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		requireSupervisorNakhSalonDeleteAllowed(t, evaluation, coachNakhSalonGraph(t), rowID)
+		if !strings.Contains(evaluation.Steps[3].Evidence, "weight_within_tolerance=true") {
+			t.Fatalf("khoroj delete stock evidence=%q", evaluation.Steps[3].Evidence)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("khoroj delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+}
+
+func TestSupervisorNakhSalonDeleteMirrorsOfflineWeftReservationGuard(t *testing.T) {
+	t.Run("offline reservation blocks deleting the whole allocation", func(t *testing.T) {
+		application, _, _, draft, chelleID := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		if _, err := application.exec(`INSERT INTO offline_weft_reservations
+			(device_id,machine,chelle_id,shom_chelle,hambaft,locked_kg,created_at,updated_at)
+			VALUES ('device-nakh-delete','5',?,'CH-JOJO-WEFT',?,70,'2026-12-26T10:00:00Z','2026-12-26T10:00:00Z')`, chelleID, draft.HamNakh); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "production_weft.delete" {
+			t.Fatalf("reservation delete status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") ||
+			hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("reservation delete should be one plain D-004 guide: %+v", evaluation.Findings)
+		}
+		finding := requireNakhSalonFinding(t, evaluation, "D-004")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "OFFLINE_RESERVATION_CONFLICT" ||
+			!strings.Contains(finding.Message, "رزرو") ||
+			!strings.Contains(finding.Message, "409") || !strings.Contains(finding.Message, "nakhSalonByID") {
+			t.Fatalf("reservation delete guidance=%+v", finding)
+		}
+		if finding.Numbers["old_weight"] != 100 || finding.Numbers["weight"] != 100 ||
+			finding.Numbers["edit_id"] != float64(rowID) || finding.Numbers["delete_id"] != float64(rowID) ||
+			finding.Numbers["batch"] != 100 || finding.Numbers["weft_balance"] != 100 ||
+			finding.Numbers["locked"] != 70 || finding.Numbers["locked_total"] != 70 ||
+			finding.Numbers["locked_batch"] != 70 || finding.Numbers["available"] != 30 ||
+			finding.Numbers["deficit"] != 70 {
+			t.Fatalf("reservation delete numbers=%+v", finding.Numbers)
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "nakh-salon" {
+			t.Fatalf("reservation delete next action=%+v", finding.NextAction)
+		}
+		if states := nakhSalonCoachStepStates(evaluation); states != "done,done,done,current,remaining" {
+			t.Fatalf("reservation delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("reservation delete is not JSON-safe: %v", err)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("reservation delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("enough unreserved weft allows the delete with the reservation still held", func(t *testing.T) {
+		application, _, _, draft, chelleID := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		insertCoachNakhSalonRow(t, application, draft, 80)
+		if _, err := application.exec(`INSERT INTO offline_weft_reservations
+			(device_id,machine,chelle_id,shom_chelle,hambaft,locked_kg,created_at,updated_at)
+			VALUES ('device-nakh-delete','5',?,'CH-JOJO-WEFT',?,70,'2026-12-26T10:00:00Z','2026-12-26T10:00:00Z')`, chelleID, draft.HamNakh); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		// 100 + 80 allocated = 180; 70 is locked, leaving 110 usable for the
+		// 100 kg row being removed.
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		requireSupervisorNakhSalonDeleteAllowed(t, evaluation, coachNakhSalonGraph(t), rowID)
+		for _, want := range []string{
+			"batch=180.000", "weft_balance=180.000", "locked=70.000",
+			"locked_batch=70.000", "available=110.000", "reservation_guard=passed",
+		} {
+			if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("allowed reservation delete evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		if !strings.Contains(evaluation.Summary, "رزرو آفلاین 70.000") {
+			t.Fatalf("allowed reservation delete summary=%q", evaluation.Summary)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("allowed reservation delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+}
+
+func TestSupervisorNakhSalonDeleteMirrorsChelleLinkAndIgnoresActiveChelle(t *testing.T) {
+	t.Run("legacy chelle id is resolved from the chelle number", func(t *testing.T) {
+		application, _, _, draft, chelleID := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		if _, err := application.exec(`UPDATE nakh_salon SET chelle_id_nakh_salon=0 WHERE id_nakh_salon=?`, rowID); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		requireSupervisorNakhSalonDeleteAllowed(t, evaluation, coachNakhSalonGraph(t), rowID)
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, fmt.Sprintf("chelle_id=%d", chelleID)) {
+			t.Fatalf("legacy chelle fallback evidence=%q does not contain the resolved chelle id %d", evidence, chelleID)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("legacy chelle fallback delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("a legacy row with no chelle link gets the handler's 409 message", func(t *testing.T) {
+		application, _, _, draft, _ := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		if _, err := application.exec(`UPDATE nakh_salon SET chelle_id_nakh_salon=0, shom_chelle_nakh_salon='' WHERE id_nakh_salon=?`, rowID); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "production_weft.delete" ||
+			len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("invalid legacy link delete status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireNakhSalonFinding(t, evaluation, "D-003")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "WEFT_STOCK_CONFLICT" ||
+			!strings.Contains(finding.Message, "گردش قدیمی") || !strings.Contains(finding.Message, "409") ||
+			!strings.Contains(finding.Message, "nakhSalonByID") {
+			t.Fatalf("invalid legacy link guidance=%+v", finding)
+		}
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "chelle_link=invalid") ||
+			!strings.Contains(evidence, "blocked=true") || !strings.Contains(evidence, "handler=nakhSalonByID") {
+			t.Fatalf("invalid legacy link evidence=%q", evidence)
+		}
+		if states := nakhSalonCoachStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("invalid legacy link step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("invalid legacy link delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("an inactive chelle is still deleted by the handler", func(t *testing.T) {
+		application, _, _, draft, chelleID := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		if _, err := application.exec(`UPDATE chelle SET machin_chelle='9' WHERE id_chelle=?`, chelleID); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+		beforeRow := coachNakhSalonRowSnapshot(t, application, rowID)
+
+		// nakhSalonByID() never re-checks chelle.machin_chelle: it only uses the
+		// row's stored machine/chelle to measure stock, so deletion is allowed
+		// and the inactivity is recorded as evidence only.
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		requireSupervisorNakhSalonDeleteAllowed(t, evaluation, coachNakhSalonGraph(t), rowID)
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "chelle_active_on_row_machine=false") ||
+			!strings.Contains(evidence, "chelle_machine=9") {
+			t.Fatalf("inactive chelle evidence=%q", evidence)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+		if afterRow := coachNakhSalonRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("inactive chelle delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("a missing chelle row is an unknown read error like the handler", func(t *testing.T) {
+		application, _, _, draft, _ := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		if _, err := application.exec(`UPDATE nakh_salon SET chelle_id_nakh_salon=999999 WHERE id_nakh_salon=?`, rowID); err != nil {
+			t.Fatal(err)
+		}
+		before := nakhSalonCoachRowCounts(t, application)
+
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "production_weft.delete" {
+			t.Fatalf("missing chelle row delete status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") ||
+			hasCoachRule(evaluation, "D-003") || hasCoachRule(evaluation, "D-004") {
+			t.Fatalf("missing chelle row delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		finding := requireNakhSalonFinding(t, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing chelle row delete guidance=%+v", finding)
+		}
+		if states := nakhSalonCoachStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("missing chelle row delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireNakhSalonRowsUnchanged(t, application, before)
+	})
+}
+
+func TestSupervisorNakhSalonDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, _, _, draft, _ := newCoachNakhSalonFixture(t)
+		rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "production_weft.delete" {
+			t.Fatalf("closed database delete status=%s op=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireNakhSalonFinding(t, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") ||
+			hasCoachRule(evaluation, "D-003") || hasCoachRule(evaluation, "D-004") ||
+			hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("closed database delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if states := nakhSalonCoachStepStates(evaluation); states != "current,remaining,remaining,remaining,remaining" {
+			t.Fatalf("closed database delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("closed database delete evaluation is not JSON-safe: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		table      string
+		wantStates string
+	}{
+		{table: "nakh_salon", wantStates: "current,remaining,remaining,remaining,remaining"},
+		{table: "chelle", wantStates: "done,current,remaining,remaining,remaining"},
+		{table: "salon", wantStates: "done,done,done,current,remaining"},
+		{table: "production_waste", wantStates: "done,done,done,current,remaining"},
+		{table: "offline_weft_reservations", wantStates: "done,done,done,current,remaining"},
+	} {
+		t.Run("missing "+tc.table, func(t *testing.T) {
+			application, _, _, draft, _ := newCoachNakhSalonFixture(t)
+			rowID := insertCoachNakhSalonRow(t, application, draft, 100)
+			if _, err := application.exec(`DROP TABLE ` + tc.table); err != nil {
+				t.Fatal(err)
+			}
+			evaluation := evaluateCoachNakhSalon(t, application, supervisorNakhSalonDraft{ID: rowID, Delete: true})
+			if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "production_weft.delete" {
+				t.Fatalf("missing %s delete status=%s op=%q findings=%+v", tc.table, evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+			}
+			finding := requireNakhSalonFinding(t, evaluation, "G-002")
+			if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+				t.Fatalf("missing %s delete guidance=%+v", tc.table, finding)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") ||
+				hasCoachRule(evaluation, "D-003") || hasCoachRule(evaluation, "D-004") ||
+				hasCoachRule(evaluation, "PILOT-EDIT-001") {
+				t.Fatalf("missing %s delete must be UNKNOWN G-002 only: %+v", tc.table, evaluation.Findings)
+			}
+			if states := nakhSalonCoachStepStates(evaluation); states != tc.wantStates {
+				t.Fatalf("missing %s delete step states=%s want=%s: %+v", tc.table, states, tc.wantStates, evaluation.Steps)
+			}
+			if _, err := json.Marshal(evaluation); err != nil {
+				t.Fatalf("missing %s delete evaluation is not JSON-safe: %v", tc.table, err)
+			}
+		})
+	}
+}
