@@ -6,7 +6,7 @@
   "type": "object",
   "required": ["graph_version", "generated_at", "language", "baseline", "authority", "node_types", "edge_types", "counts", "nodes", "edges"],
   "properties": {
-    "graph_version": {"type": "string", "const": "0.17.0"},
+    "graph_version": {"type": "string", "const": "0.18.0"},
     "generated_at": {"type": "string"},
     "language": {"type": "string", "const": "fa"},
     "title": {"type": "string"},

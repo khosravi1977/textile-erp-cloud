@@ -2551,7 +2551,7 @@ function ConsumptionPro({ onJojoContext }) {
     setEditing(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const deleteWaste = async id => { try { await api(`/production-waste/${id}`, { method: 'DELETE' }); emitJojoOutcome('waste', 'delete'); await load(); } catch (err) { notify(err?.message || 'حذف ضایعات انجام نشد'); } };
+  const deleteWaste = async id => { if (!(await confirmJojoDelete(api, 'waste', { id }))) return; try { await api(`/production-waste/${id}`, { method: 'DELETE' }); emitJojoOutcome('waste', 'delete'); await load(); } catch (err) { notify(err?.message || 'حذف ضایعات انجام نشد'); } };
 
   const activeRows = rows.map(r => ({ machine: r.machine, shom_chelle: r.shom_chelle, chelle_weight: r.chelle_weight, pod_assigned: r.pod_assigned, tar_used: r.tar_used, pod_used: r.pod_used, tar_remaining: r.tar_remaining, pod_remaining: r.pod_remaining, actual_waste: r.actual_waste, total_weight: r.total_weight, remaining: r.remaining, remaining_percent: r.remaining_percent, material_shortage: r.material_shortage, tarikh: r.tarikh }));
 

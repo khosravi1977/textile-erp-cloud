@@ -122,7 +122,7 @@ func TestSupervisorEvaluateSalonUsesGraphEndpoint(t *testing.T) {
 	}
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "salon", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.17.0" || evaluation.WorkflowID != "W-E01" ||
+	if evaluation.GraphVersion != "0.18.0" || evaluation.WorkflowID != "W-E01" ||
 		evaluation.EvaluatorID != "evaluator:salon-state" || evaluation.RuleSetVersion != supervisorGuideRuleSet {
 		t.Fatalf("salon graph metadata missing: %+v", evaluation)
 	}

@@ -17,6 +17,7 @@ import (
 type supervisorWasteDraft struct {
 	ID               int64   `json:"id"`
 	EditingID        int64   `json:"editing_id"`
+	Delete           bool    `json:"delete"`
 	Machine          string  `json:"machine"`
 	ChelleID         int64   `json:"chelle_id"`
 	ShomChelle       string  `json:"shom_chelle"`
@@ -41,6 +42,12 @@ func supervisorWasteTypeAllowed(value string) bool {
 // offline weft reservations. It never inserts or updates production_waste and
 // never calls rebuildConsumptionTx.
 //
+// Delete=true selects the read-only pre-delete preflight in
+// evaluateSupervisorWasteDelete, which mirrors productionWasteByID's DELETE
+// branch: only the target id matters, the stored row must exist, and the
+// deleted row's stock and machine_consumption rebuild effects are previewed
+// without changing either table.
+//
 // Editing (id or editing_id > 0) uses the same field rules and first checks
 // that the row productionWaste() would UPDATE still exists. The handler
 // switches to its UPDATE branch only on id > 0 and reads only `id` from the
@@ -63,6 +70,9 @@ func supervisorWasteTypeAllowed(value string) bool {
 // either (moving or shrinking an old row only gives that scope stock back).
 // Only SELECTs run, inside a read-only transaction.
 func (a *app) evaluateSupervisorWaste(graph *supervisorgraph.Graph, draft supervisorWasteDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorWasteDelete(graph, draft)
+	}
 	editID := draft.ID
 	if editID <= 0 {
 		editID = draft.EditingID
@@ -359,6 +369,297 @@ func (a *app) evaluateSupervisorWaste(graph *supervisorgraph.Graph, draft superv
 	setSupervisorStep(&evaluation, "stock", "done", stockEvidence)
 	finishSupervisorEvaluation(&evaluation)
 	return evaluation
+}
+
+// evaluateSupervisorWasteDelete is the read-only pre-delete preflight for one
+// production_waste row. productionWasteByID() takes the target id from the
+// URL, reads the stored machine/shom_chelle while ignoring a missing row and
+// any read error, deletes that row, then calls rebuildConsumptionTx(tx,
+// machine, shom). The DELETE branch has no existence, form-field, stock,
+// offline-reservation, usage or dependency guard. It also never locks salon
+// materials and never checks stock again after the delete.
+//
+// Because the handler would silently answer success for a stale id, this
+// evaluator verifies the target row first: a missing row is GUIDE E-002
+// NOT_FOUND and a read error is UNKNOWN G-002. For an existing row it mirrors
+// the handler's effects with SELECTs only:
+//   - the row's stored machine and chelle number identify the scope whose
+//     material balance changes by removing this waste's contribution;
+//   - the stored chelle, or the same fallback chain rebuildConsumptionTx uses,
+//     identifies the material being repaired for the consumption snapshot;
+//   - the rebuilt machine_consumption values (tar_used, pod_used,
+//     total_weight and remaining_weight) are computed from the post-delete
+//     waste sum, without deleting or inserting a row.
+//
+// Deleting waste only gives stock back, so the absent stock and offline
+// reservation guards are reported as information, never as a new conflict.
+// The final row is still deleted only by productionWasteByID after the user
+// confirms it; this evaluator never calls that handler.
+func (a *app) evaluateSupervisorWasteDelete(graph *supervisorgraph.Graph, draft supervisorWasteDraft) supervisorEvaluation {
+	targetID := draft.ID
+	if targetID <= 0 {
+		targetID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "waste", "production_waste.delete")
+	if targetID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    "شناسهٔ ضایعات برای حذف مشخص نیست؛ رکورد موجود را از فهرست ضایعات انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "consumption", Label: "انتخاب رکورد ضایعات برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن رکورد ضایعات در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	defer tx.Rollback()
+
+	var oldType, oldMachine, oldShom string
+	var oldWeight float64
+	var oldChelleID int64
+	err = txQueryRow(a.dialect, tx, `SELECT COALESCE(waste_type,''),COALESCE(weight,0),COALESCE(machine,''),COALESCE(shom_chelle,''),COALESCE(chelle_id_waste,0) FROM production_waste WHERE id_waste=?`, targetID).
+		Scan(&oldType, &oldWeight, &oldMachine, &oldShom, &oldChelleID)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message: fmt.Sprintf("رکورد ضایعات در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره برای حذف انتخاب کن.", targetID),
+			Numbers: map[string]float64{
+				"id": float64(targetID), "edit_id": float64(targetID), "delete_id": float64(targetID),
+			},
+			NextAction: &supervisorNext{Tab: "consumption", Label: "تازه‌سازی فهرست ضایعات", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن رکورد ضایعات در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	// rebuildConsumptionTx trims both keys and returns immediately when either
+	// is empty. productionWasteByID passes the two stored values unchanged.
+	storedMachine := strings.TrimSpace(oldMachine)
+	storedShom := strings.TrimSpace(oldShom)
+	setSupervisorStep(&evaluation, "draft_fields", "done", fmt.Sprintf(
+		"delete=true id=%d edit_id=%d delete_id=%d exists=true handler=productionWasteByID machine=%s shom_chelle=%s old_machine=%s old_shom=%s old_type=%s old_weight=%.3f waste_type=%s weight=%.3f old_chelle_id=%d chelle_id=%d",
+		targetID, targetID, targetID, storedMachine, storedShom, storedMachine, storedShom,
+		oldType, oldWeight, oldType, oldWeight, oldChelleID, oldChelleID))
+
+	rebuildsConsumption := storedMachine != "" && storedShom != ""
+	var consumption supervisorWasteDeleteConsumption
+	if rebuildsConsumption {
+		consumption, err = a.previewSupervisorWasteDeleteConsumption(tx, targetID, storedMachine, storedShom)
+		if err != nil {
+			addSupervisorUnknown(&evaluation, "خواندن snapshot مصرف برای بررسی حذف ضایعات انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		setSupervisorStep(&evaluation, "machine_chelle", "done", fmt.Sprintf(
+			"delete=true id=%d edit_id=%d delete_id=%d handler=productionWasteByID machine=%s shom_chelle=%s chelle_id=%d rebuild_chelle_id=%d rebuild_consumption=handler handler_rebuilds_consumption=true handler_stock_guard=none handler_offline_guard=none handler_dependency_guard=none machine_consumption_rows=%d machine_consumption_rows_before=%d machine_consumption_rows_after=1 machine_consumption_remaining_before=%.3f machine_consumption_remaining_after=%.3f remaining_before=%.3f remaining_after=%.3f chelle_weight=%.3f pod_assigned=%.3f waste_after=%.3f tar_used=%.3f pod_used=%.3f total_weight=%.3f remaining_weight=%.3f",
+			targetID, targetID, targetID, storedMachine, storedShom, consumption.chelleID, consumption.chelleID,
+			consumption.rowsBefore, consumption.rowsBefore, consumption.remainingBefore, consumption.remainingWeight,
+			consumption.remainingBefore, consumption.remainingWeight, consumption.chelleWeight, consumption.podAssigned,
+			consumption.wasteWeight, consumption.tarUsed, consumption.podUsed, consumption.totalWeight, consumption.remainingWeight))
+	} else {
+		setSupervisorStep(&evaluation, "machine_chelle", "done", fmt.Sprintf(
+			"delete=true id=%d edit_id=%d delete_id=%d handler=productionWasteByID machine=%s shom_chelle=%s rebuild_consumption=skipped_missing_machine_or_shom handler_rebuilds_consumption=false handler_stock_guard=none handler_offline_guard=none handler_dependency_guard=none machine_consumption_unchanged=true",
+			targetID, targetID, targetID, storedMachine, storedShom))
+	}
+
+	stockChelleID := oldChelleID
+	if stockChelleID <= 0 && rebuildsConsumption {
+		stockChelleID = consumption.chelleID
+	}
+	stock, stockErr := a.previewSupervisorWasteDeleteStock(tx, targetID, oldType, oldWeight, stockChelleID, storedMachine, storedShom)
+	if stockErr != nil {
+		addSupervisorUnknown(&evaluation, "خواندن ماندهٔ تار و پود و رزرو آفلاین برای بررسی حذف ضایعات انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if stock.available {
+		setSupervisorStep(&evaluation, "stock", "done", fmt.Sprintf(
+			"delete=true id=%d edit_id=%d delete_id=%d old_type=%s old_weight=%.3f old_counted=%t warp_before=%.3f weft_before=%.3f warp_after=%.3f weft_after=%.3f warp_balance=%.3f weft_balance=%.3f warp_freed=%.3f weft_freed=%.3f locked=%.3f offline_locked=%.3f available=%.3f weight=%.3f offline_blocked_after=%t stock_guard=none offline_guard=none reservation_guard=none handler=productionWasteByID handler_status=200",
+			targetID, targetID, targetID, oldType, oldWeight, stock.oldCounted,
+			stock.before.warpBalance, stock.before.weftBalance(), stock.after.warpBalance, stock.after.weftBalance(),
+			stock.after.warpBalance, stock.after.weftBalance(),
+			stock.after.warpBalance-stock.before.warpBalance, stock.after.weftBalance()-stock.before.weftBalance(),
+			stock.lockedTotal, stock.lockedTotal, math.Max(0, stock.after.weftBalance()-stock.lockedTotal),
+			oldWeight, stock.offlineBlocked))
+	} else {
+		setSupervisorStep(&evaluation, "stock", "done", fmt.Sprintf(
+			"delete=true id=%d edit_id=%d delete_id=%d old_type=%s old_weight=%.3f stock_preview=unavailable stock_guard=none offline_guard=none reservation_guard=none handler=productionWasteByID handler_status=200",
+			targetID, targetID, targetID, oldType, oldWeight))
+	}
+
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current", fmt.Sprintf(
+		"delete=true id=%d edit_id=%d delete_id=%d final_delete=user_confirmed handler_final_check=productionWasteByID awaits_handler=true; coach_deleted=false",
+		targetID, targetID, targetID))
+
+	summary := fmt.Sprintf(
+		"پیش‌بررسی حذف ضایعات شمارهٔ %d: رکورد در production_waste وجود دارد (ماشین %s، چله %s، شناسهٔ چله %d، نوع %s، وزن %.3f کیلوگرم). handler حذف ضایعات (productionWasteByID) فقط همین ردیف production_waste را حذف می‌کند؛ این مسیر گارد موجودی، رزرو پود آفلاین یا وابستگی ندارد و حذف ضایعات مانده‌ها را آزاد می‌کند، پس handler آن را می‌پذیرد. ",
+		targetID, storedMachine, storedShom, oldChelleID, oldType, oldWeight)
+	if rebuildsConsumption {
+		summary += fmt.Sprintf(
+			"handler پس از حذف، snapshot مصرف machine_consumption را با rebuildConsumptionTx برای ماشین %s و چلهٔ %s بازسازی می‌کند: از %d ردیف فعلی، tar_used=%.3f، pod_used=%.3f، total_weight=%.3f و remaining_weight=%.3f کیلوگرم (جمع ضایعات باقی‌مانده %.3f کیلوگرم). ",
+			storedMachine, storedShom, consumption.rowsBefore, consumption.tarUsed, consumption.podUsed,
+			consumption.totalWeight, consumption.remainingWeight, consumption.wasteWeight)
+	} else {
+		summary += "چون ماشین یا شمارهٔ چلهٔ ذخیره‌شده خالی است، rebuildConsumptionTx زودتر برمی‌گردد و machine_consumption تغییری نمی‌کند. "
+	}
+	if stock.available {
+		summary += fmt.Sprintf(
+			"اثر خواندنی حذف روی موجودی: ماندهٔ تار %.3f → %.3f و ماندهٔ پود %.3f → %.3f کیلوگرم؛ رزرو آفلاین %.3f کیلوگرم و ماندهٔ آزاد پود پس از حذف %.3f کیلوگرم. ",
+			stock.before.warpBalance, stock.after.warpBalance, stock.before.weftBalance(), stock.after.weftBalance(),
+			stock.lockedTotal, math.Max(0, stock.after.weftBalance()-stock.lockedTotal))
+	} else {
+		summary += "اثر خواندنی موجودی این ردیف در دسترس نبود. "
+	}
+	summary += "حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف یا تغییر نمی‌کند."
+	evaluation.Summary = summary
+	return evaluation
+}
+
+type supervisorWasteDeleteConsumption struct {
+	chelleID                                                int64
+	rowsBefore                                              int64
+	remainingBefore                                         float64
+	tarUsed, podUsed, totalWeight                           float64
+	chelleWeight, podAssigned, wasteWeight, remainingWeight float64
+}
+
+// previewSupervisorWasteDeleteConsumption repeats the read-only arithmetic of
+// rebuildConsumptionTx for the stored machine/shom after removing the target
+// waste row. It never runs the handler's DELETE or INSERT. The chelle lookup
+// follows the same four fallbacks, with the target row hidden from the waste
+// fallback because the handler resolves it after deleting the row.
+func (a *app) previewSupervisorWasteDeleteConsumption(tx *sql.Tx, deleteID int64, machine, shom string) (supervisorWasteDeleteConsumption, error) {
+	var preview supervisorWasteDeleteConsumption
+	chelleID, err := a.previewSupervisorWasteDeleteChelleID(tx, deleteID, machine, shom)
+	if err != nil {
+		return preview, err
+	}
+	preview.chelleID = chelleID
+
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COUNT(*),COALESCE(SUM(remaining_weight),0) FROM machine_consumption WHERE machine=? AND shom_chelle=?`,
+		machine, shom).Scan(&preview.rowsBefore, &preview.remainingBefore); err != nil {
+		return preview, err
+	}
+	if err := txQueryRow(a.dialect, tx, `SELECT
+		COALESCE(SUM(ROUND(COALESCE(w_salon,0)*100)/100.0),0),
+		COALESCE(SUM(ROUND(COALESCE(w_salon,0)*COALESCE(tar_percent_salon,50)/100.0*100)/100.0),0),
+		COALESCE(SUM(ROUND(COALESCE(w_salon,0)*COALESCE(pod_percent_salon,50)/100.0*100)/100.0),0)
+		FROM salon WHERE machin_salon=? AND (chelle_id_salon=? OR (COALESCE(chelle_id_salon,0)=0 AND shom_chelle_salon=?))`,
+		machine, chelleID, shom).Scan(&preview.totalWeight, &preview.tarUsed, &preview.podUsed); err != nil {
+		return preview, err
+	}
+	err = txQueryRow(a.dialect, tx, `SELECT COALESCE(w_chelle,0) FROM chelle WHERE id_chelle=?`, chelleID).
+		Scan(&preview.chelleWeight)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return preview, err
+	}
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COALESCE(SUM(w_nakh_salon),0) FROM nakh_salon WHERE shom_machin_nakh_salon=? AND (chelle_id_nakh_salon=? OR (COALESCE(chelle_id_nakh_salon,0)=0 AND shom_chelle_nakh_salon=?))`,
+		machine, chelleID, shom).Scan(&preview.podAssigned); err != nil {
+		return preview, err
+	}
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COALESCE(SUM(weight),0) FROM production_waste WHERE machine=? AND (chelle_id_waste=? OR (COALESCE(chelle_id_waste,0)=0 AND shom_chelle=?)) AND id_waste<>?`,
+		machine, chelleID, shom, deleteID).Scan(&preview.wasteWeight); err != nil {
+		return preview, err
+	}
+	preview.remainingWeight = roundKilogram(preview.chelleWeight + preview.podAssigned - preview.totalWeight - preview.wasteWeight)
+	return preview, nil
+}
+
+// previewSupervisorWasteDeleteChelleID mirrors the four chelle lookups in
+// rebuildConsumptionTx. The third lookup reads production_waste after the
+// target has been deleted, so the target id is excluded here as well.
+func (a *app) previewSupervisorWasteDeleteChelleID(tx *sql.Tx, deleteID int64, machine, shom string) (int64, error) {
+	queries := []struct {
+		query string
+		args  []any
+	}{
+		{query: `SELECT COALESCE(MAX(id_chelle),0) FROM chelle WHERE machin_chelle=? AND shom_chelle=?`, args: []any{machine, shom}},
+		{query: `SELECT COALESCE(MAX(chelle_id_salon),0) FROM salon WHERE machin_salon=? AND shom_chelle_salon=?`, args: []any{machine, shom}},
+		{query: `SELECT COALESCE(MAX(chelle_id_waste),0) FROM production_waste WHERE machine=? AND shom_chelle=? AND id_waste<>?`, args: []any{machine, shom, deleteID}},
+		{query: `SELECT COALESCE(MAX(id_chelle),0) FROM chelle WHERE shom_chelle=?`, args: []any{shom}},
+	}
+	for _, lookup := range queries {
+		var chelleID int64
+		if err := txQueryRow(a.dialect, tx, lookup.query, lookup.args...).Scan(&chelleID); err != nil {
+			return 0, err
+		}
+		if chelleID != 0 {
+			return chelleID, nil
+		}
+	}
+	return 0, nil
+}
+
+type supervisorWasteDeleteStock struct {
+	available      bool
+	oldCounted     bool
+	before, after  salonMaterialStock
+	lockedTotal    float64
+	offlineBlocked bool
+}
+
+// previewSupervisorWasteDeleteStock mirrors the read-only stock effect of
+// removing the target waste row: readSalonMaterialStock() includes the row
+// only when its stored type/machine/chelle scope matches, so the after balance
+// is derived by reversing exactly that contribution in memory. Removal of
+// waste can only give stock back; therefore the handler does not run
+// rollConflict() or checkOnlineWeftLocks(), and neither result blocks here.
+// The offline total is still read to explain the resulting balance. A missing
+// chelle row makes the preview unavailable, not a failed delete: the handler
+// ignores subquery errors in rebuildConsumptionTx and still removes the row.
+func (a *app) previewSupervisorWasteDeleteStock(tx *sql.Tx, deleteID int64, wasteType string, weight float64, chelleID int64, machine, shom string) (supervisorWasteDeleteStock, error) {
+	var preview supervisorWasteDeleteStock
+	if machine == "" || shom == "" || chelleID == 0 {
+		return preview, nil
+	}
+	before, err := a.readSalonMaterialStock(tx, machine, chelleID, shom)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return preview, nil
+		}
+		return preview, err
+	}
+	oldCounted, err := a.wasteRowCountedInSalonStock(tx, deleteID, wasteType, machine, chelleID, shom)
+	if err != nil {
+		return preview, err
+	}
+	after := before
+	if oldCounted {
+		var wovenWarp, wovenWeft float64
+		if wasteType != "tar" && wasteType != "pod" {
+			wovenWarp, wovenWeft, err = a.readWasteWovenWeights(tx, machine, chelleID, shom)
+			if err != nil {
+				return preview, err
+			}
+		}
+		after = supervisorWasteStockAfter(before, wasteType, -weight, wovenWarp, wovenWeft)
+	}
+	blocked, lockedTotal, err := a.checkOnlineWeftLocks(tx, machine, chelleID, shom, after)
+	if err != nil {
+		return preview, err
+	}
+	preview.available = true
+	preview.oldCounted = oldCounted
+	preview.before = before
+	preview.after = after
+	preview.lockedTotal = lockedTotal
+	preview.offlineBlocked = blocked
+	return preview, nil
 }
 
 // wasteRowCountedInSalonStock reports whether the existing production_waste

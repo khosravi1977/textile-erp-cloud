@@ -27,7 +27,7 @@ func TestSupervisorEvaluateGereGraphGroundedAndWarnDuplicate(t *testing.T) {
 	before := rowCount(t, application, "gere")
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "gere", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.17.0" || evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" {
+	if evaluation.GraphVersion != "0.18.0" || evaluation.EvaluatorID != "evaluator:coach-gere" || evaluation.WorkflowID != "W-C01" {
 		t.Fatalf("gere graph metadata missing: %+v", evaluation)
 	}
 	if evaluation.Operation != "production_gere.create" {
