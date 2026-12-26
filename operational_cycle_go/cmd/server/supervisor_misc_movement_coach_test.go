@@ -153,7 +153,7 @@ func TestSupervisorMiscMovementDraftJSONFieldNames(t *testing.T) {
 func TestSupervisorMiscMovementReadyAllowsWithoutWriting(t *testing.T) {
 	application, draft := newCoachMiscMovementFixture(t)
 	graph := coachMiscMovementGraph(t)
-	for _, ruleID := range []string{"E-002", "G-002", "PILOT-EDIT-001"} {
+	for _, ruleID := range []string{"E-002", "G-002"} {
 		if !graph.HasActiveRule("evaluator:coach-misc-movement", ruleID) {
 			t.Fatalf("misc-movement evaluator is missing active rule %s", ruleID)
 		}

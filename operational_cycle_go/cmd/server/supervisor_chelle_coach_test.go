@@ -128,7 +128,7 @@ func TestSupervisorChelleIsReadOnlyGraphGrounded(t *testing.T) {
 	before := []int{rowCount(t, application, "chelle"), rowCount(t, application, "empty_beam_out"), rowCount(t, application, "nakh_khor")}
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "chelle", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.12.0" || evaluation.EvaluatorID != "evaluator:coach-chel" ||
+	if evaluation.GraphVersion != "0.13.0" || evaluation.EvaluatorID != "evaluator:coach-chel" ||
 		evaluation.WorkflowID != "W-B02" || evaluation.Mode != "coach-readonly" ||
 		evaluation.RuleSetVersion != "jojo-coach-0.1.0" {
 		t.Fatalf("graph metadata missing: %+v", evaluation)
@@ -221,7 +221,7 @@ func TestSupervisorChelleEditAllowsExistingRowWithoutWriting(t *testing.T) {
 		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "open_beam_exit=linked") {
 			t.Fatalf("%s: an unchanged beam/warper edit should reuse the linked exit: %q", tc.name, evidence)
 		}
-		for _, rule := range []string{"PILOT-EDIT-001", "E-002", "G-002", "B-001", "B-002", "B-003"} {
+		for _, rule := range []string{"E-002", "G-002", "B-001", "B-002", "B-003"} {
 			if hasCoachRule(evaluation, rule) {
 				t.Fatalf("%s: valid edit must not carry %s: %+v", tc.name, rule, evaluation.Findings)
 			}

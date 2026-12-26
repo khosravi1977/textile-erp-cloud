@@ -131,7 +131,7 @@ func TestSupervisorEmptyBeamDraftJSONFieldNames(t *testing.T) {
 func TestSupervisorEmptyBeamReadyDraftAllowsWithoutWriting(t *testing.T) {
 	application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
 	graph := coachEmptyBeamGraph(t)
-	for _, ruleID := range []string{"B-001", "B-006", "B-007", "E-002", "G-002", "PILOT-EDIT-001"} {
+	for _, ruleID := range []string{"B-001", "B-006", "B-007", "E-002", "G-002"} {
 		if !graph.HasActiveRule("evaluator:coach-empty-beam", ruleID) {
 			t.Fatalf("empty-beam evaluator is missing active rule %s", ruleID)
 		}
@@ -444,7 +444,7 @@ func TestSupervisorEmptyBeamEditAllowsExistingRowWithoutWriting(t *testing.T) {
 		if !strings.Contains(evaluation.Steps[2].Evidence, "open_exits=0") {
 			t.Fatalf("%s: duplicate_open evidence should show zero other open exits: %q", tc.name, evaluation.Steps[2].Evidence)
 		}
-		for _, ruleID := range []string{"PILOT-EDIT-001", "E-002", "G-002", "B-001"} {
+		for _, ruleID := range []string{"E-002", "G-002", "B-001"} {
 			if hasCoachRule(evaluation, ruleID) {
 				t.Fatalf("%s: valid edit must not carry %s: %+v", tc.name, ruleID, evaluation.Findings)
 			}

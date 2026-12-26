@@ -21,6 +21,7 @@ import (
 const supervisorGuideRuleSet = "jojo-guide-pilot-0.1.0"
 
 type supervisorSalonDraft struct {
+	ID               int64   `json:"id"`
 	Machine          string  `json:"machine"`
 	Metr             float64 `json:"metr"`
 	Weight           float64 `json:"weight"`
@@ -122,6 +123,9 @@ func parseSupervisorSalonDraft(values url.Values) (supervisorSalonDraft, error) 
 		return draft, err
 	}
 	if draft.ChelleID, err = parseSupervisorInt(values, "chelle_id"); err != nil {
+		return draft, err
+	}
+	if draft.ID, err = parseSupervisorInt(values, "id"); err != nil {
 		return draft, err
 	}
 	if draft.EditingID, err = parseSupervisorInt(values, "editing_id"); err != nil {
@@ -242,18 +246,21 @@ func (a *app) supervisorSalonState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) evaluateSupervisorSalonSalon(ctx context.Context, draft supervisorSalonDraft) supervisorEvaluation {
+	editID := draft.ID
+	if editID <= 0 {
+		editID = draft.EditingID
+	}
+	if editID > 0 {
+		return a.evaluateSupervisorSalonEdit(ctx, draft, editID)
+	}
+	return a.evaluateSupervisorSalonCreate(ctx, draft)
+}
+
+func (a *app) evaluateSupervisorSalonCreate(ctx context.Context, draft supervisorSalonDraft) supervisorEvaluation {
 	evaluation := supervisorEvaluation{
 		Success: true, Operation: "production_roll.create", RuleSetVersion: supervisorGuideRuleSet,
 		Mode: "guide", AsOf: time.Now().UTC().Format(time.RFC3339), Steps: supervisorSalonSteps(),
 		Findings: []supervisorSalonNumber{},
-	}
-	if draft.EditingID > 0 {
-		addSupervisorFinding(&evaluation, supervisorSalonNumber{
-			RuleID: "PILOT-EDIT-001", Decision: "UNKNOWN", ReasonCode: "EDIT_NOT_SUPPORTED",
-			Message: "این راهنمای آزمایشی فقط برای ثبت طاقهٔ جدید است؛ برای ویرایش طاقه از اعتبارسنجی خود فرم و سرور استفاده کن.",
-		})
-		finishSupervisorEvaluation(&evaluation)
-		return evaluation
 	}
 
 	machine, machineErr := canonicalMachineNumber(draft.Machine)

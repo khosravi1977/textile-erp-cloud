@@ -1,6 +1,6 @@
 # گراف دانش بخش عملیاتی — راهنمای ساختار و پرس‌وجو
 
-> **نسخه:** `0.12.0`؛ **baseline ممیزی:** `2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ **شاخهٔ اجرا:** `feat/jojo-initial-coach` بر پایهٔ `27dddae6e2ad3925e7573493a9b4f13e70167d3f`
+> **نسخه:** `0.13.0`؛ **baseline ممیزی:** `2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ **شاخهٔ اجرا:** `feat/jojo-initial-coach` بر پایهٔ `27dddae6e2ad3925e7573493a9b4f13e70167d3f`
 > **فایل ماشین‌خوان:** [OPERATIONAL-KNOWLEDGE-GRAPH.json](OPERATIONAL-KNOWLEDGE-GRAPH.json)
 > **سازنده:** [graph/build_knowledge_graph.py](graph/build_knowledge_graph.py) — **اعتبارسنج:** [graph/validate_knowledge_graph.py](graph/validate_knowledge_graph.py)
 
@@ -25,7 +25,7 @@
 | `ReasonCode` | ۳۹ | `FACTS_UNAVAILABLE`، `WARP_SHORTAGE`، `OPEN_BEAM_MISSING`، `INVALID_WASTE_TYPE` |
 | `Gap` | ۵ | `gap:N-01` تا `gap:N-05` |
 | `Risk` | ۸ | `risk:R-01` تا `risk:R-08` |
-| **کل** | **۷۴۲** | **۱٬۳۱۰ یال** |
+| **کل** | **۷۴۶** | **۱٬۲۹۷ یال** |
 
 ضبط روایت‌محور و توضیح هر دامنه/ریسک/شکاف در [OPERATIONAL-360-VIEW.fa.md](OPERATIONAL-360-VIEW.fa.md) است.
 
@@ -151,9 +151,9 @@ module:operational --has_gap--> gap:N-01 | gap:N-03 | gap:N-04
 - تطابق تعداد گره‌ها با `counts` و با ترکیب انتظاری (۲۱ تب، ۶۸ route، ۶۴ جدول، ۲۷ گردش، ۷۱ قاعده، ۲۵ وضعیت، ۶۷ گام، ۱۷ ارزیاب، ۵ شکاف، ۸ ریسک)؛
 - پوشش راهنمای صفحه برای هر ۲۱ تب؛ وجود route برای هر صفحه؛ تعریف مجوز برای هر route؛ دامنه برای هر قاعده؛
 - وجود حداقل یک edge شاهد برای هر گردش؛ اتصال ruleهای پیاده‌شده به ارزیاب‌های متناظر؛ ارائهٔ هر شانزده ارزیاب زنده از صفحهٔ مربوط؛
-- صحت ۱۲۵ ردیف manifest: وجود فایل، SHA-256 و تعداد خطوط.
+- صحت ۱۲۶ ردیف manifest: وجود فایل، SHA-256 و تعداد خطوط.
 
-اجرای فعلی: **PASS** روی ۷۴۲ گره، ۱٬۳۱۰ یال و ۳۸٬۷۸۸ خط متن در ۱۲۵ فایل.
+اجرای فعلی: **PASS** روی ۷۴۶ گره، ۱٬۲۹۷ یال و ۳۹٬۲۹۸ خط متن در ۱۲۶ فایل.
 
 ## 5. آنچه گراف نیست
 

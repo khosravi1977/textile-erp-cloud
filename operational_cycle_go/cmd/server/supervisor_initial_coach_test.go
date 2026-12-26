@@ -192,7 +192,7 @@ func TestSupervisorInitialReadyDraftAllowsWithoutWriting(t *testing.T) {
 		evaluation.Mode != "coach-readonly" {
 		t.Fatalf("initial coach metadata is not graph-grounded: %+v", evaluation)
 	}
-	for _, ruleID := range []string{"E-002", "G-002", "PILOT-EDIT-001"} {
+	for _, ruleID := range []string{"E-002", "G-002"} {
 		if !graph.HasActiveRule(evaluation.EvaluatorID, ruleID) {
 			t.Fatalf("initial evaluator should have active rule %s", ruleID)
 		}

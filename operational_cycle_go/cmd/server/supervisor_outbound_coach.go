@@ -17,6 +17,9 @@ import (
 // outInvoice, createLoadingSession, confirmLoadingTaghe or any other handler
 // that writes a document, reservation or loading session.
 type supervisorOutInvoiceDraft struct {
+	// EditingID is only the form bridge's edit marker (it sends 1 while
+	// editing); outInvoice ignores it. OldInvoiceNo is the invoice number the
+	// handler replaces, so it is the actual edit target.
 	EditingID           int64                      `json:"editing_id"`
 	InvoiceNo           string                     `json:"invoice_no"`
 	SanadNo             string                     `json:"sanad_no"`
@@ -104,26 +107,34 @@ func supervisorOutInvoiceTaghes(items []supervisorOutInvoiceItem) []supervisorOu
 }
 
 // evaluateSupervisorOutInvoice explains the checks outInvoice runs before it
-// accepts a new out-invoice: required fields, every taghe existing and
-// matching the invoice kala, no taghe already in f_khor or reserved by
-// another loading session, and a valid active loading session when one is
-// supplied or required. Editing is reported as UNKNOWN because the live draft
-// cannot safely ignore the rows of the invoice being replaced.
+// accepts an out-invoice: required fields, a unique invoice number, every
+// taghe existing and matching the invoice kala, no taghe already in another
+// f_khor invoice or reserved by another loading session, and a valid active
+// loading session when one is supplied or required.
+//
+// Editing is keyed by old_invoice_no, exactly like outInvoice: the handler
+// deletes every f_khor row whose shom_f_khor equals old_invoice_no and inserts
+// the draft items again. editing_id is only the form's edit marker (the bridge
+// sends 1), not a row id, so editing_id>0 without old_invoice_no cannot
+// identify the target and is reported as an incomplete draft. An edit draft
+// first verifies that the old invoice still has f_khor rows (GUIDE E-002
+// NOT_FOUND otherwise). The old invoice's own rows are excluded from the
+// "already invoiced" check with the handler's exact old_invoice_no comparison,
+// while every other invoice's rows and other loading reservations remain
+// conflicts. The duplicate invoice number check is skipped when the number is
+// unchanged (sameText), again matching the handler. Loading-session validation
+// and reservation ownership are the same for create and edit.
 //
 // Every query runs inside a read-only transaction and only SELECTs. The
 // writable outInvoice handler stays the sole authority for the final save.
 func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *supervisorgraph.Graph, draft supervisorOutInvoiceDraft) supervisorEvaluation {
-	evaluation, _ := newSupervisorCoachEvaluation(graph, "out-invoice", "out_invoice.create")
-
 	oldInvoice := strings.TrimSpace(draft.OldInvoiceNo)
-	if draft.EditingID > 0 || oldInvoice != "" {
-		addSupervisorFinding(&evaluation, supervisorSalonNumber{
-			RuleID: "PILOT-EDIT-001", Decision: "UNKNOWN", ReasonCode: "EDIT_NOT_SUPPORTED",
-			Message: "راهنمای زنده فعلاً فقط برای ثبت فاکتور خروج جدید است؛ برای ویرایش از اعتبارسنجی خود فرم و سرور استفاده کن.",
-		})
-		finishSupervisorEvaluation(&evaluation)
-		return evaluation
+	isEdit := draft.EditingID > 0 || oldInvoice != ""
+	operation := "out_invoice.create"
+	if isEdit {
+		operation = "out_invoice.update"
 	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "out-invoice", operation)
 
 	invoiceNo := strings.TrimSpace(draft.InvoiceNo)
 	customer := strings.TrimSpace(draft.Customer)
@@ -144,6 +155,9 @@ func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *superviso
 	if len(items) == 0 {
 		missing = append(missing, "طاقه‌ها")
 	}
+	if isEdit && oldInvoice == "" {
+		missing = append(missing, "شماره فاکتور قبلی (برای ویرایش)")
+	}
 	if len(missing) > 0 {
 		addSupervisorFinding(&evaluation, supervisorSalonNumber{
 			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "DRAFT_INCOMPLETE",
@@ -154,8 +168,11 @@ func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *superviso
 		return evaluation
 	}
 
-	setSupervisorStep(&evaluation, "draft_fields", "done",
-		fmt.Sprintf("fields=complete items=%d invoice_no=%s", len(items), invoiceNo))
+	draftEvidence := fmt.Sprintf("fields=complete items=%d invoice_no=%s", len(items), invoiceNo)
+	if isEdit {
+		draftEvidence = "edit=true " + draftEvidence
+	}
+	setSupervisorStep(&evaluation, "draft_fields", "done", draftEvidence)
 
 	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -164,6 +181,35 @@ func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *superviso
 		return evaluation
 	}
 	defer tx.Rollback()
+
+	// outInvoice identifies the invoice being replaced by old_invoice_no
+	// alone: it deletes every f_khor row with that exact shom_f_khor value and
+	// reinserts the draft items. Verify the target rows still exist without
+	// deleting anything, and count both rows and distinct taghes so an empty
+	// or stale edit target is never reported as an allowed update.
+	var oldRows, oldTaghes int64
+	if isEdit {
+		err := txQueryRow(a.dialect, tx,
+			`SELECT COUNT(*), COUNT(DISTINCT taghe_cod_f_khor) FROM f_khor WHERE shom_f_khor=?`, oldInvoice).
+			Scan(&oldRows, &oldTaghes)
+		switch {
+		case err != nil:
+			addSupervisorUnknown(&evaluation, "خواندن فاکتور در حال ویرایش انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		case oldRows == 0:
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+				Message:    fmt.Sprintf("فاکتور خروج در حال ویرایش با شمارهٔ «%s» پیدا نشد یا قبلاً حذف شده است؛ فهرست فاکتورها را تازه‌سازی کن و فاکتور موجود را دوباره برای ویرایش باز کن. اگر قصد ثبت فاکتور تازه داری، حالت ویرایش را لغو کن.", oldInvoice),
+				NextAction: &supervisorNext{Tab: "out-invoice", Label: "تازه‌سازی فهرست فاکتورهای خروج", Field: "old_invoice_no"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		setSupervisorStep(&evaluation, "draft_fields", "done",
+			fmt.Sprintf("edit=true old_invoice_no=%s exists=true old_rows=%d old_taghes=%d fields=complete items=%d invoice_no=%s",
+				oldInvoice, oldRows, oldTaghes, len(items), invoiceNo))
+	}
 
 	// I-001/I-002: the salon row is the authority for the taghe kala. The
 	// kala stored on an item object is only the form's snapshot; outInvoice
@@ -208,14 +254,38 @@ func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *superviso
 	setSupervisorStep(&evaluation, "taghe_available", "done",
 		fmt.Sprintf("taghes=%d kala_match=true", len(items)))
 
-	// I-003 (part 1): a taghe already present in any f_khor row. The write
-	// handler only skips rows of old_invoice_no, and any old_invoice_no draft
-	// already returned UNKNOWN above.
+	// outInvoice rejects an invoice number already used by f_khor rows unless
+	// it is the same invoice being edited (sameText). This mirrors both the
+	// pre-transaction and in-transaction duplicate checks of the handler.
+	if !sameText(invoiceNo, oldInvoice) {
+		var existingRows int64
+		if err := txQueryRow(a.dialect, tx,
+			`SELECT COUNT(*) FROM f_khor WHERE shom_f_khor=?`, invoiceNo).Scan(&existingRows); err != nil {
+			addSupervisorUnknown(&evaluation, "خواندن شمارهٔ فاکتورهای ثبت‌شده انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		if existingRows > 0 {
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "DUPLICATE_INVOICE_NO",
+				Message:    fmt.Sprintf("شمارهٔ فاکتور «%s» قبلاً برای فاکتور دیگری ثبت شده است؛ برای این فاکتور شمارهٔ دیگری انتخاب کن.", invoiceNo),
+				NextAction: &supervisorNext{Tab: "out-invoice", Label: "اصلاح شماره فاکتور", Field: "invoice_no"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+	}
+
+	// I-003 (part 1): a taghe already present in any other f_khor row. Mirror
+	// the handler's query: on an edit it ignores only rows whose
+	// shom_f_khor equals old_invoice_no exactly, because those are the rows
+	// this save replaces. Any row of another invoice is still a conflict.
 	invoiceConflicts := make([]string, 0, len(items))
 	for _, item := range items {
 		var existingInvoice string
 		err := txQueryRow(a.dialect, tx,
-			`SELECT COALESCE(shom_f_khor,'') FROM f_khor WHERE taghe_cod_f_khor=? LIMIT 1`, item.Code).Scan(&existingInvoice)
+			`SELECT COALESCE(shom_f_khor,'') FROM f_khor WHERE taghe_cod_f_khor=? AND (?='' OR shom_f_khor<>?) LIMIT 1`,
+			item.Code, oldInvoice, oldInvoice).Scan(&existingInvoice)
 		switch {
 		case err == nil:
 			if strings.TrimSpace(existingInvoice) == "" {
@@ -325,8 +395,11 @@ func (a *app) evaluateSupervisorOutInvoice(ctx context.Context, graph *superviso
 		finishSupervisorEvaluation(&evaluation)
 		return evaluation
 	}
-	setSupervisorStep(&evaluation, "taghe_free", "done",
-		fmt.Sprintf("taghes=%d invoices=0 reservations_other=0", len(items)))
+	freeEvidence := fmt.Sprintf("taghes=%d invoices=0 reservations_other=0", len(items))
+	if isEdit {
+		freeEvidence = fmt.Sprintf("edit=true old_invoice_no=%s old_rows_excluded=%d %s", oldInvoice, oldRows, freeEvidence)
+	}
+	setSupervisorStep(&evaluation, "taghe_free", "done", freeEvidence)
 
 	if loading != nil {
 		setSupervisorStep(&evaluation, "loading_session", "done",

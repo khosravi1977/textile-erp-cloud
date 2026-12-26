@@ -168,7 +168,7 @@ func TestSupervisorMachineryServiceReadyDraftAllowsWithoutWriting(t *testing.T) 
 	fixture := newCoachMachineryServiceFixture(t)
 	application, draft := fixture.application, fixture.draft
 	graph := coachMachineryServiceGraph(t)
-	for _, ruleID := range []string{"E-002", "G-002", "PILOT-EDIT-001"} {
+	for _, ruleID := range []string{"E-002", "G-002"} {
 		if !graph.HasActiveRule("evaluator:coach-machinery-service", ruleID) {
 			t.Fatalf("machinery-service evaluator is missing active rule %s", ruleID)
 		}
