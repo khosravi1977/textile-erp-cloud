@@ -19,6 +19,7 @@ type supervisorYarnInDraft struct {
 	Weight    float64 `json:"weight"`
 	MoshID    int64   `json:"mosh_id"`
 	NakhID    int64   `json:"nakh_id"`
+	Delete    bool    `json:"delete"`
 }
 
 // evaluateSupervisorYarnIn is read-only pre-save guidance for W-A01. It mirrors
@@ -39,7 +40,15 @@ type supervisorYarnInDraft struct {
 // A-003 (YARN_BALANCE_SHORTAGE) because outbound or salon records already
 // consumed that inbound. Every read error becomes G-002 UNKNOWN. Only SELECTs
 // run; nothing is written.
+//
+// When Delete is true the evaluator runs the read-only delete preflight in
+// evaluateSupervisorYarnInDelete instead: only the target id (id, or editing_id
+// as the form-bridge fallback) matters, and the create/update field checks do
+// not apply.
 func (a *app) evaluateSupervisorYarnIn(graph *supervisorgraph.Graph, draft supervisorYarnInDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorYarnInDelete(graph, draft)
+	}
 	// nakhVor() switches to its UPDATE branch on id > 0 and reads only `id`
 	// from the POST body; editing_id is the draft-only marker the form bridge
 	// sends. Prefer id (the handler's choice) and fall back to editing_id so
@@ -259,4 +268,99 @@ func (a *app) supervisorYarnInWarehouseBalance(owner, hambaft, yarn string) (bal
 		return 0, 0, 0, 0, err
 	}
 	return inbound - outbound - salonNet, inbound, outbound, salonNet, nil
+}
+
+// evaluateSupervisorYarnInDelete is the read-only delete preflight for the
+// yarn-in form (W-A01). nakhVorByID() reads the target row's old weight and
+// (owner, hambaft, yarn) key, then refuses the DELETE with 409 when removing
+// that weight would leave the warehouse balance of the same bucket below
+// -0.001, because outbound or salon records have already consumed that inbound.
+// The handler has no other existence or dependency guard: a missing row is
+// simply deleted with zero affected rows and a read error is ignored. The coach
+// still reports a missing target as GUIDE E-002 (NOT_FOUND) and any read error
+// as UNKNOWN G-002 so a delete is never presented as a safe candidate without
+// facts. This function only runs SELECTs: it never calls nakhVorByID() or any
+// DELETE/UPDATE/INSERT, and the final delete stays the user's confirmed action
+// checked again by the handler.
+func (a *app) evaluateSupervisorYarnInDelete(graph *supervisorgraph.Graph, draft supervisorYarnInDraft) supervisorEvaluation {
+	// nakhVorByID() takes the target only from the URL id; the draft's id is
+	// its direct counterpart and editing_id is the form-bridge fallback. Prefer
+	// id, like the update branch, and fall back to editing_id only when absent.
+	targetID := draft.ID
+	if targetID <= 0 {
+		targetID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "nakh-vor", "yarn_in.delete")
+	if targetID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    "شناسهٔ رکورد ورود نخ برای حذف مشخص نیست؛ رکورد موجود را از فهرست ورود نخ انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "nakh-vor", Label: "انتخاب رکورد ورود نخ برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	var oldWeight float64
+	var oldHambaft, oldMosh, oldNakh string
+	err := a.queryRow(`SELECT COALESCE(w_vor_nakh_vor,0),COALESCE(hambaft_nakh_vor,''),COALESCE(moshname_nakh_vor,''),COALESCE(nakh_name_nakh_vor,'') FROM nakh_vor WHERE id_nakh_vor=?`, targetID).
+		Scan(&oldWeight, &oldHambaft, &oldMosh, &oldNakh)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    fmt.Sprintf("رکورد ورود نخ در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره برای حذف انتخاب کن.", targetID),
+			Numbers:    map[string]float64{"edit_id": float64(targetID)},
+			NextAction: &supervisorNext{Tab: "nakh-vor", Label: "تازه‌سازی فهرست ورود نخ", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن رکورد ورود نخ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true edit_id=%d exists=true handler=nakhVorByID old_weight=%.3f old_hambaft=%s old_mosh=%s old_nakh=%s",
+			targetID, oldWeight, oldHambaft, oldMosh, oldNakh))
+	setSupervisorStep(&evaluation, "owner_yarn", "done",
+		fmt.Sprintf("delete=true hambaft=%s owner=%s yarn=%s", oldHambaft, oldMosh, oldNakh))
+
+	balanceBefore, inbound, outbound, salonNet, err := a.supervisorYarnInWarehouseBalance(oldMosh, oldHambaft, oldNakh)
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن موجودی انبار این نخ برای بررسی حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	// This is the exact guard nakhVorByID() runs before its DELETE: take the
+	// deleted row's weight out of its own bucket and compare with -0.001.
+	remaining := balanceBefore - oldWeight
+	if remaining < -0.001 {
+		setSupervisorStep(&evaluation, "stock_effect", "remaining",
+			fmt.Sprintf("delete=true edit_id=%d stock_before=%.3f old_weight=%.3f stock_after=%.3f delta=%+.3f balance_after=%.3f inbound=%.3f outbound=%.3f salon_net=%.3f blocked=true handler=nakhVorByID",
+				targetID, balanceBefore, oldWeight, remaining, -oldWeight, remaining, inbound, outbound, salonNet))
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "A-003", Decision: "GUIDE", ReasonCode: "YARN_BALANCE_SHORTAGE",
+			Message: fmt.Sprintf("این ورود نخ را نمی‌توان حذف کرد: موجودی انبار همین نخ پس از حذف %.3f کیلوگرم منفی می‌شود. بخشی از این ورود در خروجی یا ورود سالن مصرف شده است؛ ابتدا گردش‌های مرتبط را اصلاح کن یا رکورد دیگری را برای حذف انتخاب کن.", remaining),
+			Numbers: map[string]float64{
+				"edit_id": float64(targetID), "id": float64(targetID), "stock_before": balanceBefore,
+				"old_weight": oldWeight, "weight": oldWeight, "balance_after": remaining,
+				"inbound": inbound, "outbound": outbound, "salon_net": salonNet,
+			},
+			NextAction: &supervisorNext{Tab: "nakh-vor", Label: "بازبینی گردش‌های مرتبط پیش از حذف ورود نخ", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "stock_effect", "done",
+		fmt.Sprintf("delete=true edit_id=%d stock_before=%.3f old_weight=%.3f stock_after=%.3f delta=%+.3f balance_after=%.3f inbound=%.3f outbound=%.3f salon_net=%.3f handler_balance_guard=-0.001",
+			targetID, balanceBefore, oldWeight, remaining, -oldWeight, remaining, inbound, outbound, salonNet))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true edit_id=%d final_delete=user_confirmed handler_final_check=nakhVorByID awaits_handler=true; coach_deleted=false", targetID))
+	evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف ورود نخ شمارهٔ %d: رکورد در nakh_vor وجود دارد و وزن ثبت‌شدهٔ آن %.3f کیلوگرم است. اگر حذف شود موجودی انبار همین نخ از %.3f به %.3f کیلوگرم می‌رسد (ورودی %.3f، خروجی %.3f، ورود سالن %.3f). handler ورود نخ (nakhVorByID) پیش از حذف همین موازنه را با آستانهٔ -0.001 بررسی می‌کند و تا وقتی نتیجه منفی نشود جلوی حذف را نمی‌گیرد. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.", targetID, oldWeight, balanceBefore, remaining, inbound, outbound, salonNet)
+	return evaluation
 }

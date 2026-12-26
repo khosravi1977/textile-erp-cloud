@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.14.0"
+GRAPH_VERSION = "0.15.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 

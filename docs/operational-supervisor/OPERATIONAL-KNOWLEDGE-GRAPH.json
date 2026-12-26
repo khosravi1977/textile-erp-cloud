@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.14.0",
+  "graph_version": "0.15.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,20 +69,20 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 749,
-    "edges": 1297,
+    "nodes": 755,
+    "edges": 1300,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 266,
+      "Function": 270,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
       "Evaluator": 17,
-      "ReasonCode": 71,
+      "ReasonCode": 73,
       "Step": 67,
       "State": 25,
       "Gap": 5,
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.14.0",
+        "graph_version": "0.15.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3069,7 +3069,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorEmptyBeam",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_empty_beam_coach.go:43"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_empty_beam_coach.go:49"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorEmptyBeamDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorEmptyBeamDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_empty_beam_coach.go:237"
       }
     },
     {
@@ -3133,7 +3141,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorMachineryService",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_machinery_service_coach.go:66"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_machinery_service_coach.go:71"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorMachineryServiceDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorMachineryServiceDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_machinery_service_coach.go:377"
       }
     },
     {
@@ -3285,7 +3301,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorYarnIn",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_in_coach.go:42"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_in_coach.go:48"
       }
     },
     {
@@ -3293,7 +3309,15 @@
       "type": "Function",
       "label_fa": "supervisorYarnInWarehouseBalance",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_in_coach.go:252"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_in_coach.go:261"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorYarnInDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorYarnInDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_in_coach.go:285"
       }
     },
     {
@@ -3301,7 +3325,15 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorYarnOut",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_out_coach.go:52"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_out_coach.go:59"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorYarnOutDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorYarnOutDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_yarn_out_coach.go:331"
       }
     },
     {
@@ -5990,6 +6022,12 @@
       "attrs": {}
     },
     {
+      "id": "reason:CONSUMED_BY_CHELLE",
+      "type": "ReasonCode",
+      "label_fa": "CONSUMED_BY_CHELLE",
+      "attrs": {}
+    },
+    {
       "id": "reason:OPEN_BEAM_MISSING",
       "type": "ReasonCode",
       "label_fa": "OPEN_BEAM_MISSING",
@@ -6017,6 +6055,12 @@
       "id": "reason:DUPLICATE_CHELLE",
       "type": "ReasonCode",
       "label_fa": "DUPLICATE_CHELLE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:RETURNED_CHELLE_HISTORY",
+      "type": "ReasonCode",
+      "label_fa": "RETURNED_CHELLE_HISTORY",
       "attrs": {}
     },
     {
@@ -14059,6 +14103,18 @@
       "certainty": "HIGH"
     },
     {
+      "from": "rule:A-003",
+      "type": "emits_reason",
+      "to": "reason:YARN_BALANCE_SHORTAGE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:A-004",
+      "type": "emits_reason",
+      "to": "reason:CONSUMED_BY_CHELLE",
+      "certainty": "HIGH"
+    },
+    {
       "from": "rule:B-001",
       "type": "emits_reason",
       "to": "reason:OPEN_BEAM_MISSING",
@@ -14092,6 +14148,12 @@
       "from": "rule:B-003",
       "type": "emits_reason",
       "to": "reason:DUPLICATE_CHELLE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:B-007",
+      "type": "emits_reason",
+      "to": "reason:RETURNED_CHELLE_HISTORY",
       "certainty": "HIGH"
     },
     {
@@ -15718,6 +15780,9 @@
         "YARN_BALANCE_SHORTAGE",
         "WARP_STOCK_SHORTAGE"
       ],
+      "B-007": [
+        "RETURNED_CHELLE_HISTORY"
+      ],
       "E-008": [
         "INVALID_APPLY_SCOPE",
         "APPLY_EXISTING_REWRITES_HISTORY"
@@ -15771,6 +15836,9 @@
       "A-001": [
         "YARN_BALANCE_SHORTAGE"
       ],
+      "A-003": [
+        "YARN_BALANCE_SHORTAGE"
+      ],
       "A-002": [
         "DRAFT_INCOMPLETE",
         "INVALID_WEIGHT",
@@ -15778,6 +15846,9 @@
         "INVALID_OWNER_OR_YARN",
         "INVALID_WARPER",
         "WAREHOUSE_SHORTAGE"
+      ],
+      "A-004": [
+        "CONSUMED_BY_CHELLE"
       ]
     }
   },

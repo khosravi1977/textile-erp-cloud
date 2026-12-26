@@ -29,7 +29,7 @@ func TestSupervisorEvaluateWiredForAdditionalCoaches(t *testing.T) {
 		if record.Code != http.StatusOK || !evaluation.Success {
 			t.Fatalf("%s dispatch failed: %d %s", tc.surface, record.Code, record.Body.String())
 		}
-		if evaluation.GraphVersion != "0.14.0" || evaluation.Surface != tc.surface ||
+		if evaluation.GraphVersion != "0.15.0" || evaluation.Surface != tc.surface ||
 			evaluation.EvaluatorID != tc.evaluator || evaluation.WorkflowID != tc.workflow ||
 			evaluation.RuleSetVersion != "jojo-coach-0.1.0" {
 			t.Fatalf("%s graph metadata wrong: %+v", tc.surface, evaluation)

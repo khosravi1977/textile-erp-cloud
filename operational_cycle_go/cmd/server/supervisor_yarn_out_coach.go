@@ -23,6 +23,7 @@ type supervisorYarnOutDraft struct {
 	MoshName        string  `json:"mosh_name"`
 	NakhName        string  `json:"nakh_name"`
 	DestinationType string  `json:"destination_type"`
+	Delete          bool    `json:"delete"`
 }
 
 // evaluateSupervisorYarnOut explains the checks nakhKhor runs before it
@@ -47,9 +48,18 @@ type supervisorYarnOutDraft struct {
 // GUIDE A-002 (WAREHOUSE_SHORTAGE). Every read error becomes G-002 UNKNOWN.
 // Only SELECTs run; nothing is written.
 //
-// A-004 and A-005 are advisory catalog context for yarn-out in the graph and
-// are not emitted directly here.
+// On this create/update path A-004 and A-005 are advisory catalog context for
+// yarn-out in the graph and are not emitted directly here; the delete preflight
+// separately mirrors the handler's 409 chelle guard as A-004.
+//
+// When Delete is true the evaluator runs the read-only delete preflight in
+// evaluateSupervisorYarnOutDelete instead: only the target id (id, or
+// editing_id as the form-bridge fallback) matters, and the create/update field
+// checks do not apply.
 func (a *app) evaluateSupervisorYarnOut(graph *supervisorgraph.Graph, draft supervisorYarnOutDraft) supervisorEvaluation {
+	if draft.Delete {
+		return a.evaluateSupervisorYarnOutDelete(graph, draft)
+	}
 	// nakhKhor() switches to its UPDATE branch on id > 0 and reads only `id`
 	// from the POST body; editing_id is the draft-only marker the form bridge
 	// sends. Prefer id (the handler's choice) and fall back to editing_id so
@@ -288,5 +298,159 @@ func (a *app) evaluateSupervisorYarnOut(graph *supervisorgraph.Graph, draft supe
 	}
 	setSupervisorStep(&evaluation, "stock", "done", stockEvidence)
 	finishSupervisorEvaluation(&evaluation)
+	return evaluation
+}
+
+// evaluateSupervisorYarnOutDelete is the read-only delete preflight for the
+// yarn-out form (W-A02). nakhKhorByID() first reads the target row's weight and
+// effective (warper, owner, hambaft, yarn) key, then mirrors
+// warperYarnAmounts(warper, owner, hambaft, yarn, 0):
+//
+//	sent     = SUM(ABS(w_vor_nakh_khor)) for that key, only rows whose
+//	           destination_type is "warper" (the SQL COALESCE default),
+//	           INCLUDING the row being deleted;
+//	returned = SUM(w_chelle) for the same warper/owner/hambaft/yarn.
+//
+// When sent-weight < returned-0.001 the handler answers 409 («این خروج نخ در
+// چله‌های ثبت‌شده مصرف شده است و قابل حذف نیست»); otherwise it runs the
+// unconditional DELETE. This evaluator applies the same comparison through
+// SELECTs only and reports a blocked delete as GUIDE A-004
+// (CONSUMED_BY_CHELLE) with the numbers involved. A valid delete is ALLOW and
+// its summary explains the stock effect: removing the outbound row lowers
+// warehouse outbound by its weight, so the available warehouse balance of the
+// same (owner, hambaft, yarn) bucket grows by that weight.
+//
+// The handler ignores a missing row (its DELETE affects zero rows) and ignores
+// read errors in its guard; the coach still reports a missing target as GUIDE
+// E-002 (NOT_FOUND) and any read error as UNKNOWN G-002 so a delete is never
+// presented as a safe candidate without facts.
+//
+// Only SELECTs run inside a read-only transaction: this never calls
+// nakhKhorByID() or any INSERT/UPDATE/DELETE, and the final delete remains the
+// user's confirmed action checked again by the handler.
+func (a *app) evaluateSupervisorYarnOutDelete(graph *supervisorgraph.Graph, draft supervisorYarnOutDraft) supervisorEvaluation {
+	// nakhKhorByID() takes the target only from the URL id; draft.ID is its
+	// direct counterpart and editing_id is the form-bridge fallback. Prefer id,
+	// like the update branch, and fall back to editing_id only when absent.
+	targetID := draft.ID
+	if targetID <= 0 {
+		targetID = draft.EditingID
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "yarn-out", "yarn_out.delete")
+	if targetID <= 0 {
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    "شناسهٔ رکورد خروج نخ برای حذف مشخص نیست؛ رکورد موجود را از فهرست خروج نخ انتخاب کن و دوباره تلاش کن.",
+			NextAction: &supervisorNext{Tab: "yarn-out", Label: "انتخاب رکورد خروج نخ برای حذف", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن رکورد خروج نخ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	defer tx.Rollback()
+
+	// Same target row and key fields nakhKhorByID() reads before its guard: the
+	// stored weight (negative outbound quantity, so ABS), the warper name from
+	// moshname, the effective owner, hambaft and yarn. The destination type is
+	// read only for evidence: the handler's sent sum counts "warper" rows only,
+	// while its weight subtraction always uses this row's weight.
+	var weight float64
+	var warper, owner, hambaft, nakh, destination string
+	err = txQueryRow(a.dialect, tx,
+		`SELECT ABS(COALESCE(w_vor_nakh_khor,0)),
+		        COALESCE(moshname_nakh_khor,''),
+		        COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor),
+		        COALESCE(hambaft_nakh_khor,''),
+		        COALESCE(nakh_name_nakh_khor,''),
+		        COALESCE(destination_type_nakh_khor,'warper')
+		   FROM nakh_khor WHERE id_nakh_khor=?`, targetID).
+		Scan(&weight, &warper, &owner, &hambaft, &nakh, &destination)
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "NOT_FOUND",
+			Message:    fmt.Sprintf("رکورد خروج نخ در حال حذف با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره برای حذف انتخاب کن.", targetID),
+			Numbers:    map[string]float64{"edit_id": float64(targetID)},
+			NextAction: &supervisorNext{Tab: "yarn-out", Label: "تازه‌سازی فهرست خروج نخ", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	default:
+		addSupervisorUnknown(&evaluation, "خواندن رکورد خروج نخ در حال حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "draft_fields", "done",
+		fmt.Sprintf("delete=true id=%d exists=true handler=nakhKhorByID old_weight=%.3f old_hambaft=%s old_owner=%s old_warper=%s old_nakh=%s old_destination=%s",
+			targetID, weight, hambaft, owner, warper, nakh, destination))
+	setSupervisorStep(&evaluation, "owner_yarn", "done",
+		fmt.Sprintf("delete=true owner=%s yarn=%s hambaft=%s warper=%s destination=%s",
+			owner, nakh, hambaft, warper, destination))
+
+	// Read-only mirror of the two queries in warperYarnAmounts(..., 0). sent
+	// includes the row being deleted (the handler subtracts its weight in the
+	// comparison below) and counts only destination-type "warper" rows;
+	// returned sums every chelle for the same four keys.
+	var sent, returned float64
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COALESCE(SUM(ABS(w_vor_nakh_khor)),0) FROM nakh_khor
+			WHERE moshname_nakh_khor=? AND hambaft_nakh_khor=? AND nakh_name_nakh_khor=?
+			AND COALESCE(destination_type_nakh_khor,'warper')='warper'
+			AND COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor)=?`,
+		warper, hambaft, nakh, owner).Scan(&sent); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن خروج‌های ثبت‌شدهٔ این چله‌پیچ برای بررسی حذف انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+	if err := txQueryRow(a.dialect, tx,
+		`SELECT COALESCE(SUM(w_chelle),0) FROM chelle
+			WHERE pich_chelle=? AND mosh_chelle=? AND hambaft_chelle=? AND nakh_chelle=? AND id_chelle<>?`,
+		warper, owner, hambaft, nakh, int64(0)).Scan(&returned); err != nil {
+		addSupervisorUnknown(&evaluation, "خواندن چله‌های برگشتی ثبت‌شده برای بررسی حذف خروج نخ انجام نشد؛ نتیجه نامعلوم است.")
+		finishSupervisorEvaluation(&evaluation)
+		return evaluation
+	}
+
+	// The exact guard nakhKhorByID() runs before its DELETE: subtract this
+	// row's weight from the warper's sent amount and refuse the delete when the
+	// remainder is below the registered chelle returns (0.001 tolerance).
+	remaining := sent - weight
+	if remaining < returned-0.001 {
+		shortfall := returned - remaining
+		setSupervisorStep(&evaluation, "stock", "remaining",
+			fmt.Sprintf("delete=true id=%d weight=%.3f sent=%.3f returned=%.3f remaining_sent=%.3f shortfall=%.3f blocked=true handler=nakhKhorByID",
+				targetID, weight, sent, returned, remaining, shortfall))
+		addSupervisorFinding(&evaluation, supervisorSalonNumber{
+			RuleID: "A-004", Decision: "GUIDE", ReasonCode: "CONSUMED_BY_CHELLE",
+			Message: fmt.Sprintf("این خروج نخ در چله‌های ثبت‌شده مصرف شده است و قابل حذف نیست: جمع خروج ثبت‌شدهٔ این چله‌پیچ برای همین مالک، هم‌بافت و نوع نخ %.3f کیلوگرم است؛ پس از کنار گذاشتن وزن %.3f کیلوگرم همین ردیف فقط %.3f کیلوگرم می‌ماند، در حالی که جمع چله‌های برگشتی ثبت‌شده %.3f کیلوگرم است (کسری %.3f کیلوگرم). ابتدا چله‌های مرتبط را اصلاح یا حذف کن یا رکورد دیگری را برای حذف انتخاب کن.",
+				sent, weight, remaining, returned, shortfall),
+			Numbers: map[string]float64{
+				"id": float64(targetID), "edit_id": float64(targetID), "delete_id": float64(targetID),
+				"weight": weight, "old_weight": weight, "sent": sent, "returned": returned,
+				"remaining_sent": remaining, "shortfall": shortfall, "deficit": shortfall,
+			},
+			NextAction: &supervisorNext{Tab: "yarn-out", Label: "بازبینی چله‌های ثبت‌شدهٔ همین خروج نخ", Field: "id"},
+		})
+		finishSupervisorEvaluation(&evaluation)
+		evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف خروج نخ شمارهٔ %d: رکورد در nakh_khor وجود دارد، اما handler خروج نخ (nakhKhorByID) این حذف را با 409 رد می‌کند. جمع خروج ثبت‌شدهٔ این چله‌پیچ برای همین مالک، هم‌بافت و نوع نخ %.3f کیلوگرم است، وزن همین ردیف %.3f کیلوگرم است و جمع چله‌های برگشتی ثبت‌شده %.3f کیلوگرم است؛ پس از کنار گذاشتن این ردیف فقط %.3f کیلوگرم خروج می‌ماند که %.3f کیلوگرم از برگشتی‌ها کمتر است، یعنی این خروج نخ در چله‌های ثبت‌شده مصرف شده است. ابتدا چله‌های مرتبط را اصلاح یا حذف کن؛ جوجو فقط می‌خواند و چیزی را تغییر نمی‌دهد.", targetID, sent, weight, returned, remaining, shortfall)
+		return evaluation
+	}
+
+	setSupervisorStep(&evaluation, "stock", "done",
+		fmt.Sprintf("delete=true id=%d weight=%.3f sent=%.3f returned=%.3f remaining_sent=%.3f handler_guard=returned-remaining<=0.001 allows_delete=true warehouse_outbound_released=%.3f",
+			targetID, weight, sent, returned, remaining, weight))
+	finishSupervisorEvaluation(&evaluation)
+	setSupervisorStep(&evaluation, "ready", "current",
+		fmt.Sprintf("delete=true id=%d final_delete=user_confirmed handler_final_check=nakhKhorByID awaits_handler=true; coach_deleted=false", targetID))
+	evaluation.Summary = fmt.Sprintf("پیش‌بررسی حذف خروج نخ شمارهٔ %d: رکورد در nakh_khor وجود دارد؛ وزن ثبت‌شدهٔ آن %.3f کیلوگرم، مالک %s، هم‌بافت %s، چله‌پیچ %s و نوع نخ %s است. handler خروج نخ (nakhKhorByID) پیش از حذف گارد چله را اجرا می‌کند: جمع خروج ثبت‌شدهٔ همین چله‌پیچ (فقط مقصد چله‌پیچ) %.3f کیلوگرم است و پس از کنار گذاشتن وزن همین ردیف %.3f کیلوگرم می‌ماند که از جمع چله‌های برگشتی ثبت‌شده (%.3f کیلوگرم) کمتر نیست، پس handler حذف را می‌پذیرد. حذف این ردیف %.3f کیلوگرم از خروج انبار کم می‌کند و موجودی قابل خروج انبار این نخ به همین اندازه بیشتر می‌شود. حذف نهایی فقط با تأیید خود کاربر و بررسی نهایی همان handler انجام می‌شود؛ جوجو فقط می‌خواند و چیزی حذف نمی‌کند.",
+		targetID, weight, owner, hambaft, warper, nakh, sent, remaining, returned, weight)
 	return evaluation
 }
