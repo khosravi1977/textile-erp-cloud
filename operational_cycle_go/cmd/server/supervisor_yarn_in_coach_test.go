@@ -908,3 +908,485 @@ func TestSupervisorYarnInReportsUnknownWhenFactsUnavailable(t *testing.T) {
 		})
 	}
 }
+
+func TestSupervisorYarnInDeleteAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, draft, owner, yarn := newCoachYarnInFixture(t)
+	graph := coachYarnInGraph(t)
+	rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+	before := coachYarnInRowCounts(t, application)
+	beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*supervisorYarnInDraft)
+	}{
+		{name: "id (direct evaluate draft shape)", mutate: func(d *supervisorYarnInDraft) { d.ID = rowID }},
+		{name: "editing_id (form bridge fallback)", mutate: func(d *supervisorYarnInDraft) { d.EditingID = rowID }},
+		{name: "id wins over a different editing_id like the handler", mutate: func(d *supervisorYarnInDraft) { d.ID, d.EditingID = rowID, rowID+500 }},
+		{name: "delete ignores create/update form fields", mutate: func(d *supervisorYarnInDraft) {
+			d.ID = rowID
+			d.Hambaft = "   "
+			d.Weight = -3
+			d.MoshID, d.NakhID = 999999, 888888
+		}},
+	} {
+		del := supervisorYarnInDraft{Delete: true}
+		tc.mutate(&del)
+		evaluation := evaluateCoachYarnIn(t, application, graph, del)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: existing yarn-in delete should be ALLOW without findings: %+v", tc.name, evaluation)
+		}
+		if evaluation.Operation != "yarn_in.delete" || evaluation.Surface != "nakh-vor" ||
+			evaluation.EvaluatorID != "evaluator:coach-yarn-in" || evaluation.WorkflowID != "W-A01" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("%s: yarn-in delete metadata is not graph-grounded: %+v", tc.name, evaluation)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("%s: delete step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "delete=true") ||
+			!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "handler=nakhVorByID") ||
+			!strings.Contains(evidence, fmt.Sprintf("edit_id=%d", rowID)) ||
+			!strings.Contains(evidence, "old_weight=100.000") {
+			t.Fatalf("%s: delete target evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "delete=true") ||
+			!strings.Contains(evidence, "owner="+owner) || !strings.Contains(evidence, "yarn="+yarn) {
+			t.Fatalf("%s: delete owner/yarn evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "stock_before=100.000") ||
+			!strings.Contains(evidence, "stock_after=0.000") || !strings.Contains(evidence, "delta=-100.000") ||
+			!strings.Contains(evidence, "old_weight=100.000") || !strings.Contains(evidence, "inbound=100.000") {
+			t.Fatalf("%s: delete stock effect evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, "final_delete=user_confirmed") ||
+			!strings.Contains(evidence, "handler_final_check=nakhVorByID") || !strings.Contains(evidence, "coach_deleted=false") {
+			t.Fatalf("%s: delete ready evidence=%q", tc.name, evidence)
+		}
+		for _, want := range []string{"حذف", "تأیید", "handler", "nakhVorByID", "موجودی"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("%s: delete summary=%q is missing %q", tc.name, evaluation.Summary, want)
+			}
+		}
+		for _, rule := range []string{"E-002", "G-002", "A-001", "A-003"} {
+			if hasCoachRule(evaluation, rule) {
+				t.Fatalf("%s: valid delete must not carry %s: %+v", tc.name, rule, evaluation.Findings)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: delete evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+
+	requireCoachYarnInRowsUnchanged(t, application, before)
+	if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("yarn-in delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+	}
+	var count int
+	var total float64
+	if err := application.queryRow(`SELECT COUNT(*), COALESCE(SUM(w_vor_nakh_vor),0) FROM nakh_vor`).Scan(&count, &total); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || total != 100 {
+		t.Fatalf("delete evaluator changed nakh_vor: count=%d total=%v, want the single seeded row of 100", count, total)
+	}
+}
+
+func TestSupervisorYarnInDeleteFlagKeepsCreateAndUpdatePaths(t *testing.T) {
+	var decoded supervisorYarnInDraft
+	if err := json.Unmarshal([]byte(`{"id":5,"editing_id":6,"delete":true}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.Delete || decoded.ID != 5 || decoded.EditingID != 6 {
+		t.Fatalf("yarn-in delete JSON flag did not decode: %+v", decoded)
+	}
+
+	application, draft, owner, yarn := newCoachYarnInFixture(t)
+	graph := coachYarnInGraph(t)
+
+	created := evaluateCoachYarnIn(t, application, graph, draft)
+	if created.Operation != "yarn_in.create" || created.GlobalStatus != "ALLOW" || len(created.Findings) != 0 {
+		t.Fatalf("create path changed: %+v", created)
+	}
+
+	rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+	before := coachYarnInRowCounts(t, application)
+	beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+	edit := draft
+	edit.ID = rowID
+	updated := evaluateCoachYarnIn(t, application, graph, edit)
+	if updated.Operation != "yarn_in.update" || updated.GlobalStatus != "ALLOW" || len(updated.Findings) != 0 {
+		t.Fatalf("update path changed: %+v", updated)
+	}
+	guided := evaluateCoachYarnIn(t, application, graph, supervisorYarnInDraft{ID: rowID})
+	if guided.Operation != "yarn_in.update" || guided.GlobalStatus != "GUIDE" {
+		t.Fatalf("delete=false update validation changed: %+v", guided)
+	}
+	if finding := requireCoachYarnInFinding(t, graph, guided, "A-001"); finding.ReasonCode != "DRAFT_INCOMPLETE" {
+		t.Fatalf("delete=false update should still report missing fields: %+v", guided.Findings)
+	}
+
+	requireCoachYarnInRowsUnchanged(t, application, before)
+	if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("create/update checks changed the row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorYarnInDeleteGuidesMissingTarget(t *testing.T) {
+	application, draft, owner, yarn := newCoachYarnInFixture(t)
+	graph := coachYarnInGraph(t)
+	before := coachYarnInRowCounts(t, application)
+
+	for _, tc := range []struct {
+		name   string
+		wantID int64
+		mutate func(*supervisorYarnInDraft)
+	}{
+		{name: "id", wantID: 4242, mutate: func(d *supervisorYarnInDraft) { d.ID = 4242 }},
+		{name: "editing_id", wantID: 4243, mutate: func(d *supervisorYarnInDraft) { d.EditingID = 4243 }},
+		{name: "both", wantID: 4244, mutate: func(d *supervisorYarnInDraft) { d.ID, d.EditingID = 4244, 4244 }},
+		{name: "id wins over a different editing_id", wantID: 4245, mutate: func(d *supervisorYarnInDraft) { d.ID, d.EditingID = 4245, 4246 }},
+	} {
+		del := supervisorYarnInDraft{Delete: true}
+		tc.mutate(&del)
+		evaluation := evaluateCoachYarnIn(t, application, graph, del)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: missing delete target status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if evaluation.Operation != "yarn_in.delete" {
+			t.Fatalf("%s: missing delete target operation=%q", tc.name, evaluation.Operation)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "A-001") ||
+			hasCoachRule(evaluation, "A-003") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing delete target should only guide the missing row: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "nakh-vor" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(tc.wantID) ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", tc.wantID)) ||
+			!strings.Contains(finding.Message, "پیدا نشد") {
+			t.Fatalf("%s: missing delete target guidance=%+v", tc.name, finding)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("%s: missing delete target step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("%s: missing delete target marked a step done: %+v", tc.name, evaluation.Steps)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: missing delete target evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+
+	// A delete draft with no target id at all is guided as E-002 too: the
+	// create/update field checks never run on the delete path.
+	for name, del := range map[string]supervisorYarnInDraft{
+		"delete without any id":  {Delete: true},
+		"delete with empty form": {Delete: true, Hambaft: "", Weight: 0, MoshID: 0, NakhID: 0},
+	} {
+		evaluation := evaluateCoachYarnIn(t, application, graph, del)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_in.delete" {
+			t.Fatalf("%s: status=%s op=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "A-001") {
+			t.Fatalf("%s: delete without target must be one E-002 GUIDE: %+v", name, evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "nakh-vor" || finding.NextAction.Field != "id" {
+			t.Fatalf("%s: guidance=%+v", name, finding)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("%s: step states=%s: %+v", name, states, evaluation.Steps)
+		}
+	}
+	requireCoachYarnInRowsUnchanged(t, application, before)
+
+	// A missing id must win over a valid editing_id, just like nakhVorByID()
+	// only ever receives the URL id; the existing row stays untouched.
+	rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+	beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+	preferred := evaluateCoachYarnIn(t, application, graph, supervisorYarnInDraft{ID: rowID + 900, EditingID: rowID, Delete: true})
+	if preferred.GlobalStatus != "GUIDE" || preferred.Operation != "yarn_in.delete" {
+		t.Fatalf("missing preferred id status=%s op=%s findings=%+v", preferred.GlobalStatus, preferred.Operation, preferred.Findings)
+	}
+	finding := requireCoachYarnInFinding(t, graph, preferred, "E-002")
+	if finding.ReasonCode != "NOT_FOUND" || finding.Numbers["edit_id"] != float64(rowID+900) {
+		t.Fatalf("missing preferred id guidance=%+v", finding)
+	}
+	if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("missing preferred id changed the row editing_id points at: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorYarnInDeleteMirrorsBalanceGuard(t *testing.T) {
+	t.Run("outbound and salon consumption blocks the delete", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-30,'مقصد خروج نخ',?,?,'warper')`, draft.Hambaft, yarn, owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := application.exec(`INSERT INTO nakh_salon
+			(tarikh_nakh_salon,ham_nakh_salon,w_nakh_salon,mosh_name_nakh_salon,nakh_name_nakh_salon)
+			VALUES ('1405/10/03',?,20,?,?)`, draft.Hambaft, owner, yarn); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+		beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+		// balance = 100 - 30 - 20 = 50; remaining = 50 - 100 = -50.
+		evaluation := evaluateCoachYarnIn(t, application, graph, supervisorYarnInDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_in.delete" {
+			t.Fatalf("balance-blocked delete status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") ||
+			hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "A-001") {
+			t.Fatalf("balance-blocked delete should be one plain A-003 guide: %+v", evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "A-003")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "YARN_BALANCE_SHORTAGE" ||
+			finding.NextAction == nil || finding.NextAction.Tab != "nakh-vor" || finding.NextAction.Field != "id" {
+			t.Fatalf("balance-blocked delete guidance=%+v", finding)
+		}
+		for key, want := range map[string]float64{
+			"edit_id": float64(rowID), "stock_before": 50, "old_weight": 100, "balance_after": -50,
+			"inbound": 100, "outbound": 30, "salon_net": 20,
+		} {
+			if got := finding.Numbers[key]; got != want {
+				t.Fatalf("balance-blocked delete numbers[%s]=%v want %v: %+v", key, got, want, finding.Numbers)
+			}
+		}
+		if !strings.Contains(finding.Message, "-50.000") || !strings.Contains(finding.Message, "منفی") ||
+			!strings.Contains(finding.Message, "حذف") {
+			t.Fatalf("balance-blocked delete message should show the negative balance: %q", finding.Message)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("balance-blocked delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "blocked=true") ||
+			!strings.Contains(evidence, "balance_after=-50.000") {
+			t.Fatalf("balance-blocked delete stock evidence=%q", evidence)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("balance-blocked delete evaluation is not JSON-safe: %v", err)
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("balance-blocked delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("another inbound covers the removed weight", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 50)
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-30,'مقصد خروج نخ',?,?,'warper')`, draft.Hambaft, yarn, owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := application.exec(`INSERT INTO nakh_salon
+			(tarikh_nakh_salon,ham_nakh_salon,w_nakh_salon,mosh_name_nakh_salon,nakh_name_nakh_salon)
+			VALUES ('1405/10/03',?,20,?,?)`, draft.Hambaft, owner, yarn); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+		beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+		// balance = 100 + 50 - 30 - 20 = 100; remaining = 100 - 100 = 0, so
+		// nakhVorByID() would run the DELETE and the coach allows it too.
+		evaluation := evaluateCoachYarnIn(t, application, graph, supervisorYarnInDraft{EditingID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("covered delete should be ALLOW: %+v", evaluation)
+		}
+		if evaluation.Operation != "yarn_in.delete" {
+			t.Fatalf("covered delete operation=%q", evaluation.Operation)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("covered delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		evidence := evaluation.Steps[2].Evidence
+		for _, want := range []string{
+			"stock_before=100.000", "stock_after=0.000", "delta=-100.000", "old_weight=100.000",
+			"inbound=150.000", "outbound=30.000", "salon_net=20.000",
+		} {
+			if !strings.Contains(evidence, want) {
+				t.Fatalf("covered delete evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("covered delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("outbound owner fallback is counted like the handler", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		// warehouseYarnBalance() resolves the outbound owner as
+		// COALESCE(NULLIF(owner_mosh_nakh_khor,''),moshname_nakh_khor), so a
+		// blank owner with moshname=owner still consumes this bucket.
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-30,?,?,'','warper')`, draft.Hambaft, owner, yarn); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+		beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+		// balance = 100 - 30 = 70; remaining = 70 - 100 = -30.
+		evaluation := evaluateCoachYarnIn(t, application, graph, supervisorYarnInDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_in.delete" {
+			t.Fatalf("fallback-owner delete status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "A-003")
+		if finding.ReasonCode != "YARN_BALANCE_SHORTAGE" ||
+			finding.Numbers["stock_before"] != 70 || finding.Numbers["balance_after"] != -30 ||
+			finding.Numbers["outbound"] != 30 {
+			t.Fatalf("fallback-owner delete guidance=%+v", finding)
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("fallback-owner delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("the same 0.001 tolerance as the handler applies", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		if _, err := application.exec(`INSERT INTO nakh_khor
+			(tarikh_nakh_khor,hambaft_nakh_khor,w_vor_nakh_khor,moshname_nakh_khor,nakh_name_nakh_khor,owner_mosh_nakh_khor,destination_type_nakh_khor)
+			VALUES ('1405/10/02',?,-0.0005,'مقصد خروج نخ',?,?,'warper')`, draft.Hambaft, yarn, owner); err != nil {
+			t.Fatal(err)
+		}
+		before := coachYarnInRowCounts(t, application)
+		beforeRow := coachYarnInRowSnapshot(t, application, rowID)
+
+		// balance = 100 - 0.0005 = 99.9995; remaining = -0.0005, still above
+		// -0.001, so nakhVorByID() would run the DELETE and the coach allows it.
+		del := supervisorYarnInDraft{ID: rowID, Delete: true}
+		evaluation := evaluateCoachYarnIn(t, application, graph, del)
+		if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("deficit inside tolerance should be ALLOW: %+v", evaluation.Findings)
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("allowed delete inside tolerance changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+
+		// A deficit beyond the tolerance is blocked by the same handler guard.
+		if _, err := application.exec(`UPDATE nakh_khor SET w_vor_nakh_khor=-0.0015`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation = evaluateCoachYarnIn(t, application, graph, del)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_in.delete" {
+			t.Fatalf("deficit beyond tolerance should be GUIDE: %+v", evaluation)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "A-003")
+		if finding.ReasonCode != "YARN_BALANCE_SHORTAGE" || finding.Numbers["balance_after"] >= -0.001 {
+			t.Fatalf("deficit beyond tolerance guidance=%+v", finding)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("deficit beyond tolerance step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachYarnInRowsUnchanged(t, application, before)
+		if afterRow := coachYarnInRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("blocked delete beyond tolerance changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+}
+
+func TestSupervisorYarnInDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, draft, owner, yarn := newCoachYarnInFixture(t)
+		graph := coachYarnInGraph(t)
+		rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachYarnIn(t, application, graph, supervisorYarnInDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("closed database delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachYarnInFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "A-001") ||
+			hasCoachRule(evaluation, "A-003") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("closed database delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if evaluation.Operation != "yarn_in.delete" {
+			t.Fatalf("closed database delete operation=%q", evaluation.Operation)
+		}
+		if states := coachYarnInStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("closed database delete evaluation is not JSON-safe: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		table      string
+		wantStates string
+	}{
+		{table: "nakh_vor", wantStates: "current,remaining,remaining,remaining"},
+		{table: "nakh_khor", wantStates: "done,done,current,remaining"},
+		{table: "nakh_salon", wantStates: "done,done,current,remaining"},
+	} {
+		t.Run("missing "+tc.table, func(t *testing.T) {
+			application, draft, owner, yarn := newCoachYarnInFixture(t)
+			graph := coachYarnInGraph(t)
+			rowID := insertCoachYarnInRow(t, application, owner, yarn, draft.Hambaft, 100)
+			otherTables := []string{"nakh_vor", "nakh_khor", "nakh_salon", "mosh_name", "nakh_name"}
+			before := make(map[string]int, len(otherTables))
+			for _, table := range otherTables {
+				if table == tc.table {
+					continue
+				}
+				before[table] = rowCount(t, application, table)
+			}
+			if _, err := application.exec(`DROP TABLE ` + tc.table); err != nil {
+				t.Fatal(err)
+			}
+			evaluation := evaluateCoachYarnIn(t, application, graph, supervisorYarnInDraft{ID: rowID, Delete: true})
+			if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+				t.Fatalf("missing %s delete status=%s findings=%+v", tc.table, evaluation.GlobalStatus, evaluation.Findings)
+			}
+			finding := requireCoachYarnInFinding(t, graph, evaluation, "G-002")
+			if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+				t.Fatalf("missing %s delete guidance=%+v", tc.table, finding)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "A-001") ||
+				hasCoachRule(evaluation, "A-003") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+				t.Fatalf("missing %s delete must be UNKNOWN G-002 only: %+v", tc.table, evaluation.Findings)
+			}
+			if evaluation.Operation != "yarn_in.delete" {
+				t.Fatalf("missing %s delete operation=%q", tc.table, evaluation.Operation)
+			}
+			if states := coachYarnInStepStates(evaluation); states != tc.wantStates {
+				t.Fatalf("missing %s delete step states=%s want=%s: %+v", tc.table, states, tc.wantStates, evaluation.Steps)
+			}
+			for table, want := range before {
+				if after := rowCount(t, application, table); after != want {
+					t.Fatalf("missing %s delete wrote %s rows: before=%d after=%d", tc.table, table, want, after)
+				}
+			}
+			if _, err := json.Marshal(evaluation); err != nil {
+				t.Fatalf("missing %s delete evaluation is not JSON-safe: %v", tc.table, err)
+			}
+		})
+	}
+}

@@ -54,7 +54,7 @@ export function emitJojoOutcome(endpointOrSurface, action) {
   return true;
 }
 
-const JOJO_DELETE_SURFACES = ['expenses', 'spare-parts', 'v-kh-moto'];
+const JOJO_DELETE_SURFACES = ['expenses', 'spare-parts', 'v-kh-moto', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'machinery-services'];
 
 // Runs JoJo's read-only delete preflight for the supported CRUD surfaces.
 // Any warning, or an unreachable supervisor, leaves the final choice to the user.

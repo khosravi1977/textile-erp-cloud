@@ -118,12 +118,12 @@ func insertCoachEmptyBeamReturn(t *testing.T, application *app, chelleID int64, 
 
 func TestSupervisorEmptyBeamDraftJSONFieldNames(t *testing.T) {
 	var draft supervisorEmptyBeamDraft
-	raw := `{"id":11,"editing_id":12,"beam_id":13,"warper_id":14,"description":"خروج نورد خالی آزمایشی"}`
+	raw := `{"id":11,"editing_id":12,"beam_id":13,"warper_id":14,"description":"خروج نورد خالی آزمایشی","delete":true}`
 	if err := json.Unmarshal([]byte(raw), &draft); err != nil {
 		t.Fatal(err)
 	}
 	if draft.ID != 11 || draft.EditingID != 12 || draft.BeamID != 13 || draft.WarperID != 14 ||
-		draft.Description != "خروج نورد خالی آزمایشی" {
+		draft.Description != "خروج نورد خالی آزمایشی" || !draft.Delete {
 		t.Fatalf("draft JSON fields do not match the form names: %+v", draft)
 	}
 }
@@ -956,5 +956,486 @@ func TestSupervisorEmptyBeamReportsUnknownWhenFactsUnavailable(t *testing.T) {
 				t.Fatalf("missing %s must not be reported as a field or duplicate guide: %+v", tc.table, evaluation.Findings)
 			}
 		})
+	}
+}
+
+func TestSupervisorEmptyBeamDeleteAllowsOpenExitWithoutWriting(t *testing.T) {
+	application, _, beamCode, warperName := newCoachEmptyBeamFixture(t)
+	graph := coachEmptyBeamGraph(t)
+	rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+	before := coachEmptyBeamRowCounts(t, application)
+	beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*supervisorEmptyBeamDraft)
+	}{
+		{name: "id (direct evaluate draft shape)", mutate: func(d *supervisorEmptyBeamDraft) { d.ID = rowID }},
+		{name: "editing_id (form bridge fallback)", mutate: func(d *supervisorEmptyBeamDraft) { d.EditingID = rowID }},
+		{name: "id wins over a different editing_id like the handler", mutate: func(d *supervisorEmptyBeamDraft) { d.ID, d.EditingID = rowID, rowID+500 }},
+		{name: "delete ignores create/update form fields", mutate: func(d *supervisorEmptyBeamDraft) {
+			d.ID = rowID
+			d.BeamID = 0
+			d.WarperID = -7
+			d.Description = "   "
+		}},
+	} {
+		del := supervisorEmptyBeamDraft{Delete: true}
+		tc.mutate(&del)
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, del)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: existing open empty-beam delete should be ALLOW without findings: %+v", tc.name, evaluation)
+		}
+		if evaluation.Operation != "empty_beam_out.delete" || evaluation.Surface != "empty-beam-out" ||
+			evaluation.EvaluatorID != "evaluator:coach-empty-beam" || evaluation.WorkflowID != "W-B01" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("%s: empty-beam delete metadata is not graph-grounded: %+v", tc.name, evaluation)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("%s: delete step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "delete=true") ||
+			!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "handler=emptyBeamOutByID") ||
+			!strings.Contains(evidence, fmt.Sprintf("edit_id=%d", rowID)) ||
+			!strings.Contains(evidence, "beam="+beamCode) || !strings.Contains(evidence, "warper="+warperName) {
+			t.Fatalf("%s: delete target evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "delete=true") ||
+			!strings.Contains(evidence, "beam="+beamCode) || !strings.Contains(evidence, "warper="+warperName) {
+			t.Fatalf("%s: delete beam/warper evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "returned_chelles=0") ||
+			!strings.Contains(evidence, "pending_open=true") || !strings.Contains(evidence, "other_open_exits=0") ||
+			!strings.Contains(evidence, "handler_dependency_guard=none") {
+			t.Fatalf("%s: delete dependency evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, "final_delete=user_confirmed") ||
+			!strings.Contains(evidence, "handler_final_check=emptyBeamOutByID") || !strings.Contains(evidence, "coach_deleted=false") {
+			t.Fatalf("%s: delete ready evidence=%q", tc.name, evidence)
+		}
+		for _, want := range []string{"حذف", "تأیید", "handler", "emptyBeamOutByID", "empty_beam_out", "باز"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("%s: delete summary=%q is missing %q", tc.name, evaluation.Summary, want)
+			}
+		}
+		if strings.Contains(evaluation.Summary, "WARN") || strings.Contains(evaluation.Summary, "هشدار") {
+			t.Fatalf("%s: an allowed open-exit delete must not carry warning wording: %q", tc.name, evaluation.Summary)
+		}
+		for _, rule := range []string{"E-002", "G-002", "B-001", "B-007", "PILOT-EDIT-001"} {
+			if hasCoachRule(evaluation, rule) {
+				t.Fatalf("%s: valid delete must not carry %s: %+v", tc.name, rule, evaluation.Findings)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: delete evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+
+	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("empty-beam delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if count := rowCount(t, application, "empty_beam_out"); count != 1 {
+		t.Fatalf("empty-beam delete evaluator wrote empty_beam_out rows: count=%d", count)
+	}
+}
+
+func TestSupervisorEmptyBeamDeleteGuidesMissingTarget(t *testing.T) {
+	application, _, _, _ := newCoachEmptyBeamFixture(t)
+	graph := coachEmptyBeamGraph(t)
+	before := coachEmptyBeamRowCounts(t, application)
+
+	for _, tc := range []struct {
+		name   string
+		wantID int64
+		mutate func(*supervisorEmptyBeamDraft)
+	}{
+		{name: "editing_id", wantID: 4242, mutate: func(d *supervisorEmptyBeamDraft) { d.EditingID = 4242 }},
+		{name: "id", wantID: 4243, mutate: func(d *supervisorEmptyBeamDraft) { d.ID = 4243 }},
+		{name: "both", wantID: 4244, mutate: func(d *supervisorEmptyBeamDraft) { d.ID, d.EditingID = 4244, 4244 }},
+		{name: "id wins over a different editing_id", wantID: 4245, mutate: func(d *supervisorEmptyBeamDraft) { d.ID, d.EditingID = 4245, 4246 }},
+	} {
+		del := supervisorEmptyBeamDraft{Delete: true}
+		tc.mutate(&del)
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, del)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: missing delete target status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if evaluation.Operation != "empty_beam_out.delete" {
+			t.Fatalf("%s: missing delete target operation=%q", tc.name, evaluation.Operation)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "B-001") ||
+			hasCoachRule(evaluation, "B-007") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing delete target should only guide the missing row: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "empty-beam-out" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(tc.wantID) ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", tc.wantID)) ||
+			!strings.Contains(finding.Message, "پیدا نشد") || !strings.Contains(finding.Message, "حذف") {
+			t.Fatalf("%s: missing delete target guidance=%+v", tc.name, finding)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("%s: missing delete target step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("%s: missing delete target marked a step done: %+v", tc.name, evaluation.Steps)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: missing delete target evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+
+	// A delete draft with no target id at all is guided as E-002 too: the
+	// create/update field checks never run on the delete path.
+	for name, del := range map[string]supervisorEmptyBeamDraft{
+		"delete without any id":  {Delete: true},
+		"delete with empty form": {Delete: true, BeamID: 0, WarperID: 0, Description: ""},
+	} {
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, del)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "empty_beam_out.delete" {
+			t.Fatalf("%s: status=%s op=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") || hasCoachRule(evaluation, "B-001") {
+			t.Fatalf("%s: delete without target must be one E-002 GUIDE: %+v", name, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "empty-beam-out" || finding.NextAction.Field != "id" {
+			t.Fatalf("%s: guidance=%+v", name, finding)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("%s: step states=%s: %+v", name, states, evaluation.Steps)
+		}
+	}
+	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+
+	// A missing id must win over an existing editing_id, just like
+	// emptyBeamOutByID() only ever receives the URL id; the row editing_id
+	// points at stays untouched.
+	rowID := insertCoachEmptyBeamOut(t, application, "N-JOJO-EMPTY-BEAM-MISSING-PREFERRED", "چله‌پیچ جوجو-حذف با شناسهٔ گم‌شده", "1405/10/01", 0)
+	before = coachEmptyBeamRowCounts(t, application)
+	beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+	preferred := evaluateCoachEmptyBeam(t, application, graph, supervisorEmptyBeamDraft{ID: rowID + 900, EditingID: rowID, Delete: true})
+	if preferred.GlobalStatus != "GUIDE" || preferred.Operation != "empty_beam_out.delete" {
+		t.Fatalf("missing preferred id status=%s op=%s findings=%+v", preferred.GlobalStatus, preferred.Operation, preferred.Findings)
+	}
+	finding := requireCoachEmptyBeamFinding(t, graph, preferred, "E-002")
+	if finding.ReasonCode != "NOT_FOUND" || finding.Numbers["edit_id"] != float64(rowID+900) {
+		t.Fatalf("missing preferred id guidance=%+v", finding)
+	}
+	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("missing preferred id changed the row editing_id points at: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorEmptyBeamDeleteWarnsWhenReturnedChelleDependsOnExit(t *testing.T) {
+	t.Run("matching returned chelle yields one WARN B-007 and keeps rows", func(t *testing.T) {
+		application, _, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		insertCoachEmptyBeamReturn(t, application, 501, "1405/10/02", "CH-EMPTY-BEAM-DELETE-RETURNED", beamCode, warperName)
+		before := coachEmptyBeamRowCounts(t, application)
+		beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, supervisorEmptyBeamDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "WARN" || evaluation.Operation != "empty_beam_out.delete" {
+			t.Fatalf("returned empty-beam delete status=%s op=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "G-002") ||
+			hasCoachRule(evaluation, "B-001") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("returned empty-beam delete should carry only the B-007 warning: %+v", evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "B-007")
+		if finding.Decision != "WARN" || finding.ReasonCode != "RETURNED_CHELLE_HISTORY" ||
+			finding.NextAction == nil || finding.NextAction.Tab != "empty-beam-out" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(rowID) || finding.Numbers["returned_chelles"] != 1 ||
+			finding.Numbers["other_open_exits"] != 0 ||
+			!strings.Contains(finding.Message, "برگشتی") || !strings.Contains(finding.Message, "سابقه") ||
+			!strings.Contains(finding.Message, "حذف") {
+			t.Fatalf("returned empty-beam delete warning=%+v", finding)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("returned empty-beam delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "returned_chelles=1") ||
+			!strings.Contains(evidence, "pending_open=false") || !strings.Contains(evidence, "other_open_exits=0") ||
+			!strings.Contains(evidence, "handler_dependency_guard=none") {
+			t.Fatalf("returned empty-beam delete dependency evidence=%q", evidence)
+		}
+		for _, want := range []string{"حذف", "handler", "emptyBeamOutByID", "برگشتی", "سابقه", "WARN", "B-007", "تأیید", "جوجو"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("returned empty-beam delete summary=%q is missing %q", evaluation.Summary, want)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("returned empty-beam delete evaluation is not JSON-safe: %v", err)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+		if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("empty-beam delete evaluator changed the returned target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("all matching returned chelles are counted", func(t *testing.T) {
+		application, _, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		insertCoachEmptyBeamReturn(t, application, 511, "1405/10/02", "CH-EMPTY-BEAM-DELETE-RETURNED-1", beamCode, warperName)
+		insertCoachEmptyBeamReturn(t, application, 512, "1405/10/03", "CH-EMPTY-BEAM-DELETE-RETURNED-2", beamCode, warperName)
+		before := coachEmptyBeamRowCounts(t, application)
+
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, supervisorEmptyBeamDraft{EditingID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "WARN" || evaluation.Operation != "empty_beam_out.delete" || len(evaluation.Findings) != 1 {
+			t.Fatalf("two returned chelles status=%s op=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "B-007")
+		if finding.Decision != "WARN" || finding.ReasonCode != "RETURNED_CHELLE_HISTORY" ||
+			finding.Numbers["returned_chelles"] != 2 || !strings.Contains(finding.Message, "2 چله") {
+			t.Fatalf("two returned chelles warning=%+v", finding)
+		}
+		if !strings.Contains(evaluation.Steps[2].Evidence, "returned_chelles=2") ||
+			!strings.Contains(evaluation.Steps[2].Evidence, "pending_open=false") {
+			t.Fatalf("two returned chelles dependency evidence=%q", evaluation.Steps[2].Evidence)
+		}
+		if !strings.Contains(evaluation.Summary, "2 چله") || !strings.Contains(evaluation.Summary, "B-007") {
+			t.Fatalf("two returned chelles summary=%q", evaluation.Summary)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	})
+
+	for _, tc := range []struct {
+		name         string
+		exitDate     string
+		exitChelleID int64
+		chelleID     int64
+		chelleDate   string
+		chelleBeam   string
+		chelleWarper string
+		wantChelles  int64
+	}{
+		{name: "chelle at or before chelle_id_at_exit does not count", exitDate: "1405/10/01", exitChelleID: 5000,
+			chelleID: 4000, chelleDate: "1405/10/02"},
+		{name: "chelle dated before the exit does not count", exitDate: "1405/10/05",
+			chelleID: 6000, chelleDate: "1405/10/01"},
+		{name: "chelle for another warper does not count", exitDate: "1405/10/01",
+			chelleID: 7000, chelleDate: "1405/10/02", chelleWarper: "چله‌پیچ دیگر-حذف خروج نورد خالی"},
+		{name: "chelle for another beam does not count", exitDate: "1405/10/01",
+			chelleID: 8000, chelleDate: "1405/10/02", chelleBeam: "N-JOJO-EMPTY-BEAM-DELETE-OTHER"},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			application, _, beamCode, warperName := newCoachEmptyBeamFixture(t)
+			graph := coachEmptyBeamGraph(t)
+			rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, tc.exitDate, tc.exitChelleID)
+			chelleBeam, chelleWarper := beamCode, warperName
+			if tc.chelleBeam != "" {
+				chelleBeam = tc.chelleBeam
+			}
+			if tc.chelleWarper != "" {
+				chelleWarper = tc.chelleWarper
+			}
+			insertCoachEmptyBeamReturn(t, application, tc.chelleID, tc.chelleDate, "CH-EMPTY-BEAM-DELETE-UNMATCHED-"+fmt.Sprintf("%d", tc.chelleID), chelleBeam, chelleWarper)
+			before := coachEmptyBeamRowCounts(t, application)
+			beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+			evaluation := evaluateCoachEmptyBeam(t, application, graph, supervisorEmptyBeamDraft{ID: rowID, Delete: true})
+			if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "empty_beam_out.delete" || len(evaluation.Findings) != 0 {
+				t.Fatalf("unmatched chelle should leave the delete ALLOW: %+v", evaluation)
+			}
+			if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "returned_chelles=0") ||
+				!strings.Contains(evidence, "pending_open=true") || !strings.Contains(evidence, "handler_dependency_guard=none") {
+				t.Fatalf("unmatched chelle dependency evidence=%q", evidence)
+			}
+			if hasCoachRule(evaluation, "B-007") {
+				t.Fatalf("unmatched chelle must not produce the B-007 warning: %+v", evaluation.Findings)
+			}
+			requireCoachEmptyBeamRowsUnchanged(t, application, before)
+			if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+				t.Fatalf("unmatched chelle delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+			}
+		})
+	}
+
+	t.Run("another open exit for the same beam is reported but not blocked", func(t *testing.T) {
+		application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		otherWarper := "چله‌پیچ دیگر-خروج باز هم‌نورد حذف"
+		insertCoachLookup(t, application, "chellepich", "id_chellepich", "name_chellepich", otherWarper)
+		insertCoachEmptyBeamOut(t, application, beamCode, otherWarper, "1405/10/02", 0)
+		before := coachEmptyBeamRowCounts(t, application)
+		beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+
+		del := draft
+		del.ID = rowID
+		del.Delete = true
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, del)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "empty_beam_out.delete" || len(evaluation.Findings) != 0 {
+			t.Fatalf("open delete with another open exit should be ALLOW: %+v", evaluation)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("other open exit delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "returned_chelles=0") ||
+			!strings.Contains(evidence, "pending_open=true") || !strings.Contains(evidence, "other_open_exits=1") ||
+			!strings.Contains(evidence, "handler_dependency_guard=none") {
+			t.Fatalf("other open exit delete dependency evidence=%q", evidence)
+		}
+		for _, want := range []string{"1 خروج باز دیگر", "همین نورد"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("other open exit delete summary=%q is missing %q", evaluation.Summary, want)
+			}
+		}
+		if hasCoachRule(evaluation, "B-001") || hasCoachRule(evaluation, "B-007") {
+			t.Fatalf("delete must not reuse the create duplicate-open guard as a block: %+v", evaluation.Findings)
+		}
+		requireCoachEmptyBeamRowsUnchanged(t, application, before)
+		if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("other open exit delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+}
+
+func TestSupervisorEmptyBeamDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, _, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, supervisorEmptyBeamDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "empty_beam_out.delete" {
+			t.Fatalf("closed database delete status=%s op=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "B-007") {
+			t.Fatalf("closed database delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		for _, step := range evaluation.Steps {
+			if step.State == "done" {
+				t.Fatalf("closed database delete marked an unverified step done: %+v", evaluation.Steps)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("closed database delete evaluation is not JSON-safe: %v", err)
+		}
+	})
+
+	t.Run("missing empty_beam_out table", func(t *testing.T) {
+		application, _, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		before := coachEmptyBeamRowCounts(t, application)
+		if _, err := application.exec(`DROP TABLE empty_beam_out`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, supervisorEmptyBeamDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "empty_beam_out.delete" {
+			t.Fatalf("missing empty_beam_out delete status=%s op=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" ||
+			len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "B-007") {
+			t.Fatalf("missing empty_beam_out delete guidance=%+v findings=%+v", finding, evaluation.Findings)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("missing empty_beam_out delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		tables := []string{"empty_beam_out", "chelle", "kod_navard", "chellepich"}
+		for i, table := range tables {
+			if table == "empty_beam_out" {
+				continue
+			}
+			if after := rowCount(t, application, table); after != before[i] {
+				t.Fatalf("missing empty_beam_out delete wrote %s rows: before=%d after=%d", table, before[i], after)
+			}
+		}
+	})
+
+	t.Run("missing chelle table", func(t *testing.T) {
+		application, _, beamCode, warperName := newCoachEmptyBeamFixture(t)
+		graph := coachEmptyBeamGraph(t)
+		rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+		before := coachEmptyBeamRowCounts(t, application)
+		beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+		if _, err := application.exec(`DROP TABLE chelle`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachEmptyBeam(t, application, graph, supervisorEmptyBeamDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "empty_beam_out.delete" {
+			t.Fatalf("missing chelle delete status=%s op=%q findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireCoachEmptyBeamFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" ||
+			len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "B-007") {
+			t.Fatalf("missing chelle delete guidance=%+v findings=%+v", finding, evaluation.Findings)
+		}
+		if states := coachEmptyBeamStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("missing chelle delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		tables := []string{"empty_beam_out", "chelle", "kod_navard", "chellepich"}
+		for i, table := range tables {
+			if table == "chelle" {
+				continue
+			}
+			if after := rowCount(t, application, table); after != before[i] {
+				t.Fatalf("missing chelle delete wrote %s rows: before=%d after=%d", table, before[i], after)
+			}
+		}
+		if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("missing chelle delete changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+}
+
+func TestSupervisorEmptyBeamDeleteFlagKeepsCreateAndUpdatePaths(t *testing.T) {
+	var decoded supervisorEmptyBeamDraft
+	if err := json.Unmarshal([]byte(`{"id":5,"editing_id":6,"delete":true}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.Delete || decoded.ID != 5 || decoded.EditingID != 6 {
+		t.Fatalf("empty-beam delete JSON flag did not decode: %+v", decoded)
+	}
+
+	application, draft, beamCode, warperName := newCoachEmptyBeamFixture(t)
+	graph := coachEmptyBeamGraph(t)
+	created := evaluateCoachEmptyBeam(t, application, graph, draft)
+	if created.Operation != "empty_beam_out.create" || created.GlobalStatus != "ALLOW" || len(created.Findings) != 0 {
+		t.Fatalf("create path changed: %+v", created)
+	}
+
+	rowID := insertCoachEmptyBeamOut(t, application, beamCode, warperName, "1405/10/01", 0)
+	before := coachEmptyBeamRowCounts(t, application)
+	beforeRow := coachEmptyBeamRowSnapshot(t, application, rowID)
+	edit := draft
+	edit.ID = rowID
+	updated := evaluateCoachEmptyBeam(t, application, graph, edit)
+	if updated.Operation != "empty_beam_out.update" || updated.GlobalStatus != "ALLOW" || len(updated.Findings) != 0 {
+		t.Fatalf("update path changed: %+v", updated)
+	}
+	guided := evaluateCoachEmptyBeam(t, application, graph, supervisorEmptyBeamDraft{ID: rowID})
+	if guided.Operation != "empty_beam_out.update" || guided.GlobalStatus != "GUIDE" {
+		t.Fatalf("delete=false update validation changed: %+v", guided)
+	}
+	if finding := requireCoachEmptyBeamFinding(t, graph, guided, "E-002"); finding.ReasonCode != "DRAFT_INCOMPLETE" {
+		t.Fatalf("delete=false update should still report missing fields: %+v", guided.Findings)
+	}
+	requireCoachEmptyBeamRowsUnchanged(t, application, before)
+	if afterRow := coachEmptyBeamRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("create/update checks changed the row: before=%q after=%q", beforeRow, afterRow)
 	}
 }

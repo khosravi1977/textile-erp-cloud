@@ -129,7 +129,7 @@ func coachYarnOutRowSnapshot(t *testing.T, application *app, id int64) string {
 }
 
 // requireYarnOutFindingByRule returns a finding without the graph active-rule
-// check. The missing edit target must be E-002, but graph v0.14.0 has no
+// check. The missing edit target must be E-002, but graph v0.15.0 has no
 // active_in_pilot edge from E-002 to evaluator:coach-yarn-out; adding that edge
 // belongs to the graph owner, not this evaluator+test pair.
 func requireYarnOutFindingByRule(t *testing.T, evaluation supervisorEvaluation, ruleID string) supervisorSalonNumber {
@@ -1049,6 +1049,415 @@ func TestSupervisorYarnOutReportsUnknownWhenFactsUnavailable(t *testing.T) {
 			}
 			if states := yarnOutCoachStepStates(evaluation); states != tc.wantStates {
 				t.Fatalf("steps=%s want %s", states, tc.wantStates)
+			}
+		})
+	}
+}
+
+// insertCoachYarnOutChelleReturn seeds one returned chelle row for the same
+// (warper, owner, hambaft, yarn) key warperYarnAmounts reads. This is fixture
+// setup only; the evaluator itself only reads.
+func insertCoachYarnOutChelleReturn(t *testing.T, application *app, owner, yarn, warper, hambaft string, weight float64, shom string) int64 {
+	t.Helper()
+	result, err := application.exec(`INSERT INTO chelle
+		(tarikh_chelle,shom_chelle,nakh_chelle,w_chelle,pich_chelle,mosh_chelle,hambaft_chelle,machin_chelle)
+		VALUES ('1405/10/01',?,?,?,?,?,?,'5')`, shom, yarn, weight, warper, owner, hambaft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestSupervisorYarnOutDeletePreflight(t *testing.T) {
+	t.Run("valid target via id is allowed without writing", func(t *testing.T) {
+		application, draft := newCoachYarnOutFixture(t)
+		graph := coachYarnOutGraph(t)
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+		before := yarnOutCoachRowCounts(t, application)
+		beforeRow := coachYarnOutRowSnapshot(t, application, rowID)
+
+		// A delete draft carries only the target id: create/update field checks
+		// must not run on this path.
+		evaluation := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("valid yarn-out delete should be ALLOW without findings: %+v", evaluation)
+		}
+		if evaluation.Operation != "yarn_out.delete" || evaluation.Surface != "yarn-out" ||
+			evaluation.EvaluatorID != "evaluator:coach-yarn-out" || evaluation.WorkflowID != "W-A02" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("yarn-out delete metadata is not graph-grounded: %+v", evaluation)
+		}
+		if states := yarnOutCoachStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("yarn-out delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		for _, want := range []string{
+			"delete=true", "exists=true", "nakhKhorByID", fmt.Sprintf("id=%d", rowID),
+			"old_weight=30.000", "old_owner=" + draft.OwnerMosh, "old_warper=" + draft.MoshName,
+			"old_nakh=" + draft.NakhName, "old_destination=warper",
+		} {
+			if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("yarn-out delete target evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{"delete=true", "owner=" + draft.OwnerMosh, "warper=" + draft.MoshName, "destination=warper"} {
+			if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("yarn-out delete key evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{
+			"delete=true", "weight=30.000", "sent=30.000", "returned=0.000", "remaining_sent=0.000",
+			"allows_delete=true", "warehouse_outbound_released=30.000",
+		} {
+			if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("yarn-out delete stock evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{"final_delete=user_confirmed", "handler_final_check=nakhKhorByID", "coach_deleted=false"} {
+			if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("yarn-out delete ready evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{"حذف", "تأیید", "nakhKhorByID", "چله", "موجودی"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("yarn-out delete summary=%q is missing %q", evaluation.Summary, want)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("yarn-out delete evaluation is not JSON-safe: %v", err)
+		}
+		requireYarnOutRowsUnchanged(t, application, before)
+		if afterRow := coachYarnOutRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("yarn-out delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("editing_id is the fallback target and id wins when both are set", func(t *testing.T) {
+		application, draft := newCoachYarnOutFixture(t)
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+		before := yarnOutCoachRowCounts(t, application)
+
+		fallback := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{EditingID: rowID, Delete: true})
+		if fallback.GlobalStatus != "ALLOW" || fallback.Operation != "yarn_out.delete" || len(fallback.Findings) != 0 {
+			t.Fatalf("editing_id delete fallback should be ALLOW: %+v", fallback)
+		}
+		preferred := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, EditingID: rowID + 987654, Delete: true})
+		if preferred.GlobalStatus != "ALLOW" || preferred.Operation != "yarn_out.delete" || len(preferred.Findings) != 0 {
+			t.Fatalf("id must take precedence over editing_id: %+v", preferred)
+		}
+		missingPreferred := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID + 987654, EditingID: rowID, Delete: true})
+		if missingPreferred.GlobalStatus != "GUIDE" || missingPreferred.Operation != "yarn_out.delete" {
+			t.Fatalf("missing id must win over a valid editing_id: %+v", missingPreferred)
+		}
+		finding := requireYarnOutFindingByRule(t, missingPreferred, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" ||
+			finding.NextAction == nil || finding.NextAction.Field != "id" {
+			t.Fatalf("missing preferred yarn-out id guidance=%+v", finding)
+		}
+		requireYarnOutRowsUnchanged(t, application, before)
+	})
+
+	t.Run("missing target is guided", func(t *testing.T) {
+		application, draft := newCoachYarnOutFixture(t)
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+		before := yarnOutCoachRowCounts(t, application)
+		missingID := rowID + 1000
+
+		evaluation := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: missingID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_out.delete" {
+			t.Fatalf("missing yarn-out delete target status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") ||
+			hasCoachRule(evaluation, "A-002") || hasCoachRule(evaluation, "A-004") {
+			t.Fatalf("missing yarn-out delete target should be one E-002 GUIDE: %+v", evaluation.Findings)
+		}
+		finding := requireYarnOutFindingByRule(t, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "yarn-out" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(missingID) ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", missingID)) ||
+			!strings.Contains(finding.Message, "پیدا نشد") {
+			t.Fatalf("missing yarn-out delete target guidance=%+v", finding)
+		}
+		if states := yarnOutCoachStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("missing yarn-out delete target step states=%s: %+v", states, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("missing yarn-out delete target evaluation is not JSON-safe: %v", err)
+		}
+		requireYarnOutRowsUnchanged(t, application, before)
+	})
+
+	t.Run("absent ids are guided", func(t *testing.T) {
+		application, _ := newCoachYarnOutFixture(t)
+		before := yarnOutCoachRowCounts(t, application)
+		for name, draft := range map[string]supervisorYarnOutDraft{
+			"editing_id": {EditingID: 987654, Delete: true},
+			"no id":      {Delete: true},
+		} {
+			evaluation := evaluateCoachYarnOut(t, application, draft)
+			if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_out.delete" {
+				t.Fatalf("%s: status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+			}
+			finding := requireYarnOutFindingByRule(t, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" || finding.NextAction == nil ||
+				finding.NextAction.Tab != "yarn-out" || finding.NextAction.Field != "id" {
+				t.Fatalf("%s: guidance=%+v", name, finding)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") {
+				t.Fatalf("%s: delete without target must be one E-002 GUIDE: %+v", name, evaluation.Findings)
+			}
+			if states := yarnOutCoachStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+				t.Fatalf("%s: steps=%s", name, states)
+			}
+		}
+		requireYarnOutRowsUnchanged(t, application, before)
+	})
+
+	t.Run("delete flag decodes and create/update paths are unchanged", func(t *testing.T) {
+		var decoded supervisorYarnOutDraft
+		if err := json.Unmarshal([]byte(`{"id":5,"editing_id":6,"delete":true}`), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if !decoded.Delete || decoded.ID != 5 || decoded.EditingID != 6 {
+			t.Fatalf("yarn-out delete JSON flag did not decode: %+v", decoded)
+		}
+
+		application, draft := newCoachYarnOutFixture(t)
+		before := yarnOutCoachRowCounts(t, application)
+		created := evaluateCoachYarnOut(t, application, draft)
+		if created.Operation != "yarn_out.create" || created.GlobalStatus != "ALLOW" || len(created.Findings) != 0 {
+			t.Fatalf("create path changed: %+v", created)
+		}
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+		edit := draft
+		edit.ID = rowID
+		updated := evaluateCoachYarnOut(t, application, edit)
+		if updated.Operation != "yarn_out.update" || updated.GlobalStatus != "ALLOW" || len(updated.Findings) != 0 {
+			t.Fatalf("update path changed: %+v", updated)
+		}
+		invalid := supervisorYarnOutDraft{ID: rowID}
+		guided := evaluateCoachYarnOut(t, application, invalid)
+		if guided.Operation != "yarn_out.update" || guided.GlobalStatus != "GUIDE" {
+			t.Fatalf("delete=false update validation changed: %+v", guided)
+		}
+		if finding := requireYarnOutFinding(t, guided, "A-002"); finding.ReasonCode != "DRAFT_INCOMPLETE" {
+			t.Fatalf("delete=false update should still report missing fields: %+v", guided.Findings)
+		}
+		after := yarnOutCoachRowCounts(t, application)
+		for i := range before {
+			if i == 0 {
+				// The fixture seeded exactly one nakh_khor row for the update.
+				if after[i] != before[i]+1 {
+					t.Fatalf("nakh_khor count after seeding=%d want %d", after[i], before[i]+1)
+				}
+				continue
+			}
+			if after[i] != before[i] {
+				t.Fatalf("create/update evaluations wrote rows: before=%v after=%v", before, after)
+			}
+		}
+	})
+}
+
+func TestSupervisorYarnOutDeleteMirrorsChelleGuard(t *testing.T) {
+	t.Run("registered chelle return blocks delete with A-004 numbers", func(t *testing.T) {
+		application, draft := newCoachYarnOutFixture(t)
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+		insertCoachYarnOutChelleReturn(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 10, "CH-YARN-OUT-DELETE-1")
+		before := yarnOutCoachRowCounts(t, application)
+		beforeRow := coachYarnOutRowSnapshot(t, application, rowID)
+
+		evaluation := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, Delete: true})
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "yarn_out.delete" {
+			t.Fatalf("blocked yarn-out delete status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "G-002") ||
+			hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "A-002") {
+			t.Fatalf("blocked yarn-out delete should be one plain A-004 guide: %+v", evaluation.Findings)
+		}
+		finding := requireYarnOutFinding(t, evaluation, "A-004")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "CONSUMED_BY_CHELLE" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "yarn-out" || finding.NextAction.Field != "id" {
+			t.Fatalf("blocked yarn-out delete guidance=%+v", finding)
+		}
+		for key, want := range map[string]float64{
+			"id": float64(rowID), "edit_id": float64(rowID), "delete_id": float64(rowID),
+			"weight": 30, "old_weight": 30, "sent": 30, "returned": 10,
+			"remaining_sent": 0, "shortfall": 10, "deficit": 10,
+		} {
+			if got, ok := finding.Numbers[key]; !ok || math.Abs(got-want) > 0.0001 {
+				t.Fatalf("blocked yarn-out delete numbers[%q]=%v ok=%v want %v: %+v", key, got, ok, want, finding.Numbers)
+			}
+		}
+		for _, want := range []string{"30.000", "10.000", "0.000", "چله‌های ثبت‌شده", "قابل حذف نیست"} {
+			if !strings.Contains(finding.Message, want) {
+				t.Fatalf("blocked yarn-out delete message=%q does not mention %q", finding.Message, want)
+			}
+		}
+		if states := yarnOutCoachStepStates(evaluation); states != "done,done,current,remaining" {
+			t.Fatalf("blocked yarn-out delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		for _, want := range []string{"blocked=true", "shortfall=10.000", "remaining_sent=0.000", "handler=nakhKhorByID"} {
+			if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("blocked yarn-out delete stock evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		for _, want := range []string{"409", "nakhKhorByID", "چله", "30.000", "10.000"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("blocked yarn-out delete summary=%q is missing %q", evaluation.Summary, want)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("blocked yarn-out delete evaluation is not JSON-safe: %v", err)
+		}
+		requireYarnOutRowsUnchanged(t, application, before)
+		if afterRow := coachYarnOutRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("blocked yarn-out delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+
+	t.Run("other warper outbound rows count in sent and the 0.001 tolerance is mirrored", func(t *testing.T) {
+		application, draft := newCoachYarnOutFixture(t)
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+		// Another outbound to the same warper/owner/hambaft/yarn: sent=50 and
+		// sent-weight=20, which is what the chelle returns are compared to.
+		insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 20, "warper")
+		insertCoachYarnOutChelleReturn(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 20.0009, "CH-YARN-OUT-DELETE-2")
+		before := yarnOutCoachRowCounts(t, application)
+
+		// 20 < 20.0009-0.001=19.9999 is false: inside the handler tolerance.
+		allowed := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, Delete: true})
+		if !allowed.Success || allowed.GlobalStatus != "ALLOW" || len(allowed.Findings) != 0 {
+			t.Fatalf("delete inside the handler tolerance should be ALLOW: %+v", allowed.Findings)
+		}
+		for _, want := range []string{"sent=50.000", "returned=20.001", "remaining_sent=20.000"} {
+			if evidence := allowed.Steps[2].Evidence; !strings.Contains(evidence, want) {
+				t.Fatalf("allowed delete stock evidence=%q does not contain %q", evidence, want)
+			}
+		}
+		requireYarnOutRowsUnchanged(t, application, before)
+
+		insertCoachYarnOutChelleReturn(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 0.0021, "CH-YARN-OUT-DELETE-3")
+		afterSeed := yarnOutCoachRowCounts(t, application)
+		// returned=20.003 now exceeds the remaining sent 20 by more than 0.001.
+		blocked := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, Delete: true})
+		finding := requireYarnOutFinding(t, blocked, "A-004")
+		if blocked.GlobalStatus != "GUIDE" || finding.ReasonCode != "CONSUMED_BY_CHELLE" ||
+			finding.Numbers["sent"] != 50 || finding.Numbers["weight"] != 30 ||
+			math.Abs(finding.Numbers["returned"]-20.003) > 0.0001 ||
+			math.Abs(finding.Numbers["shortfall"]-0.003) > 0.0001 {
+			t.Fatalf("delete beyond the handler tolerance should be blocked: status=%s guidance=%+v", blocked.GlobalStatus, finding)
+		}
+		requireYarnOutRowsUnchanged(t, application, afterSeed)
+	})
+
+	t.Run("other destinations and other keys do not count as sent", func(t *testing.T) {
+		application, draft := newCoachYarnOutFixture(t)
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+		// A large outbound to "other" must not inflate sent: the handler's sent
+		// query counts destination_type='warper' rows only.
+		insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 40, "other")
+		// A large outbound to a different warper must not inflate sent either.
+		insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, "چله‌پیچ دیگر حذف خروج نخ جوجو", draft.Hambaft, 50, "warper")
+		// A large outbound with a different hambaft must not inflate sent either.
+		insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, "هم‌بافت دیگر حذف خروج نخ جوجو", 60, "warper")
+		insertCoachYarnOutChelleReturn(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 10, "CH-YARN-OUT-DELETE-4")
+		before := yarnOutCoachRowCounts(t, application)
+
+		evaluation := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, Delete: true})
+		finding := requireYarnOutFinding(t, evaluation, "A-004")
+		if evaluation.GlobalStatus != "GUIDE" || finding.ReasonCode != "CONSUMED_BY_CHELLE" ||
+			finding.Numbers["sent"] != 30 || finding.Numbers["returned"] != 10 ||
+			finding.Numbers["remaining_sent"] != 0 || finding.Numbers["shortfall"] != 10 {
+			t.Fatalf("other destinations/keys must not count as sent: status=%s guidance=%+v", evaluation.GlobalStatus, finding)
+		}
+		requireYarnOutRowsUnchanged(t, application, before)
+	})
+
+	t.Run("an other-destination target still subtracts its own weight", func(t *testing.T) {
+		application, draft := newCoachYarnOutFixture(t)
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "other")
+		// sent counts warper rows only, so without another warper outbound
+		// sent=0 and sent-weight=-30, which the handler blocks (409).
+		before := yarnOutCoachRowCounts(t, application)
+		evaluation := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, Delete: true})
+		finding := requireYarnOutFinding(t, evaluation, "A-004")
+		if evaluation.GlobalStatus != "GUIDE" || finding.ReasonCode != "CONSUMED_BY_CHELLE" ||
+			finding.Numbers["sent"] != 0 || finding.Numbers["weight"] != 30 ||
+			finding.Numbers["remaining_sent"] != -30 || finding.Numbers["shortfall"] != 30 {
+			t.Fatalf("other-destination target must mirror the handler's warper-only sent sum: status=%s guidance=%+v", evaluation.GlobalStatus, finding)
+		}
+		for _, want := range []string{"old_destination=other", "destination=other"} {
+			if !strings.Contains(evaluation.Steps[0].Evidence, want) && !strings.Contains(evaluation.Steps[1].Evidence, want) {
+				t.Fatalf("other-destination delete evidence should mention %q: %+v", want, evaluation.Steps)
+			}
+		}
+		requireYarnOutRowsUnchanged(t, application, before)
+	})
+}
+
+func TestSupervisorYarnOutDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, draft := newCoachYarnOutFixture(t)
+		rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, Delete: true})
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "yarn_out.delete" {
+			t.Fatalf("closed database yarn-out delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireYarnOutFinding(t, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database yarn-out delete guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") ||
+			hasCoachRule(evaluation, "A-002") || hasCoachRule(evaluation, "A-004") {
+			t.Fatalf("closed database yarn-out delete must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if states := yarnOutCoachStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database yarn-out delete step states=%s: %+v", states, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("closed database yarn-out delete evaluation is not JSON-safe: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		table      string
+		wantStates string
+	}{
+		{table: "nakh_khor", wantStates: "current,remaining,remaining,remaining"},
+		{table: "chelle", wantStates: "done,done,current,remaining"},
+	} {
+		t.Run("missing "+tc.table, func(t *testing.T) {
+			application, draft := newCoachYarnOutFixture(t)
+			rowID := insertCoachYarnOutRow(t, application, draft.OwnerMosh, draft.NakhName, draft.MoshName, draft.Hambaft, 30, "warper")
+			if _, err := application.exec(`DROP TABLE ` + tc.table); err != nil {
+				t.Fatal(err)
+			}
+			evaluation := evaluateCoachYarnOut(t, application, supervisorYarnOutDraft{ID: rowID, Delete: true})
+			if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success || evaluation.Operation != "yarn_out.delete" {
+				t.Fatalf("missing %s yarn-out delete status=%s findings=%+v", tc.table, evaluation.GlobalStatus, evaluation.Findings)
+			}
+			finding := requireYarnOutFinding(t, evaluation, "G-002")
+			if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+				t.Fatalf("missing %s yarn-out delete guidance=%+v", tc.table, finding)
+			}
+			if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") ||
+				hasCoachRule(evaluation, "A-002") || hasCoachRule(evaluation, "A-004") {
+				t.Fatalf("missing %s yarn-out delete must be UNKNOWN G-002 only: %+v", tc.table, evaluation.Findings)
+			}
+			if states := yarnOutCoachStepStates(evaluation); states != tc.wantStates {
+				t.Fatalf("missing %s yarn-out delete step states=%s want=%s: %+v", tc.table, states, tc.wantStates, evaluation.Steps)
+			}
+			if _, err := json.Marshal(evaluation); err != nil {
+				t.Fatalf("missing %s yarn-out delete evaluation is not JSON-safe: %v", tc.table, err)
 			}
 		})
 	}

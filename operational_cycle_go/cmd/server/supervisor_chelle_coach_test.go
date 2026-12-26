@@ -128,7 +128,7 @@ func TestSupervisorChelleIsReadOnlyGraphGrounded(t *testing.T) {
 	before := []int{rowCount(t, application, "chelle"), rowCount(t, application, "empty_beam_out"), rowCount(t, application, "nakh_khor")}
 	record, evaluation := postSupervisorEvaluate(t, mux, token, "chelle", draft)
 	requireCoachStatus(t, record, evaluation, "ALLOW")
-	if evaluation.GraphVersion != "0.14.0" || evaluation.EvaluatorID != "evaluator:coach-chel" ||
+	if evaluation.GraphVersion != "0.15.0" || evaluation.EvaluatorID != "evaluator:coach-chel" ||
 		evaluation.WorkflowID != "W-B02" || evaluation.Mode != "coach-readonly" ||
 		evaluation.RuleSetVersion != "jojo-coach-0.1.0" {
 		t.Fatalf("graph metadata missing: %+v", evaluation)
