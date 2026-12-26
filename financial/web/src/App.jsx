@@ -4285,6 +4285,15 @@ function InvoicePage({ finance, setFinance }) {
 
   const removePayment = id => setPayments(prev => prev.filter(p => p.id !== id));
 
+  const fillRemainingAmount = () => {
+    if (!(remaining > 0)) return;
+    const target = payments.find(p => !['barter_yarn', 'barter_fabric'].includes(p.type) && Number(p.amount || 0) === 0);
+    const line = target || newPaymentLine('credit');
+    const amount = String(remaining);
+    setPayments(prev => target ? prev.map(p => p.id === target.id ? { ...p, amount } : p) : [...prev, { ...line, amount }]);
+    window.setTimeout(() => document.getElementById(`settlement-amount-${line.id}`)?.focus(), 0);
+  };
+
   const editInvoice = invoice => {
 
     setManualMode(Boolean(invoice.sourceType === 'manual' || !invoice.operationalId));
@@ -4755,7 +4764,9 @@ function InvoicePage({ finance, setFinance }) {
 
               <Field label="جمع تعیین تکلیف" value={`${money(paid)} ریال`} tone={paid === total ? 'text-emerald-300' : 'text-amber-300'} />
 
-              <Field label="مانده تعيين نشده" value={`${money(remaining)} ریال`} tone={remaining === 0 ? 'text-emerald-300' : 'text-red-300'} />
+              <button type="button" onClick={fillRemainingAmount} disabled={!(remaining > 0)} title={remaining > 0 ? 'پرکردن مبلغ ردیف تسویه با مانده تعیین‌نشده' : 'مانده‌ای برای پرکردن نیست'} className="w-full rounded-md text-right transition hover:ring-2 hover:ring-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-default disabled:hover:ring-0">
+                <Field label="مانده تعيين نشده" value={`${money(remaining)} ریال`} tone={remaining === 0 ? 'text-emerald-300' : 'text-red-300'} />
+              </button>
 
             </div>
 
@@ -4886,7 +4897,7 @@ function PaymentLine({ payment, accounts, yarnItems, fabricItems, onChange, onRe
 
         <SelectInput value={payment.type} onChange={e => onChange({ type: e.target.value, amount: '', itemName: '', quantity: '', unitPrice: '' })}>{paymentTypes.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</SelectInput>
 
-        <TextInput type="number" placeholder="مبلغ" value={payment.amount} onChange={e => onChange({ amount: e.target.value })} readOnly={isBarterYarn || isBarterFabric} />
+        <TextInput id={`settlement-amount-${payment.id}`} type="number" placeholder="مبلغ" value={payment.amount} onChange={e => onChange({ amount: e.target.value })} readOnly={isBarterYarn || isBarterFabric} />
 
         {isCash && <SelectInput value={payment.accountId} onChange={e => onChange({ accountId: e.target.value })}><option value="">محل واريز</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</SelectInput>}
 
