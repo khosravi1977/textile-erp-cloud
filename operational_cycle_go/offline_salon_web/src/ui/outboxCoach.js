@@ -1,0 +1,145 @@
+/* Read-only local Outbox/sync coach (JoJo).
+ *
+ * Pure and deterministic: this module only turns the local `outboxCounts()`
+ * snapshot plus connectivity/reference-snapshot flags into Persian guidance.
+ * It never reads the database, never calls the sync engine and never submits,
+ * retries or mutates anything. Missing counts stay UNKNOWN instead of zero,
+ * and nothing here claims to know the live server state. */
+import { faInt } from './format.js';
+
+export const COACH_STATE_KEYS = Object.freeze(['pending', 'sending', 'rejected', 'synced']);
+export const UNKNOWN_LABEL = 'نامعلوم';
+export const UNKNOWN_LABEL_EN = 'UNKNOWN';
+
+export const COACH_STATE_LABELS = Object.freeze({
+  pending: 'در انتظار ارسال',
+  sending: 'در حال ارسال',
+  rejected: 'ردشده',
+  synced: 'همگام‌شده',
+});
+
+/* What each local state actually proves (and what it does not). */
+export const COACH_STATE_GUIDANCE = Object.freeze({
+  pending: 'فقط در صف محلی این دستگاه است؛ سرور هنوز آن را نپذیرفته است.',
+  sending: 'فقط شاهد تلاش برای ارسال است؛ تا رسید/وضعیت synced ثبت نشود پذیرفته‌شده نیست.',
+  rejected: 'سرور نپذیرفته است؛ باید بررسی، اصلاح و دوباره ارسال شود — موفقیت نیست.',
+  synced: 'فقط وقتی پذیرفته‌شده است که رسید/وضعیت synced برای همان ردیف ثبت شده باشد؛ وضعیت زندهٔ سرور نیست.',
+});
+
+/* Standing safety rules shared by the panel and its unit tests. */
+export const OUTBOX_COACH_RULES = Object.freeze(
+  [
+    { key: 'queued-not-accepted', text: 'در انتظار ارسال و در حال ارسال فقط شاهد صف محلی‌اند، نه پذیرش سرور.' },
+    { key: 'rejected-not-success', text: 'ردشده موفقیت نیست؛ باید در «بازبینی ردشده‌ها» بررسی، اصلاح و دوباره ارسال شود.' },
+    { key: 'synced-requires-receipt', text: 'همگام‌شده فقط با وجود رسید/وضعیت synced برای همان ردیف پذیرفته‌شده حساب می‌شود.' },
+    { key: 'offline-stale-not-success', text: 'نبود اتصال یا کهنه بودن اطلاعات مرجع، صفر بودن شمارنده یا موفقیت محسوب نمی‌شود.' },
+    { key: 'reservations-not-released', text: 'توقف یا بستن نشست (pause/close_all) رزرو پود یا بازهٔ کد آفلاین را آزاد نمی‌کند (O-007/O-009).' },
+    { key: 'read-only', text: 'این پنل فقط خواندنی است؛ هیچ تلاش مجدد، ارسال یا تغییری را خودکار انجام نمی‌دهد.' },
+    { key: 'local-not-live', text: 'این شمارش‌ها از حافظهٔ محلی همین دستگاه است و وضعیت زندهٔ سرور را نشان نمی‌دهد.' },
+  ].map((rule) => Object.freeze(rule))
+);
+
+function toCount(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const count = Number(value);
+  if (!Number.isFinite(count) || count < 0) return null;
+  return Math.trunc(count);
+}
+
+/* Normalizes a local outboxCounts() result. A missing, null, negative or
+ * non-finite value stays null (= UNKNOWN); it is never coerced to zero. */
+export function normalizeCoachCounts(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const counts = {};
+  for (const key of COACH_STATE_KEYS) counts[key] = toCount(source[key]);
+  const missing = COACH_STATE_KEYS.filter((key) => counts[key] === null);
+  const complete = missing.length === 0;
+  const total = complete ? COACH_STATE_KEYS.reduce((sum, key) => sum + counts[key], 0) : null;
+  return { counts, missing, complete, total };
+}
+
+/* Mirrors the shell notice's staleness rule for an existing snapshot object.
+ * No snapshot object means "not known to be stale" (never "fresh"). */
+export function isReferenceSnapshotStale(snapshot, now = Date.now(), staleMs = 600000) {
+  if (!snapshot) return false;
+  const loadedAt = String(snapshot.snapshotLoadedAt || snapshot.snapshot_loaded_at || '');
+  const loadedMs = loadedAt ? Date.parse(loadedAt) : NaN;
+  const limit = Number(staleMs) > 0 ? Number(staleMs) : 600000;
+  return !Number.isFinite(loadedMs) || now - loadedMs > limit;
+}
+
+/* Builds the deterministic, read-only guidance model.
+ *
+ * input.counts        local outboxCounts() result (or null when unreadable)
+ * input.online        true/false connectivity; anything else is "unknown"
+ * input.snapshotStale reference snapshot is missing/stale (see helper above) */
+export function buildOutboxCoach({ counts = null, online = null, snapshotStale = false } = {}) {
+  const normalized = normalizeCoachCounts(counts);
+  const { pending, sending, rejected, synced } = normalized.counts;
+  const offline = online === false;
+  const stale = snapshotStale === true;
+  const incomplete = !normalized.complete;
+
+  const messages = [];
+  const push = (key, tone, text) => messages.push({ key, tone, text });
+
+  if (incomplete) {
+    push('counts-unavailable', 'warn', 'شمارش محلی کامل خوانده نشد؛ مقدار نامعلوم را صفر یا موفقیت فرض نکنید.');
+  }
+  if (rejected > 0) {
+    push('rejected', 'danger', `${faInt(rejected)} ردیف ردشده نیاز به بررسی، اصلاح و ارسال مجدد دارد؛ این موارد موفقیت نیستند.`);
+  }
+  if (sending > 0) {
+    push('sending', 'info', `${faInt(sending)} ردیف در حال ارسال است؛ فقط شاهد تلاش ارسال است، نه پذیرش سرور.`);
+  }
+  if (pending > 0) {
+    push('pending', 'info', `${faInt(pending)} ردیف در انتظار ارسال است؛ فقط در صف محلی است و هنوز سرور نپذیرفته است.`);
+  }
+  if (synced > 0) {
+    push('synced', 'info', `${faInt(synced)} ردیف نشانهٔ محلی synced/رسید دارد؛ پذیرش فقط بر پایهٔ همین نشانه برای همان ردیف‌هاست، نه مشاهدهٔ زندهٔ سرور.`);
+  }
+  if (offline) {
+    push('offline', 'warn', 'آفلاین هستید؛ این شمارش فقط محلی است و نبود اتصال به معنای تحویل یا پذیرش در سرور نیست.');
+  }
+  if (stale) {
+    push('snapshot-stale', 'warn', 'اطلاعات مرجع قدیمی است؛ صفر بودن شمارنده یا نبود خطا به معنای موفقیت سرور نیست.');
+  }
+  if (normalized.complete && normalized.total === 0) {
+    push('empty', 'info', 'شمارنده‌های محلی همگی صفرند؛ این فقط وضعیت حافظهٔ محلی است و موفقیت یا وضعیت سرور را ثابت نمی‌کند.');
+  }
+
+  let tone = 'info';
+  if (rejected > 0) tone = 'danger';
+  else if (incomplete || pending > 0 || sending > 0 || offline || stale) tone = 'warn';
+  else if (normalized.complete && normalized.total === 0) tone = 'idle';
+
+  const states = COACH_STATE_KEYS.map((key) => {
+    const count = normalized.counts[key];
+    const known = count !== null;
+    return {
+      key,
+      label: COACH_STATE_LABELS[key],
+      count,
+      known,
+      display: known ? faInt(count) : UNKNOWN_LABEL,
+      guidance: COACH_STATE_GUIDANCE[key],
+    };
+  });
+
+  return {
+    kind: 'outbox-coach',
+    readOnly: true,
+    liveServerState: false,
+    tone,
+    complete: normalized.complete,
+    counts: { ...normalized.counts },
+    total: normalized.total,
+    missing: [...normalized.missing],
+    states,
+    messages,
+    rules: OUTBOX_COACH_RULES,
+  };
+}
+
+export default { buildOutboxCoach, normalizeCoachCounts, isReferenceSnapshotStale, OUTBOX_COACH_RULES };
