@@ -66,7 +66,7 @@ const MEMORY_KEY = 'jojo-coach-memory-v1';
 
 function readEvaluationMemory(tab) {
   try {
-    const all = JSON.parse(window.sessionStorage.getItem(MEMORY_KEY) || '{}');
+    const all = JSON.parse(window.localStorage.getItem(MEMORY_KEY) || '{}');
     return all[tab] || null;
   } catch {
     return null;
@@ -81,11 +81,11 @@ function rememberEvaluation(tab, evaluation) {
     as_of: evaluation.as_of || '',
   };
   try {
-    const all = JSON.parse(window.sessionStorage.getItem(MEMORY_KEY) || '{}');
+    const all = JSON.parse(window.localStorage.getItem(MEMORY_KEY) || '{}');
     all[tab] = memory;
-    window.sessionStorage.setItem(MEMORY_KEY, JSON.stringify(all));
+    window.localStorage.setItem(MEMORY_KEY, JSON.stringify(all));
   } catch {
-    // Session storage may be unavailable in privacy mode; live evaluation still works.
+    // Browser storage may be unavailable in privacy mode; live evaluation still works.
   }
   return memory;
 }
@@ -132,12 +132,23 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const [evaluationState, setEvaluationState] = useState({ loading: false, evaluation: null, error: '' });
   const [guideRetry, setGuideRetry] = useState(0);
   const [memory, setMemory] = useState(null);
+  const [question, setQuestion] = useState('');
+  const [searchState, setSearchState] = useState({ loading: false, results: null, error: '' });
   const closeRef = useRef(null);
   const openerRef = useRef(null);
+  const searchSeqRef = useRef(0);
   const evaluationSurface = liveSurfaceForTab(tab);
   const contextKey = context && context.surface === evaluationSurface ? JSON.stringify(context) : '';
 
   useEffect(() => { setMemory(readEvaluationMemory(tab)); }, [tab]);
+
+  useEffect(() => {
+    searchSeqRef.current += 1;
+    setQuestion('');
+    setSearchState({ loading: false, results: null, error: '' });
+  }, [tab]);
+
+  useEffect(() => () => { searchSeqRef.current += 1; }, []);
 
   useEffect(() => {
     setOpen(false);
@@ -229,6 +240,28 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
     onNavigate(nextAction.tab);
   }
 
+  function submitQuestion(event) {
+    if (event) event.preventDefault();
+    const asked = question.trim();
+    if (!asked || searchState.loading) return;
+    searchSeqRef.current += 1;
+    const seq = searchSeqRef.current;
+    setSearchState({ loading: true, results: null, error: '' });
+    api(`/operational-supervisor/page-guide?q=${encodeURIComponent(asked)}`)
+      .then((response) => {
+        if (seq !== searchSeqRef.current) return;
+        if (!response || !Array.isArray(response.matches)) {
+          setSearchState({ loading: false, results: null, error: 'پاسخ دانشنامه کامل نیست.' });
+          return;
+        }
+        setSearchState({ loading: false, results: response.matches.slice(0, 8), error: '' });
+      })
+      .catch((err) => {
+        if (seq !== searchSeqRef.current) return;
+        setSearchState({ loading: false, results: null, error: errorMessage(err, 'امکان جستجو در دانشنامه وجود ندارد.') });
+      });
+  }
+
   return (
     <>
       <button
@@ -295,7 +328,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
                   )}
                   {!evaluation && !evaluationState.loading && !evaluationState.error && memory && (
                     <p className="jojo-footnote">
-                      آخرین ارزیابی این سطح در این نشست: {STATUS_LABELS[memory.status] || 'نامعلوم'} · {memory.workflow_id || '—'} · {formatAsOf(memory.as_of) || 'زمان نامعلوم'}
+                      آخرین ارزیابی این سطح در حافظهٔ این مرورگر: {STATUS_LABELS[memory.status] || 'نامعلوم'} · {memory.workflow_id || '—'} · {formatAsOf(memory.as_of) || 'زمان نامعلوم'}
                     </p>
                   )}
                 </section>
@@ -352,6 +385,42 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
                   </ul>
                 </details>
               )}
+
+              <section className="jojo-guide-section" aria-label="پرسش از دانشنامه">
+                <h3>پرسش از دانشنامه</h3>
+                <p className="jojo-footnote">پرسش خود را دربارهٔ فرایندها و قواعد عملیات بنویسید؛ نتایج از دانشنامهٔ راهنما می‌آید، نه از وضعیت زندهٔ اسناد.</p>
+                <form
+                  aria-label="پرسش از دانشنامه"
+                  onSubmit={submitQuestion}
+                  style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}
+                >
+                  <input
+                    type="search"
+                    value={question}
+                    onChange={(event) => setQuestion(event.target.value)}
+                    placeholder="مثلاً: ثبت طاقه چه پیش‌نیازهایی دارد؟"
+                    aria-label="پرسش از دانشنامه"
+                    style={{ flex: '1 1 14rem', minWidth: 0 }}
+                  />
+                  <button type="submit" disabled={searchState.loading || !question.trim()}>پرسش</button>
+                </form>
+                {searchState.loading && <p role="status">در حال جستجو در دانشنامه…</p>}
+                {searchState.error && <p role="status">جستجو در دانشنامه انجام نشد: {searchState.error}</p>}
+                {searchState.results && searchState.results.length === 0 && (
+                  <p role="status">در دانشنامه نتیجه‌ای برای این پرسش پیدا نشد.</p>
+                )}
+                {searchState.results && searchState.results.length > 0 && (
+                  <ul aria-label="نتایج دانشنامه">
+                    {searchState.results.map((match, index) => (
+                      <li key={`${match.id || 'match'}-${index}`}>
+                        <strong>{match.label_fa}</strong>
+                        <small style={{ marginInlineStart: '0.4rem' }}>{match.type}</small>
+                        <p style={{ margin: '0.2rem 0 0' }}>{match.summary_fa}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
 
               {actionAllowed && (
                 <button type="button" className="jojo-action" onClick={goNext}>
