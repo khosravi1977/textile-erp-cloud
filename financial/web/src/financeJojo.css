@@ -226,6 +226,16 @@
 .jojo-fab { animation: none; }
 .jojo-avatar-chip { animation: jojo-bob 4s ease-in-out infinite; }
 .jojo-team-ask { border: 1px solid #2a415b; border-radius: 0.85rem; padding: 0.8rem; background: rgba(12, 29, 48, 0.72); }
+.jojo-control-panel { border: 1px solid #2a415b; border-radius: 0.85rem; padding: 0.8rem; background: rgba(12, 29, 48, 0.72); }
+.jojo-control-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.jojo-control-heading h3 { margin: 0; }
+.jojo-control-status { margin: 0.65rem 0 0.45rem; border: 1px solid #365775; border-radius: 0.6rem; padding: 0.5rem 0.65rem; font-weight: 700; }
+.jojo-control-clear { border-color: #3d6f55; background: #123d31; color: #c6f4de; }
+.jojo-control-warning { border-color: #806532; background: #3a2f1b; color: #ffe4ad; }
+.jojo-control-critical { border-color: #8c3545; background: #3c1d29; color: #ffd6dd; }
+.jojo-control-unknown { border-color: #365775; background: #112b43; color: #d7e9ff; }
+.jojo-control-meta { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; color: #a9c0dc; font-size: 0.74rem; }
+.jojo-suggestion:disabled { cursor: wait; opacity: 0.55; }
 .jojo-team-intro { margin: 0.35rem 0 0.55rem; }
 .jojo-team-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.55rem 0 0.7rem; }
 .jojo-team-chip { border: 1px solid #35546e; border-radius: 999px; padding: 0.16rem 0.5rem; background: #122e47; color: #d4e5ff; font-size: 0.72rem; }

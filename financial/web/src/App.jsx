@@ -1768,6 +1768,7 @@ export default function App() {
         page={allowedPageIds.includes(currentPage) ? currentPage : null}
         allowedPageIds={allowedPageIds}
         api={apiJSON}
+        revision={workspaceStatus.revision}
         onNavigate={(nextPage) => { if (allowedPageIds.includes(nextPage)) setCurrentPage(nextPage); }}
       />
       <FinanceCalculatorShortcut />
@@ -6679,7 +6680,6 @@ function ErrorBox({ message }) {
   return <div className="rounded-md border border-red-800 bg-red-950 p-3 text-sm text-red-200">{message}</div>;
 
 }
-
 
 
 
