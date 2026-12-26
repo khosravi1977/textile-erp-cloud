@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -81,6 +82,39 @@ func requireCoachMiscMovementFinding(t *testing.T, graph *supervisorgraph.Graph,
 func evaluateCoachMiscMovement(t *testing.T, application *app, graph *supervisorgraph.Graph, draft supervisorMiscMovementDraft) supervisorEvaluation {
 	t.Helper()
 	return application.evaluateSupervisorMiscMovement(graph, draft)
+}
+
+// insertCoachMiscMovementRow seeds one existing v_kh_moto row so the edit-draft
+// tests have a real target for the UPDATE branch of vKhMoto(). This is test
+// fixture setup only; the evaluator itself only reads.
+func insertCoachMiscMovementRow(t *testing.T, application *app) int64 {
+	t.Helper()
+	result, err := application.exec(`INSERT INTO v_kh_moto
+		(tarikh_v_kh_moto, operation_type, name_kala, shomare_kala, from_location, to_location, person, status, tozih_v_kh_moto, tarikh_bazgasht)
+		VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		"1405/09/01", "vorud", "کالای قبلی جوجو", "JOJO-MISC-OLD", "", "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// coachMiscMovementRowSnapshot returns every column vKhMoto() writes for one
+// row so the edit tests can prove the evaluator left the target untouched.
+func coachMiscMovementRowSnapshot(t *testing.T, application *app, id int64) string {
+	t.Helper()
+	var tarikh, operationType, nameKala, shomareKala, fromLocation, toLocation, person, status, tozih, tarikhBazgasht string
+	err := application.queryRow(`SELECT COALESCE(tarikh_v_kh_moto,''), COALESCE(operation_type,''), COALESCE(name_kala,''), COALESCE(shomare_kala,''),
+		COALESCE(from_location,''), COALESCE(to_location,''), COALESCE(person,''), COALESCE(status,''), COALESCE(tozih_v_kh_moto,''), COALESCE(tarikh_bazgasht,'')
+		FROM v_kh_moto WHERE id=?`, id).Scan(&tarikh, &operationType, &nameKala, &shomareKala, &fromLocation, &toLocation, &person, &status, &tozih, &tarikhBazgasht)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join([]string{tarikh, operationType, nameKala, shomareKala, fromLocation, toLocation, person, status, tozih, tarikhBazgasht}, "|")
 }
 
 func TestSupervisorMiscMovementDraftJSONFieldNames(t *testing.T) {
@@ -440,64 +474,280 @@ func TestSupervisorMiscMovementGuidesMissingAndInvalidFields(t *testing.T) {
 	requireCoachMiscMovementRowsUnchanged(t, application, before)
 }
 
-func TestSupervisorMiscMovementTreatsEditingAsUnknown(t *testing.T) {
+func TestSupervisorMiscMovementEditAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, draft := newCoachMiscMovementFixture(t)
+	graph := coachMiscMovementGraph(t)
+	rowID := insertCoachMiscMovementRow(t, application)
+	before := coachMiscMovementRowCounts(t, application)
+	beforeRow := coachMiscMovementRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*supervisorMiscMovementDraft)
+	}{
+		{name: "id (direct evaluate draft shape)", mutate: func(d *supervisorMiscMovementDraft) { d.ID = rowID }},
+		{name: "editing_id (form bridge fallback)", mutate: func(d *supervisorMiscMovementDraft) { d.EditingID = rowID }},
+		{name: "id wins over a different editing_id like the handler", mutate: func(d *supervisorMiscMovementDraft) { d.ID, d.EditingID = rowID, rowID+500 }},
+	} {
+		edit := draft
+		tc.mutate(&edit)
+		evaluation := evaluateCoachMiscMovement(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: existing misc-movement edit should be ALLOW without findings: %+v", tc.name, evaluation)
+		}
+		if evaluation.Operation != "misc_movement.update" || evaluation.Surface != "v-kh-moto" ||
+			evaluation.EvaluatorID != "evaluator:coach-misc-movement" || evaluation.WorkflowID != "W-S02" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("%s: misc-movement edit metadata is not graph-grounded: %+v", tc.name, evaluation)
+		}
+		if states := coachMiscMovementStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("%s: edit step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, fmt.Sprintf("edit_id=%d", rowID)) ||
+			!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, "name_kala=") ||
+			!strings.Contains(evidence, "tarikh=1405/10/12") || !strings.Contains(evidence, "operation_type=khoroj") {
+			t.Fatalf("%s: draft_fields evidence should carry the verified edit target and validated fields: %q", tc.name, evidence)
+		}
+		if hasCoachRule(evaluation, "PILOT-EDIT-001") || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "G-002") {
+			t.Fatalf("%s: valid edit must not carry edit-unsupported, field or unknown guidance: %+v", tc.name, evaluation.Findings)
+		}
+	}
+
+	// The optional fields stay optional for an edit, exactly as for a create.
+	optional := draft
+	optional.EditingID = rowID
+	optional.Tarikh = "   "
+	optional.FromLocation = ""
+	optional.ToLocation = ""
+	optional.Person = ""
+	optional.Status = ""
+	optional.Tozih = ""
+	optional.TarikhBazgasht = ""
+	evaluation := evaluateCoachMiscMovement(t, application, graph, optional)
+	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("valid edit without optional fields should be ALLOW: %+v", evaluation)
+	}
+	if states := coachMiscMovementStepStates(evaluation); states != "done,done,done,current" {
+		t.Fatalf("optional edit draft step states=%s: %+v", states, evaluation.Steps)
+	}
+	if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "empty->today(") {
+		t.Fatalf("edit draft_fields evidence should show the defaulted tarikh: %q", evidence)
+	}
+	for _, evidence := range []string{evaluation.Steps[1].Evidence, evaluation.Steps[2].Evidence} {
+		if !strings.Contains(evidence, "not_set") {
+			t.Fatalf("edit evidence for blank optional fields should say not_set: %q", evidence)
+		}
+	}
+
+	requireCoachMiscMovementRowsUnchanged(t, application, before)
+	if afterRow := coachMiscMovementRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("misc-movement evaluator changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if count := rowCount(t, application, "v_kh_moto"); count != 1 {
+		t.Fatalf("misc-movement evaluator wrote v_kh_moto rows during edit: count=%d", count)
+	}
+}
+
+func TestSupervisorMiscMovementEditGuidesMissingRecord(t *testing.T) {
 	application, draft := newCoachMiscMovementFixture(t)
 	graph := coachMiscMovementGraph(t)
 	before := coachMiscMovementRowCounts(t, application)
 
 	for _, tc := range []struct {
 		name   string
+		wantID int64
 		mutate func(*supervisorMiscMovementDraft)
 	}{
-		{name: "id", mutate: func(d *supervisorMiscMovementDraft) { d.ID = 42 }},
-		{name: "editing_id", mutate: func(d *supervisorMiscMovementDraft) { d.EditingID = 43 }},
+		{name: "editing_id", wantID: 4242, mutate: func(d *supervisorMiscMovementDraft) { d.EditingID = 4242 }},
+		{name: "id", wantID: 4243, mutate: func(d *supervisorMiscMovementDraft) { d.ID = 4243 }},
+		{name: "both", wantID: 4244, mutate: func(d *supervisorMiscMovementDraft) { d.ID, d.EditingID = 4244, 4244 }},
+		{name: "id wins over a different editing_id", wantID: 4245, mutate: func(d *supervisorMiscMovementDraft) { d.ID, d.EditingID = 4245, 4246 }},
 	} {
-		editing := draft
-		tc.mutate(&editing)
-		evaluation := evaluateCoachMiscMovement(t, application, graph, editing)
-		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
-			t.Fatalf("%s: edit draft status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		edit := draft
+		tc.mutate(&edit)
+		evaluation := evaluateCoachMiscMovement(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: missing edit target status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
 		}
-		finding := requireCoachMiscMovementFinding(t, graph, evaluation, "PILOT-EDIT-001")
-		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "EDIT_NOT_SUPPORTED" {
-			t.Fatalf("%s: edit guidance=%+v", tc.name, finding)
+		if evaluation.Operation != "misc_movement.update" {
+			t.Fatalf("%s: missing edit target operation=%q", tc.name, evaluation.Operation)
 		}
-		if !strings.Contains(finding.Message, "ویرایش") || !strings.Contains(finding.Message, "جدید") {
-			t.Fatalf("%s: edit message should explain this is only for a new movement: %q", tc.name, finding.Message)
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing edit target should only guide the missing row: %+v", tc.name, evaluation.Findings)
 		}
-		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "G-002") {
-			t.Fatalf("%s: editing must not fall through to new-record guidance: %+v", tc.name, evaluation.Findings)
+		finding := requireCoachMiscMovementFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "MISC_MOVEMENT_NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "v-kh-moto" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(tc.wantID) ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", tc.wantID)) ||
+			!strings.Contains(finding.Message, "پیدا نشد") {
+			t.Fatalf("%s: missing edit target guidance=%+v", tc.name, finding)
 		}
 		if states := coachMiscMovementStepStates(evaluation); states != "current,remaining,remaining,remaining" {
-			t.Fatalf("%s: edit step states=%s: %+v", tc.name, states, evaluation.Steps)
+			t.Fatalf("%s: missing edit target step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+	}
+
+	// An edit draft with an empty form is still checked against the row it
+	// names: the missing row is guided as E-002, not the old blanket
+	// PILOT-EDIT-001 UNKNOWN.
+	emptyEdit := supervisorMiscMovementDraft{EditingID: 7}
+	evaluation := evaluateCoachMiscMovement(t, application, graph, emptyEdit)
+	if evaluation.GlobalStatus != "GUIDE" || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+		t.Fatalf("empty editing draft should guide the missing row, not PILOT-EDIT-001: %+v", evaluation)
+	}
+	finding := requireCoachMiscMovementFinding(t, graph, evaluation, "E-002")
+	if finding.ReasonCode != "MISC_MOVEMENT_NOT_FOUND" {
+		t.Fatalf("empty editing draft guidance=%+v", finding)
+	}
+	requireCoachMiscMovementRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorMiscMovementEditUsesCreateFieldRules(t *testing.T) {
+	application, draft := newCoachMiscMovementFixture(t)
+	graph := coachMiscMovementGraph(t)
+	rowID := insertCoachMiscMovementRow(t, application)
+	before := coachMiscMovementRowCounts(t, application)
+	beforeRow := coachMiscMovementRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name       string
+		reason     string
+		field      string
+		wantStates string
+		mutate     func(*supervisorMiscMovementDraft)
+	}{
+		{name: "missing name_kala", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.NameKala = "   " }},
+		{name: "missing shomare_kala", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.ShomareKala = "\t" }},
+		{name: "missing operation_type", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.OperationType = " " }},
+		{name: "invalid operation_type", reason: "INVALID_OPERATION_TYPE", field: "operation_type", wantStates: "done,current,remaining,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.OperationType = "bogus" }},
+		{name: "invalid from_location", reason: "INVALID_FROM_LOCATION", field: "from_location", wantStates: "done,current,remaining,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.FromLocation = "بندر نامعتبر" }},
+		{name: "invalid to_location", reason: "INVALID_TO_LOCATION", field: "to_location", wantStates: "done,current,remaining,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.ToLocation = "بندر نامعتبر" }},
+		{name: "invalid status", reason: "INVALID_STATUS", field: "status", wantStates: "done,done,current,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.Status = "گم‌شده" }},
+		{name: "invalid tarikh", reason: "INVALID_TARIKH", field: "tarikh", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.Tarikh = "not-a-date" }},
+		{name: "invalid tarikh_bazgasht", reason: "INVALID_TARIKH_BAZGASHT", field: "tarikh_bazgasht", wantStates: "done,done,current,remaining",
+			mutate: func(d *supervisorMiscMovementDraft) { d.TarikhBazgasht = "1405/13/40" }},
+	} {
+		edit := draft
+		edit.EditingID = rowID
+		tc.mutate(&edit)
+		evaluation := evaluateCoachMiscMovement(t, application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: invalid edit field status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if evaluation.Operation != "misc_movement.update" {
+			t.Fatalf("%s: invalid edit field operation=%q", tc.name, evaluation.Operation)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: invalid edit field should be plain E-002 field guidance: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachMiscMovementFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != tc.reason ||
+			finding.NextAction == nil || finding.NextAction.Tab != "v-kh-moto" || finding.NextAction.Field != tc.field {
+			t.Fatalf("%s: invalid edit field guidance=%+v", tc.name, finding)
+		}
+		if states := coachMiscMovementStepStates(evaluation); states != tc.wantStates {
+			t.Fatalf("%s: invalid edit field step states=%s want=%s: %+v", tc.name, states, tc.wantStates, evaluation.Steps)
+		}
+	}
+
+	// Missing fields still win over other invalid fields on an edit, as on create.
+	both := draft
+	both.ID = rowID
+	both.NameKala = ""
+	both.OperationType = "bogus"
+	both.Tarikh = "not-a-date"
+	evaluation := evaluateCoachMiscMovement(t, application, graph, both)
+	finding := requireCoachMiscMovementFinding(t, graph, evaluation, "E-002")
+	if finding.ReasonCode != "DRAFT_INCOMPLETE" || !strings.Contains(finding.Message, "نام کالا") {
+		t.Fatalf("edit missing name should be reported before invalid type/date: %+v", finding)
+	}
+	requireCoachMiscMovementRowsUnchanged(t, application, before)
+	if afterRow := coachMiscMovementRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("invalid edit evaluation changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorMiscMovementEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, draft := newCoachMiscMovementFixture(t)
+		graph := coachMiscMovementGraph(t)
+		rowID := insertCoachMiscMovementRow(t, application)
+		edit := draft
+		edit.EditingID = rowID
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachMiscMovement(t, application, graph, edit)
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("closed database edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachMiscMovementFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database edit guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("closed database edit must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if evaluation.Operation != "misc_movement.update" {
+			t.Fatalf("closed database edit operation=%q", evaluation.Operation)
+		}
+		if states := coachMiscMovementStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database edit step states=%s: %+v", states, evaluation.Steps)
 		}
 		for _, step := range evaluation.Steps {
 			if step.State == "done" {
-				t.Fatalf("%s: edit marked a step done: %+v", tc.name, evaluation.Steps)
+				t.Fatalf("closed database edit marked an unverified step done: %+v", evaluation.Steps)
 			}
 		}
-	}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("closed database edit evaluation is not JSON-safe: %v", err)
+		}
+	})
 
-	// Editing wins even when the rest of the draft would fail validation.
-	emptyEdit := supervisorMiscMovementDraft{EditingID: 7}
-	evaluation := evaluateCoachMiscMovement(t, application, graph, emptyEdit)
-	if evaluation.GlobalStatus != "UNKNOWN" || len(evaluation.Findings) != 1 || !hasCoachRule(evaluation, "PILOT-EDIT-001") {
-		t.Fatalf("empty editing draft should be UNKNOWN PILOT-EDIT-001 only: %+v", evaluation)
-	}
-	requireCoachMiscMovementRowsUnchanged(t, application, before)
-
-	// Editing needs no database read at all: the result must not change when
-	// the database is unavailable.
-	if err := application.db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	afterClose := draft
-	afterClose.ID = 42
-	evaluation = evaluateCoachMiscMovement(t, application, graph, afterClose)
-	if evaluation.GlobalStatus != "UNKNOWN" || len(evaluation.Findings) != 1 || !hasCoachRule(evaluation, "PILOT-EDIT-001") ||
-		hasCoachRule(evaluation, "G-002") {
-		t.Fatalf("edit with closed database should stay UNKNOWN PILOT-EDIT-001: %+v", evaluation)
-	}
+	t.Run("missing v_kh_moto table", func(t *testing.T) {
+		application, draft := newCoachMiscMovementFixture(t)
+		graph := coachMiscMovementGraph(t)
+		rowID := insertCoachMiscMovementRow(t, application)
+		otherTables := []string{"nakh_vor", "nakh_khor", "salon", "chelle", "empty_beam_out"}
+		before := make([]int, len(otherTables))
+		for i, table := range otherTables {
+			before[i] = rowCount(t, application, table)
+		}
+		if _, err := application.exec(`DROP TABLE v_kh_moto`); err != nil {
+			t.Fatal(err)
+		}
+		edit := draft
+		edit.ID = rowID
+		evaluation := evaluateCoachMiscMovement(t, application, graph, edit)
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("missing v_kh_moto edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachMiscMovementFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing v_kh_moto edit guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("missing v_kh_moto edit must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if states := coachMiscMovementStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("missing v_kh_moto edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		for i, table := range otherTables {
+			if after := rowCount(t, application, table); after != before[i] {
+				t.Fatalf("missing v_kh_moto edit evaluation wrote %s rows: before=%d after=%d", table, before[i], after)
+			}
+		}
+	})
 }
 
 func TestSupervisorMiscMovementReportsUnknownWhenFactsUnavailable(t *testing.T) {

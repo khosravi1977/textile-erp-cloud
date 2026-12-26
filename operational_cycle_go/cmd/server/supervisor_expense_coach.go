@@ -43,6 +43,15 @@ type supervisorExpenseAccount struct {
 // voiding the core document, so an accountant must review it.
 const supervisorExpenseFinanceNote = "هشدار WARN (F-003 — مرز مالی): جوجو فقط رابط عملیات است و اختیار مالی ندارد؛ این ثبت فقط هزینهٔ عملیاتی را ذخیره می‌کند و همگام‌سازی با فضای مالی، هزینه/گردش و سند هستهٔ مالی هنگام بازکردن فضای مالی توسط بخش مالی انجام می‌شود. جوجو در مالی چیزی نمی‌نویسد یا تأیید نمی‌کند. هشدار WARN (F-002): ویرایش یا حذف بعدی هزینه ممکن است projection مالی را تغییر دهد ولی سند هستهٔ مالی را به‌روز/ابطال نکند؛ پیش از آن با حسابدار هماهنگ کن."
 
+// supervisorExpenseEditFinanceNote is the edit-specific counterpart of the
+// finance-boundary note above. expenses() has no status or finance lock on its
+// UPDATE branch: it updates the operational row and the financial workspace
+// later refreshes its projection from it. The typed finance-core document is
+// only posted when an expense is created, so an edit can leave it stale. That
+// is a WARN in the summary, not a blocking finding: the handler accepts the
+// update and a valid edit stays ALLOW.
+const supervisorExpenseEditFinanceNote = "هشدار WARN (F-002 — ویرایش): این ذخیره رکورد موجود هزینهٔ عملیاتی را به‌روز می‌کند؛ همگام‌سازی بعدی فضای مالی projection هزینه/گردش را با مقدار جدید تنظیم می‌کند اما سند هستهٔ مالی را به‌روز یا ابطال نمی‌کند. پیش از ذخیره با حسابدار هماهنگ کن و پس از آن مالی را بازبینی کن."
+
 // supervisorExpenseAccountLookup returns the accounts the Expenses form can
 // choose from. The default implementation mirrors the account list behind
 // GET /api/financial-accounts (public.financial_workspace_states.state.accounts)
@@ -123,24 +132,56 @@ func supervisorExpenseAccountName(accounts []supervisorExpenseAccount, payAccoun
 }
 
 // evaluateSupervisorExpense is read-only pre-save guidance for W-J01. It
-// mirrors the new-record checks in expenses(): a valid cost title
-// (hazine.id_hazine) and operator (operator_name.id_operator), an optional
-// subgroup (weaver_name) that must exist when selected, a finite positive
-// mablagh, the optional tarikh normalized by normalizeExpenseTarikh, and a
-// pay_account that is in the financial-accounts list. A blank pay_account is
-// allowed exactly as the handler allows it; the financial sync then falls back
-// to its default account. Editing (id or editing_id > 0) is UNKNOWN because the
-// live draft cannot be checked safely against the record it would replace.
-// Every read error becomes G-002 UNKNOWN. Nothing is written.
+// mirrors the checks in expenses(): a valid cost title (hazine.id_hazine) and
+// operator (operator_name.id_operator), an optional subgroup (weaver_name)
+// that must exist when selected, a finite positive mablagh, the optional
+// tarikh normalized by normalizeExpenseTarikh, and a pay_account that is in
+// the financial-accounts list. A blank pay_account is allowed exactly as the
+// handler allows it; the financial sync then falls back to its default
+// account.
+//
+// Editing (id or editing_id > 0) uses the same field rules and first checks
+// that the h_rozmare row expenses() would UPDATE still exists: its update
+// branch answers 404 when no row matches. The handler has no other update
+// restriction (no status or finance lock); the finance-core staleness noted
+// above stays a summary WARN for edits. Every read error becomes G-002
+// UNKNOWN. Nothing is written.
 func (a *app) evaluateSupervisorExpense(graph *supervisorgraph.Graph, draft supervisorExpenseDraft) supervisorEvaluation {
-	evaluation, _ := newSupervisorCoachEvaluation(graph, "expenses", "expense.create")
-	if draft.ID > 0 || draft.EditingID > 0 {
-		addSupervisorFinding(&evaluation, supervisorSalonNumber{
-			RuleID: "PILOT-EDIT-001", Decision: "UNKNOWN", ReasonCode: "EDIT_NOT_SUPPORTED",
-			Message: "راهنمای زنده فعلاً فقط برای ثبت هزینهٔ جدید است؛ برای ویرایش از اعتبارسنجی خود فرم و سرور استفاده کن و پیش از تغییر یا حذف با حسابدار هماهنگ کن.",
-		})
-		finishSupervisorEvaluation(&evaluation)
-		return evaluation
+	// expenses() switches to its UPDATE branch on id > 0 and reads only `id`
+	// from the POST body; editing_id is the draft-only marker the form bridge
+	// sends. Prefer id (the handler's choice) and fall back to editing_id so
+	// both draft shapes an evaluate caller can send resolve the same target.
+	editID := draft.ID
+	if editID <= 0 {
+		editID = draft.EditingID
+	}
+	operation := "expense.create"
+	if editID > 0 {
+		operation = "expense.update"
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "expenses", operation)
+	if editID > 0 {
+		// The handler's UPDATE ... WHERE id_h_rozmare=? affects no row for a
+		// missing id and answers 404. This SELECT checks the same condition
+		// without changing the record.
+		var existingID int64
+		err := a.queryRow(`SELECT id_h_rozmare FROM h_rozmare WHERE id_h_rozmare=?`, editID).Scan(&existingID)
+		switch {
+		case err == nil:
+		case errors.Is(err, sql.ErrNoRows):
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "EXPENSE_NOT_FOUND",
+				Message:    fmt.Sprintf("رکورد هزینهٔ در حال ویرایش با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره برای ویرایش انتخاب کن.", editID),
+				Numbers:    map[string]float64{"edit_id": float64(editID)},
+				NextAction: &supervisorNext{Tab: "expenses", Label: "تازه‌سازی فهرست هزینه‌ها", Field: "id"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		default:
+			addSupervisorUnknown(&evaluation, "خواندن رکورد هزینهٔ در حال ویرایش انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
 	}
 
 	mablaghFinite := finiteSalonNumber(draft.Mablagh)
@@ -249,6 +290,9 @@ func (a *app) evaluateSupervisorExpense(graph *supervisorgraph.Graph, draft supe
 	}
 	fieldEvidence := fmt.Sprintf("fields=complete hazine_id=%d hazine=%s operator_id=%d operator=%s mablagh=%.3f tarikh=%s",
 		draft.HazineID, hazineName, draft.OperatorID, operatorName, draft.Mablagh, tarikhEvidence)
+	if editID > 0 {
+		fieldEvidence = fmt.Sprintf("edit_id=%d exists=true ", editID) + fieldEvidence
+	}
 	if draft.WeaverID > 0 {
 		fieldEvidence += fmt.Sprintf(" weaver_id=%d weaver=%s", draft.WeaverID, weaverName)
 	}
@@ -280,12 +324,18 @@ func (a *app) evaluateSupervisorExpense(graph *supervisorgraph.Graph, draft supe
 	}
 	setSupervisorStep(&evaluation, "amount_account", "done",
 		fmt.Sprintf("mablagh=%.3f %s", draft.Mablagh, accountEvidence))
-	setSupervisorStep(&evaluation, "sync_effect", "done",
-		"finance_write=false sync_trigger=financial-workspace-open rules=F-002,F-003")
+	syncEvidence := "finance_write=false sync_trigger=financial-workspace-open rules=F-002,F-003"
+	if editID > 0 {
+		syncEvidence = fmt.Sprintf("edit_id=%d finance_write=false finance_core_update=false projection_sync=on-financial-workspace-open rules=F-002,F-003", editID)
+	}
+	setSupervisorStep(&evaluation, "sync_effect", "done", syncEvidence)
 	finishSupervisorEvaluation(&evaluation)
 	// The finance-boundary warning does not block an otherwise valid
 	// operational draft, so it lives in the summary (F-003) instead of adding
 	// a WARN finding that would turn this ALLOW into WARN.
 	evaluation.Summary = strings.TrimSpace(evaluation.Summary + " " + supervisorExpenseFinanceNote)
+	if editID > 0 {
+		evaluation.Summary = strings.TrimSpace(evaluation.Summary + " " + supervisorExpenseEditFinanceNote)
+	}
 	return evaluation
 }
