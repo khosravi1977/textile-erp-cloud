@@ -21,7 +21,7 @@ const STATUS_TONE = {
   UNKNOWN: 'unknown',
   BLOCK: 'block',
 };
-const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'consumption', 'formulas', 'out-invoice'];
+const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'consumption', 'formulas', 'out-invoice', 'expenses', 'spare-parts', 'machinery-services'];
 const LIVE_TITLES = {
   salon: 'وضعیت زندهٔ ثبت طاقه',
   chelle: 'وضعیت زندهٔ ثبت چله',
@@ -33,6 +33,9 @@ const LIVE_TITLES = {
   consumption: 'ضایعات',
   formulas: 'فرمول',
   'out-invoice': 'فاکتور خروج',
+  expenses: 'هزینه‌ها',
+  'spare-parts': 'موجودی انبار قطعات',
+  'machinery-services': 'خدمات ماشین‌آلات',
 };
 const SURFACE_BY_TAB = { consumption: 'waste' };
 function liveSurfaceForTab(tab) { return SURFACE_BY_TAB[tab] || tab; }

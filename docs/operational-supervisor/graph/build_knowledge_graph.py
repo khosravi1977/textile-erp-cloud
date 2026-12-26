@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.4.0"
+GRAPH_VERSION = "0.5.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 
@@ -595,6 +595,9 @@ ACTIVE_BY_EVALUATOR = {
     "evaluator:coach-yarn-in": ["A-001", "A-003", "A-005", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-yarn-out": ["A-002", "A-004", "A-005", "G-002", "PILOT-EDIT-001"],
     "evaluator:coach-empty-beam": ["B-001", "B-006", "B-007", "E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-expense": ["E-002", "F-002", "F-003", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-spare-part": ["E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-machinery-service": ["E-002", "G-002", "PILOT-EDIT-001"],
 }
 active_rule_ids = sorted({rid for ids in ACTIVE_BY_EVALUATOR.values() for rid in ids})
 
@@ -682,6 +685,24 @@ EVALUATOR_SPECS = {
     "evaluator:coach-empty-beam": {
         "label": "مربی زنده خروج نورد خالی",
         "surface": "empty-beam-out", "workflow": "W-B01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-expense": {
+        "label": "مربی زنده هزینه عملیاتی",
+        "surface": "expenses", "workflow": "W-J01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-spare-part": {
+        "label": "مربی زنده انبار قطعات",
+        "surface": "spare-parts", "workflow": "W-S04",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
+    },
+    "evaluator:coach-machinery-service": {
+        "label": "مربی زنده خدمات ماشین‌آلات",
+        "surface": "machinery-services", "workflow": "W-S03",
         "endpoint": "/api/operational-supervisor/evaluate",
         "mode": "coach-readonly", "rule_set_version": "jojo-coach-0.1.0",
     },
@@ -776,6 +797,24 @@ STEP_DEFS = {
         ("draft_fields", 1, "اطلاعات نورد خالی کامل"),
         ("beam_available", 2, "نورد و چله‌پیچ معتبر"),
         ("duplicate_open", 3, "خروج باز تکراری نباشد"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-J01": ("expenses", [
+        ("draft_fields", 1, "عنوان، ثبت‌کننده و تاریخ هزینه"),
+        ("amount_account", 2, "مبلغ و حساب پرداخت معتبر"),
+        ("sync_effect", 3, "هشدار همگام‌سازی مالی"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-S04": ("spare-parts", [
+        ("draft_fields", 1, "نام، شماره و وضعیت قطعه"),
+        ("quantity", 2, "موجودی و مقدار معتبر"),
+        ("part", 3, "قطعهٔ معتبر"),
+        ("ready", 4, "آماده برای ثبت نهایی"),
+    ]),
+    "W-S03": ("machinery-services", [
+        ("draft_fields", 1, "ماشین، تاریخ و نوع سرویس"),
+        ("service", 2, "شرح و اپراتور معتبر"),
+        ("spare_parts", 3, "قطعه و مقدار مصرفی معتبر"),
         ("ready", 4, "آماده برای ثبت نهایی"),
     ]),
 }
@@ -914,8 +953,8 @@ RISKS = [
      "basic rename cascade روی چند ستون متنی؛ نگاشت ناقص/تاریخی نیازمند تأیید است."),
     ("R-06", "دلایل آزاد، نام ماشین و نقش‌ها/مدل شیفت محدودیت کامل ندارند", "support",
      "ماشین در برخی جدول‌ها متن است و جدول شیفت/تخصیص اپراتور دیده نشد."),
-    ("R-07", "ارزیابی زنده ده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی را پوشش می‌دهد", "reporting",
-     "۱۱ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن."),
+    ("R-07", "ارزیابی زنده سیزده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات ماشین‌آلات را پوشش می‌دهد", "reporting",
+     "۸ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن."),
     ("R-08", "پرچم/کنترل مالی از عملیات جدا است و حذف هزینه می‌تواند projection مالی را ناهمگام کند", "finance-boundary",
      "W-J01 از GET فضای مالی فعال می‌شود؛ همگام‌سازی core/workspace نیازمند تأیید مالی است."),
 ]
