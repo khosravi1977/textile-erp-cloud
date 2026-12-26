@@ -348,8 +348,8 @@ func validatePayments(id, label string, total float64, payments []map[string]any
 			return fmt.Errorf("نوع تسویه %s در %s %s معتبر نیست", stringValue(payment["type"]), label, id)
 		}
 	}
-	if !amountsEqual(total, paid) {
-		return fmt.Errorf("تسویه %s %s کامل نیست؛ مبلغ سند %.0f و جمع روش‌های تسویه %.0f ریال است", label, id, total, paid)
+	if paid < total && !amountsEqual(total, paid) {
+		return fmt.Errorf("جمع روش‌های تسویه %s %s از مبلغ سند کمتر است؛ مبلغ سند %.0f و جمع روش‌های تسویه %.0f ریال است", label, id, total, paid)
 	}
 	return nil
 }

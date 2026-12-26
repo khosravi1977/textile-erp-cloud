@@ -22,8 +22,12 @@ export function normalizeAccessListStrict(list, role = 'viewer') {
 
 function paymentCreditAmount(row) {
   const payments = Array.isArray(row?.payments) ? row.payments : [];
-  if (!payments.length) return Math.max(0, number(row?.total ?? row?.amount));
-  return payments.filter(payment => lower(payment?.type) === 'credit').reduce((sum, payment) => sum + Math.max(0, number(payment?.amount)), 0);
+  const total = number(row?.total ?? row?.amount);
+  if (!payments.length) return Math.max(0, total);
+  const settled = payments
+    .filter(payment => lower(payment?.type) !== 'credit')
+    .reduce((sum, payment) => sum + Math.max(0, number(payment?.amount)), 0);
+  return total - settled;
 }
 
 function invoiceRevenue(row) {

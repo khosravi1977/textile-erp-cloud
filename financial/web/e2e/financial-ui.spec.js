@@ -239,8 +239,8 @@ test('clicking the unassigned balance fills an empty settlement amount without s
   await expect(amounts).toHaveValue('500000');
   await expect(amounts).toBeFocused();
   await expect(amounts).toHaveAttribute('id', /^settlement-amount-/);
-  await expect(balances).toBeDisabled();
-  await expect(balances).toContainText('۰ ریال');
+  await expect(page.getByRole('button', { name: /تسویه کامل/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /تسویه کامل/ })).toContainText('۰ ریال');
 
   await amounts.fill('100000');
   await expect(balances).toBeEnabled();
@@ -250,7 +250,7 @@ test('clicking the unassigned balance fills an empty settlement amount without s
   await expect(amounts).toHaveCount(2);
   await expect(amounts.nth(1)).toHaveValue('400000');
   await expect(amounts.nth(1)).toBeFocused();
-  await expect(balances).toBeDisabled();
+  await expect(page.getByRole('button', { name: /تسویه کامل/ })).toBeDisabled();
   expect(mock.requests.filter(request => request.method !== 'GET')).toHaveLength(0);
 });
 
@@ -296,4 +296,22 @@ test('an operational incoming invoice is prefilled with its original document da
   await page.goto('/?page=incomingInvoices');
   await page.getByRole('button', { name: /ورود نخ: نخ آزمایشی/ }).click();
   await expect(page.locator('form').first().locator('input').first()).toHaveValue('1405/09/15');
+});
+
+test('customer overpayment is accepted and shown as a credit balance', async ({ page }) => {
+  const mock = await fixture(page);
+  const row = { id_f_khor: 'op-over-1', shom_f_khor: 'OP-OVER-1', tarikh_f_khor: '1405/10/05', mosh_f_khor: 'مشتری آزمایشی', kala_name: 'پارچه آزمایشی', metr_salon: 1, w_salon: 2 };
+  await page.route('**/api/operational/out-invoices**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: [row] }) }));
+  await page.goto('/?page=invoices');
+  await expect(page.getByRole('heading', { name: /ثبت و تعيين تکليف فاکتور/ })).toBeVisible();
+  await page.locator('select').filter({ has: page.locator('option[value="cash"]') }).selectOption('cash');
+  await page.locator('select').filter({ has: page.locator('option[value="test-bank"]') }).selectOption('test-bank');
+  await page.getByPlaceholder('مبلغ', { exact: true }).fill('600000');
+  await page.getByRole('button', { name: 'ثبت فاکتور و اعمال اسناد، بانک و انبار مالکي' }).click();
+  await expect.poll(() => mock.state().invoices.length).toBe(1);
+  const state = mock.state();
+  expect(state.invoices[0].total).toBe(500000);
+  expect(state.invoices[0].payments[0].amount).toBe(600000);
+  expect(state.movements[0].amount).toBe(600000);
+  await expect(page.getByText(/بستانکار ۱۰۰٬۰۰۰/)).toBeVisible();
 });

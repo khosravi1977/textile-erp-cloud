@@ -263,9 +263,9 @@ function customerPaymentSchedule(finance) {
 
     const personPlan = finance.paymentPlans?.[customer] || legacyPlan;
 
-    const expected_cash = customerInvoices.reduce((s, x) => { const plan = personPlan || x.paymentTerms || { cashPercent: 30 }; return s + Math.round(invoiceDebt(x) * Number(plan.cashPercent ?? 30) / 100); }, 0);
+    const expected_cash = customerInvoices.reduce((s, x) => { const plan = personPlan || x.paymentTerms || { cashPercent: 30 }; return s + Math.round(Math.max(0, invoiceDebt(x)) * Number(plan.cashPercent ?? 30) / 100); }, 0);
 
-    const expected_check = customerInvoices.reduce((s, x) => { const plan = personPlan || x.paymentTerms || { checkPercent: 70 }; return s + Math.round(invoiceDebt(x) * Number(plan.checkPercent ?? 70) / 100); }, 0);
+    const expected_check = customerInvoices.reduce((s, x) => { const plan = personPlan || x.paymentTerms || { checkPercent: 70 }; return s + Math.round(Math.max(0, invoiceDebt(x)) * Number(plan.checkPercent ?? 70) / 100); }, 0);
 
     const latest = customerInvoices.slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).pop();
 
@@ -1220,7 +1220,9 @@ function invoiceDebt(invoice) {
 
   const explicitCredit = creditAmount(invoice);
 
-  return explicitCredit || Math.max(Number(invoice.total || 0) - paidAmount(invoice), 0);
+  const outstanding = Number(invoice.total || 0) - paidAmount(invoice);
+
+  return outstanding < 0 ? outstanding : (explicitCredit || outstanding);
 
 }
 
@@ -1779,8 +1781,9 @@ export default function App() {
 function paymentValidationError(payments, total, label) {
   const active = (payments || []).map(p => ({ ...p, amount: Number(p.amount || 0) })).filter(p => p.amount > 0);
   const settled = active.reduce((sum, p) => sum + p.amount, 0);
-  if (Math.abs(Number(total || 0) - settled) > Math.max(1, Number(total || 0) * 0.000001)) {
-    return `جمع روش‌های تسویه ${label} باید دقیقاً با مبلغ فاکتور برابر باشد.`;
+  const invoiceTotal = Number(total || 0);
+  if (invoiceTotal - settled > Math.max(1, invoiceTotal * 0.000001)) {
+    return `جمع روش‌های تسویه ${label} از مبلغ فاکتور کمتر است؛ کسری را در ردیف «نسيه» وارد کنید.`;
   }
   for (const payment of active) {
     if (payment.type === 'cash' && !payment.accountId) return `برای پرداخت نقدی ${label} بانک یا صندوق را انتخاب کنید.`;
@@ -4766,10 +4769,10 @@ function InvoicePage({ finance, setFinance }) {
 
               <Field label="مبلغ فاکتور" value={`${money(total)} ریال`} />
 
-              <Field label="جمع تعیین تکلیف" value={`${money(paid)} ریال`} tone={paid === total ? 'text-emerald-300' : 'text-amber-300'} />
+              <Field label="جمع تعیین تکلیف" value={`${money(paid)} ریال`} tone={paid >= total ? 'text-emerald-300' : 'text-amber-300'} />
 
               <button type="button" onClick={fillRemainingAmount} disabled={!(remaining > 0)} title={remaining > 0 ? 'پرکردن مبلغ ردیف تسویه با مانده تعیین‌نشده' : 'مانده‌ای برای پرکردن نیست'} className="w-full rounded-md text-right transition hover:ring-2 hover:ring-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-default disabled:hover:ring-0">
-                <Field label="مانده تعيين نشده" value={`${money(remaining)} ریال`} tone={remaining === 0 ? 'text-emerald-300' : 'text-red-300'} />
+                <Field label={remaining < 0 ? 'اضافه‌پرداخت / بستانکار مشتری' : remaining === 0 ? 'تسویه کامل' : 'مانده تعيين نشده'} value={`${money(Math.abs(remaining))} ریال`} tone={remaining <= 0 ? 'text-emerald-300' : 'text-red-300'} />
               </button>
 
             </div>
@@ -5985,7 +5988,7 @@ function ReportsPage({ finance, setFinance }) {
 
     ...(finance.openingBalances || []).map(row => ({ type: 'مانده افتتاحيه', invoice_no: row.id, date: row.date, customer: row.customer, item: row.description || '-', pricing_basis: row.type === 'receivable' ? 'طلب از مشتري' : 'بدهي به شخص', quantity: '', unit_price: '', total: row.type === 'receivable' ? Number(row.amount || 0) : -Number(row.amount || 0), paid: 0, debt: row.type === 'receivable' ? Number(row.amount || 0) : -Number(row.amount || 0) })),
 
-    ...finance.invoices.map(row => { const plan = paymentPlans[row.customer] || row.paymentTerms || paymentPlanFor(row.customer); const debt = invoiceDebt(row); return { type: 'فاکتور خروج مالي', invoice_no: row.number, date: row.date, customer: row.customer, item: row.item, pricing_basis: row.basis === 'weight' ? 'وزني' : 'متري', quantity: row.quantity, unit_price: row.unitPrice, total: row.total, paid: paidAmount(row), debt, expected_cash: Math.round(debt * Number(plan.cashPercent || 0) / 100), expected_check: Math.round(debt * Number(plan.checkPercent || 0) / 100), expected_check_date: addMonths(row.date, plan.checkMonths) }; }),
+    ...finance.invoices.map(row => { const plan = paymentPlans[row.customer] || row.paymentTerms || paymentPlanFor(row.customer); const debt = invoiceDebt(row); return { type: 'فاکتور خروج مالي', invoice_no: row.number, date: row.date, customer: row.customer, item: row.item, pricing_basis: row.basis === 'weight' ? 'وزني' : 'متري', quantity: row.quantity, unit_price: row.unitPrice, total: row.total, paid: paidAmount(row), debt, expected_cash: Math.round(Math.max(0, debt) * Number(plan.cashPercent || 0) / 100), expected_check: Math.round(Math.max(0, debt) * Number(plan.checkPercent || 0) / 100), expected_check_date: addMonths(row.date, plan.checkMonths) }; }),
 
     ...finance.incomingInvoices.map(row => ({ type: row.nonFinancial ? 'فاکتور ورود اماني' : 'فاکتور ورود', invoice_no: row.id, date: row.date, customer: row.customer, item: row.itemName, pricing_basis: row.inventoryType === 'yarn' ? 'نخ' : row.inventoryType === 'fabric' ? 'پارچه' : 'ساير', quantity: row.quantity, unit_price: row.unitPrice, total: row.nonFinancial ? 0 : row.amount, paid: row.nonFinancial ? 0 : (row.payments || []).filter(p => p.type !== 'credit').reduce((s, p) => s + Number(p.amount || 0), 0), debt: row.nonFinancial ? 0 : -(row.payments || []).filter(p => p.type === 'credit').reduce((s, p) => s + Number(p.amount || 0), 0), inventory_value: row.nonFinancial ? row.amount : '' })),
 
@@ -6595,7 +6598,7 @@ function FinancialInvoiceTable({ rows, onEdit, onPrint, onDelete }) {
 
               <td className="p-3 text-emerald-200">{money(paidAmount(row))}</td>
 
-              <td className="p-3 text-amber-200">{money(invoiceDebt(row))}</td>
+              <td className={`p-3 ${invoiceDebt(row) < 0 ? 'text-emerald-300' : 'text-amber-200'}`}>{invoiceDebt(row) < 0 ? 'بستانکار ' + money(-invoiceDebt(row)) : money(invoiceDebt(row))}</td>
 
               <td className="p-3 text-slate-300">{(row.payments || []).map(p => paymentTypes.find(t => t.id === p.type)?.label || p.type).join('، ')}</td>
 

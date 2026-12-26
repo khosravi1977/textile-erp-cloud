@@ -63,6 +63,36 @@ func TestRejectsIncompleteSettlement(t *testing.T) {
 	}
 }
 
+func TestOverpaymentBecomesCustomerCredit(t *testing.T) {
+	state := testWorkspace(t, `{
+		"accounts":[{"id":"cash","name":"صندوق","type":"صندوق"}],
+		"invoices":[{"id":"s-over","number":"900","date":"2026-07-22","customer":"مشتری","item":"پارچه","total":100000,"payments":[
+			{"id":"p1","type":"cash","accountId":"cash","amount":60000},
+			{"id":"p2","type":"check","checkNo":"123","dueDate":"2026-08-22","amount":30000},
+			{"id":"p3","type":"barter_yarn","amount":30000}
+		]}],
+		"receivableDocs":[{"id":"rch-over","customer":"مشتری","amount":30000,"checkNo":"123","dueDate":"2026-08-22","status":"open","sourceInvoice":"900"}]
+	}`)
+	if err := validateWorkspaceAccounting(state); err != nil {
+		t.Fatalf("overpayment must be accepted: %v", err)
+	}
+	entries, err := deriveWorkspaceLedger(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	balance := 0.0
+	for _, entry := range entries {
+		for _, line := range entry.Lines {
+			if line.AccountCode == canonicalGL["receivable"].Code && line.Party == "مشتری" {
+				balance += line.Debit - line.Credit
+			}
+		}
+	}
+	if !amountsEqual(balance, -20000) {
+		t.Fatalf("customer receivable balance = %.2f, want -20000 credit", balance)
+	}
+}
+
 func TestPurchaseAssignedCheckHasCorrectAccountingSign(t *testing.T) {
 	state := testWorkspace(t, `{
 		"incomingInvoices":[{"id":"buy-1","date":"2026-07-22","customer":"فروشنده","itemName":"نخ","inventoryType":"yarn","amount":500,"payments":[{"id":"p1","type":"assign_receivable","docId":"c1","amount":500}]}]
