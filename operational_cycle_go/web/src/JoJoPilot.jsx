@@ -14,6 +14,7 @@ const STEP_LABELS = {
   current: 'جاری',
   remaining: 'باقی‌مانده',
   unknown: 'نامعلوم',
+  info: 'اطلاعاتی',
 };
 const STATUS_TONE = {
   ALLOW: 'ok',
@@ -44,6 +45,36 @@ const LIVE_TITLES = {
 const SURFACE_BY_TAB = { consumption: 'waste' };
 function liveSurfaceForTab(tab) { return SURFACE_BY_TAB[tab] || tab; }
 const LIVE_SURFACES = LIVE_TABS.map(liveSurfaceForTab);
+// These five tabs have a reviewed static guide and graph workflow, but no
+// live-fact evaluator. Their separate informational path must always say that
+// live state was not checked; it must never reuse ALLOW/WARN/BLOCK language.
+const INFO_TABS = ['dashboard', 'advisor', 'reports', 'database', 'offline-salon'];
+const INFO_MODE = 'informational';
+
+function infoRequestPath(tab) {
+  return `/operational-supervisor/page-guide?tab=${encodeURIComponent(tab)}&mode=${INFO_MODE}`;
+}
+
+// Accept only the server's explicit non-live contract. A plain guide response
+// (for example from an older server) is not promoted into an evaluation.
+function isInformationalEvaluation(value) {
+  return Boolean(
+    value && value.success === true &&
+    value.mode === INFO_MODE &&
+    value.live_state === 'UNKNOWN' &&
+    value.live_state_checked === false &&
+    typeof value.as_of === 'string' && value.as_of.length > 0 &&
+    typeof value.surface === 'string' && value.surface.length > 0 &&
+    Array.isArray(value.workflow_ids) && value.workflow_ids.length > 0 &&
+    Array.isArray(value.workflows) &&
+    Array.isArray(value.flow_steps) && value.flow_steps.length > 0 &&
+    value.flow_steps.every((step) => step && step.state === 'info' && typeof step.label === 'string' && step.label.length > 0) &&
+    Array.isArray(value.findings) &&
+    value.guide && typeof value.guide === 'object' &&
+    value.guide.tab === value.surface &&
+    Array.isArray(value.guide.steps_fa)
+  );
+}
 
 function toneOf(status) {
   return STATUS_TONE[status] || 'unknown';
@@ -181,7 +212,7 @@ function JoJoStepList({ steps }) {
       {steps.map((step) => (
         <li key={step.key} className={`jojo-step is-${step.state}`}>
           <span className="jojo-step-mark" aria-hidden="true">
-            {step.state === 'done' ? '✓' : step.state === 'current' ? '◉' : step.state === 'unknown' ? '?' : '○'}
+            {step.state === 'done' ? '✓' : step.state === 'current' ? '◉' : step.state === 'unknown' ? '?' : step.state === 'info' ? 'ℹ' : '○'}
           </span>
           <span>{step.label}</span>
           <small>{STEP_LABELS[step.state] || step.state}</small>
@@ -214,6 +245,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const [open, setOpen] = useState(false);
   const [guideState, setGuideState] = useState({ loading: true, response: null, error: '' });
   const [evaluationState, setEvaluationState] = useState({ loading: false, evaluation: null, error: '' });
+  const [infoState, setInfoState] = useState({ loading: false, evaluation: null, error: '' });
   const [guideRetry, setGuideRetry] = useState(0);
   const [memory, setMemory] = useState(null);
   const [outcome, setOutcome] = useState(null);
@@ -225,6 +257,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const stageRef = useRef(null);
   const searchSeqRef = useRef(0);
   const evaluationSurface = liveSurfaceForTab(tab);
+  const infoTab = INFO_TABS.includes(tab);
   const contextKey = context && context.surface === evaluationSurface ? JSON.stringify(context) : '';
   const memoryUser = jojoMemoryUsername();
 
@@ -297,6 +330,27 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   }, [tab, evaluationSurface, contextKey, api, memoryUser]);
 
   useEffect(() => {
+    if (!INFO_TABS.includes(tab)) {
+      setInfoState({ loading: false, evaluation: null, error: '' });
+      return undefined;
+    }
+    let alive = true;
+    setInfoState({ loading: true, evaluation: null, error: '' });
+    api(infoRequestPath(tab))
+      .then((response) => {
+        if (!alive) return;
+        if (!isInformationalEvaluation(response)) {
+          throw new Error('پاسخ راهنمای اطلاعاتی کامل یا معتبر نیست.');
+        }
+        setInfoState({ loading: false, evaluation: response, error: '' });
+      })
+      .catch((err) => {
+        if (alive) setInfoState({ loading: false, evaluation: null, error: errorMessage(err, 'امکان دریافت راهنمای اطلاعاتی وجود ندارد.') });
+      });
+    return () => { alive = false; };
+  }, [tab, api, guideRetry]);
+
+  useEffect(() => {
     if (!open) return undefined;
     const previousFocus = document.activeElement;
     const onKeyDown = (event) => {
@@ -343,13 +397,14 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
 
   const guide = guideState.response ? guideState.response.guide : null;
   const evaluation = evaluationState.evaluation;
+  const infoEvaluation = infoTab && infoState.evaluation && infoState.evaluation.surface === tab ? infoState.evaluation : null;
   const hasError = Boolean(guideState.error || (LIVE_TABS.includes(tab) && evaluationState.error));
   const globalStatus = evaluation ? evaluation.global_status : (hasError ? 'UNKNOWN' : 'GUIDE');
   const tone = toneOf(globalStatus);
   const pageTitle = guide ? guide.title_fa : 'راهنمای عملیات';
   const statusLine = evaluation
     ? (STATUS_LABELS[evaluation.global_status] || evaluation.global_status)
-    : (hasError ? 'وضعیت نامعلوم است' : 'راهنمای این صفحه');
+    : (hasError ? 'وضعیت نامعلوم است' : (infoTab ? 'راهنمای اطلاعاتی؛ بدون وضعیت زنده' : 'راهنمای این صفحه'));
   const dynamicAction = evaluation && evaluation.findings && evaluation.findings[0]
     ? evaluation.findings[0].next_action
     : null;
@@ -474,6 +529,35 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
                 </section>
               )}
 
+              {infoTab && (
+                <section className="jojo-live jojo-info" aria-label="راهنمای اطلاعاتی بدون وضعیت زنده">
+                  <h3>راهنمای اطلاعاتی — بدون وضعیت زنده</h3>
+                  <p className="jojo-footnote">
+                    این پاسخ از گراف دانش و راهنمای ثابت صفحه می‌آید؛ هیچ سند، موجودی یا عدد زنده‌ای را نمی‌خواند.
+                  </p>
+                  {infoState.loading && <p>در حال دریافت راهنمای اطلاعاتی…</p>}
+                  {infoState.error && (
+                    <p role="status">
+                      راهنمای اطلاعاتی دریافت نشد: {infoState.error} راهنمای ثابت این صفحه در ادامه نمایش داده می‌شود.
+                      <button type="button" onClick={() => setGuideRetry((value) => value + 1)}>تلاش دوباره</button>
+                    </p>
+                  )}
+                  {infoEvaluation && (
+                    <>
+                      <p className="jojo-live-summary" role="status">{infoEvaluation.summary_fa}</p>
+                      {Array.isArray(infoEvaluation.workflows) && infoEvaluation.workflows.length > 0 && (
+                        <p className="jojo-footnote">
+                          گردش‌های مرتبط طبق گراف: {infoEvaluation.workflows.map((workflow) => `${workflow.label_fa || workflow.workflow_id} (${workflow.workflow_id})`).join(' · ')}
+                        </p>
+                      )}
+                      <p className="jojo-footnote">
+                        وضعیت زنده: نامعلوم — بررسی نشد · زمان پاسخ: {formatAsOf(infoEvaluation.as_of) || 'نامعلوم'} · {infoEvaluation.evaluator_id} · {infoEvaluation.rule_set_version} · {infoEvaluation.graph_version || 'graph?'}
+                      </p>
+                    </>
+                  )}
+                </section>
+              )}
+
               {guideState.loading && !guide && (
                 <div className="jojo-skeleton" aria-label="در حال بارگذاری راهنما"><span /><span /><span /></div>
               )}
@@ -487,12 +571,19 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
 
               {guide && (
                 <>
-                  <section className="jojo-guide-section jojo-steps-guide">
-                    <h3>در این صفحه چه کاری انجام بدهم؟</h3>
-                    <ol>
-                      {guide.steps_fa.map((step, index) => <li key={`step-${index}`}>{step}</li>)}
-                    </ol>
-                  </section>
+                  {infoEvaluation && Array.isArray(infoEvaluation.flow_steps) && infoEvaluation.flow_steps.length > 0 ? (
+                    <section className="jojo-guide-section jojo-steps-guide">
+                      <h3>در این صفحه چه کاری انجام بدهم؟ <small>گام‌های اطلاعاتی</small></h3>
+                      <JoJoStepList steps={infoEvaluation.flow_steps} />
+                    </section>
+                  ) : (
+                    <section className="jojo-guide-section jojo-steps-guide">
+                      <h3>در این صفحه چه کاری انجام بدهم؟</h3>
+                      <ol>
+                        {guide.steps_fa.map((step, index) => <li key={`step-${index}`}>{step}</li>)}
+                      </ol>
+                    </section>
+                  )}
                   <div className="jojo-guide-columns">
                     <GuideList title="پیش‌نیازها" items={guide.prerequisites_fa} className="jojo-prerequisites" />
                     <GuideList title="راهنمایی‌ها" items={guide.tips_fa} className="jojo-tips" />
@@ -579,3 +670,6 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
     </>
   );
 }
+
+// Pure helpers exported for the Node contract test (no runtime consumer).
+export { INFO_TABS, INFO_MODE, infoRequestPath, isInformationalEvaluation };

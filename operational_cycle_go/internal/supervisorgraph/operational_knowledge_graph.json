@@ -1,12 +1,12 @@
 {
-  "graph_version": "0.19.0",
-  "generated_at": "2026-12-26T21:40:22Z",
+  "graph_version": "0.20.0",
+  "generated_at": "2026-12-26T22:24:05Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
   "baseline": {
     "repository": "khosravi1977/textile-erp-cloud",
-    "commit": "46e5cc3fe2731ea124d647f595d7e2529a0f7d02",
-    "branch_at_generation": "fix/jojo-strict-remediation"
+    "commit": "19223283f9a41e28e9da03e9cc0192b52b2712c9",
+    "branch_at_generation": "feat/jojo-info-tabs-scan"
   },
   "scope": [
     "operational_cycle_go (Go server, React web, offline salon PWA)",
@@ -161,8 +161,8 @@
       "type": "Module",
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
-        "baseline": "46e5cc3fe2731ea124d647f595d7e2529a0f7d02",
-        "graph_version": "0.19.0",
+        "baseline": "19223283f9a41e28e9da03e9cc0192b52b2712c9",
+        "graph_version": "0.20.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3261,7 +3261,7 @@
       "type": "Function",
       "label_fa": "supervisorKnowledgeSearch",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:384"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:402"
       }
     },
     {
@@ -3269,7 +3269,7 @@
       "type": "Function",
       "label_fa": "supervisorCanAccessTab",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:410"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:428"
       }
     },
     {

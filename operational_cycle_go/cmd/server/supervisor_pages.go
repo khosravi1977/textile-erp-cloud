@@ -362,6 +362,24 @@ func (a *app) supervisorPageGuide(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "شما به راهنمای این صفحه دسترسی ندارید.")
 		return
 	}
+	// mode=informational is a distinct, non-live evaluation path for the five
+	// remaining tabs. It reuses this authenticated endpoint (rather than the
+	// draft /evaluate route), and its builder never receives the app/session or
+	// opens a tenant database. The plain guide response below is unchanged.
+	mode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mode")))
+	if mode != "" {
+		if mode != supervisorInfoMode {
+			fail(w, http.StatusBadRequest, "حالت درخواستی راهنمای صفحه معتبر نیست.")
+			return
+		}
+		evaluation, supported := newSupervisorInformationalEvaluation(tab, guide)
+		if !supported {
+			fail(w, http.StatusNotFound, "این صفحه ارزیابی اطلاعاتی ندارد.")
+			return
+		}
+		writeJSON(w, evaluation)
+		return
+	}
 	envelope := supervisorPageGuideEnvelope{
 		Success: true, Guide: guide, RuleSetVersion: "jojo-page-guide-0.1.0",
 		Mode: "guide", AsOf: time.Now().UTC().Format(time.RFC3339),

@@ -23,9 +23,9 @@ WEB = REPO / "operational_cycle_go/web/src"
 OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
-BASELINE = "46e5cc3fe2731ea124d647f595d7e2529a0f7d02"
-GRAPH_VERSION = "0.19.0"
-GENERATED_AT = "2026-12-26T21:40:22Z"
+BASELINE = "19223283f9a41e28e9da03e9cc0192b52b2712c9"
+GRAPH_VERSION = "0.20.0"
+GENERATED_AT = "2026-12-26T22:24:05Z"
 
 
 def rel(path: Path) -> str:
@@ -1118,7 +1118,7 @@ graph = {
     "baseline": {
         "repository": "khosravi1977/textile-erp-cloud",
         "commit": BASELINE,
-        "branch_at_generation": "fix/jojo-strict-remediation",
+        "branch_at_generation": "feat/jojo-info-tabs-scan",
     },
     "scope": [
         "operational_cycle_go (Go server, React web, offline salon PWA)",
