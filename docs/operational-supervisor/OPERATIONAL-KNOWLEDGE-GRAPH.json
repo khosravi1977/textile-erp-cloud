@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.5.0",
+  "graph_version": "0.6.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,21 +69,21 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 704,
-    "edges": 1263,
+    "nodes": 724,
+    "edges": 1291,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 252,
+      "Function": 254,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
-      "Evaluator": 14,
-      "ReasonCode": 55,
-      "Step": 55,
+      "Evaluator": 16,
+      "ReasonCode": 63,
+      "Step": 63,
       "State": 25,
       "Gap": 5,
       "Risk": 8
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.5.0",
+        "graph_version": "0.6.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3045,7 +3045,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorChelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:224"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:238"
       }
     },
     {
@@ -3053,7 +3053,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorGere",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:361"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:375"
       }
     },
     {
@@ -3061,7 +3061,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorNakhSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:501"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:515"
       }
     },
     {
@@ -3113,6 +3113,14 @@
       }
     },
     {
+      "id": "function:evaluateSupervisorMiscMovement",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorMiscMovement",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_misc_movement_coach.go:108"
+      }
+    },
+    {
       "id": "function:evaluateSupervisorOutInvoice",
       "type": "Function",
       "label_fa": "evaluateSupervisorOutInvoice",
@@ -3142,6 +3150,14 @@
       "label_fa": "evaluateSupervisorSparePart",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:61"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorUser",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorUser",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_user_coach.go:61"
       }
     },
     {
@@ -5783,6 +5799,34 @@
       }
     },
     {
+      "id": "evaluator:coach-misc-movement",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده گردش متفرقه",
+      "attrs": {
+        "surface": "v-kh-moto",
+        "page_id": "page:v-kh-moto",
+        "workflow_id": "W-S02",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
+      "id": "evaluator:coach-user",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده ایجاد کاربر",
+      "attrs": {
+        "surface": "users",
+        "page_id": "page:users",
+        "workflow_id": "W-S05",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
       "id": "evaluator:page-guide",
       "type": "Evaluator",
       "label_fa": "راهنمای ثابت صفحه‌ها",
@@ -6010,9 +6054,57 @@
       "attrs": {}
     },
     {
+      "id": "reason:INVALID_OPERATION_TYPE",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_OPERATION_TYPE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_FROM_LOCATION",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_FROM_LOCATION",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_TO_LOCATION",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_TO_LOCATION",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_STATUS",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_STATUS",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_TARIKH_BAZGASHT",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_TARIKH_BAZGASHT",
+      "attrs": {}
+    },
+    {
       "id": "reason:INVALID_CONDITION_STATUS",
       "type": "ReasonCode",
       "label_fa": "INVALID_CONDITION_STATUS",
+      "attrs": {}
+    },
+    {
+      "id": "reason:USERNAME_HAS_SURROUNDING_SPACES",
+      "type": "ReasonCode",
+      "label_fa": "USERNAME_HAS_SURROUNDING_SPACES",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_ROLE",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_ROLE",
+      "attrs": {}
+    },
+    {
+      "id": "reason:DUPLICATE_USERNAME",
+      "type": "ReasonCode",
+      "label_fa": "DUPLICATE_USERNAME",
       "attrs": {}
     },
     {
@@ -6674,6 +6766,86 @@
       }
     },
     {
+      "id": "step:v-kh-moto:draft_fields",
+      "type": "Step",
+      "label_fa": "نام کالا، تاریخ و نوع گردش",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-S02"
+      }
+    },
+    {
+      "id": "step:v-kh-moto:movement_type",
+      "type": "Step",
+      "label_fa": "نوع عملیات و مبدأ/مقصد",
+      "attrs": {
+        "step_key": "movement_type",
+        "order": 2,
+        "workflow": "W-S02"
+      }
+    },
+    {
+      "id": "step:v-kh-moto:status",
+      "type": "Step",
+      "label_fa": "وضعیت و اطلاعات بازگشت",
+      "attrs": {
+        "step_key": "status",
+        "order": 3,
+        "workflow": "W-S02"
+      }
+    },
+    {
+      "id": "step:v-kh-moto:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-S02"
+      }
+    },
+    {
+      "id": "step:users:draft_fields",
+      "type": "Step",
+      "label_fa": "نام کاربری و نقش",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-S05"
+      }
+    },
+    {
+      "id": "step:users:role",
+      "type": "Step",
+      "label_fa": "نقش کاربر معتبر",
+      "attrs": {
+        "step_key": "role",
+        "order": 2,
+        "workflow": "W-S05"
+      }
+    },
+    {
+      "id": "step:users:access",
+      "type": "Step",
+      "label_fa": "دسترسی و ایمنی حساب",
+      "attrs": {
+        "step_key": "access",
+        "order": 3,
+        "workflow": "W-S05"
+      }
+    },
+    {
+      "id": "step:users:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-S05"
+      }
+    },
+    {
       "id": "state:stored:loading:active",
       "type": "State",
       "label_fa": "active",
@@ -7082,8 +7254,8 @@
       "label_fa": "R-07",
       "attrs": {
         "risk_id": "R-07",
-        "summary_fa": "ارزیابی زنده سیزده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات ماشین‌آلات را پوشش می‌دهد",
-        "note_fa": "۸ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
+        "summary_fa": "ارزیابی زنده پانزده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات ماشین‌آلات/گردش متفرقه/کاربران را پوشش می‌دهد",
+        "note_fa": "۶ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
         "review": "REVIEW_REQUIRED"
       }
     },
@@ -13482,6 +13654,84 @@
       "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
     },
     {
+      "from": "evaluator:coach-misc-movement",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-misc-movement",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-S02",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:v-kh-moto",
+      "type": "offered_by",
+      "to": "evaluator:coach-misc-movement",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-misc-movement",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-misc-movement",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-misc-movement",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "evaluator:coach-user",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-user",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-S05",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:users",
+      "type": "offered_by",
+      "to": "evaluator:coach-user",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-user",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-user",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-user",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
       "from": "evaluator:page-guide",
       "type": "uses_route",
       "to": "route:/api/operational-supervisor/page-guide",
@@ -13856,7 +14106,55 @@
     {
       "from": "rule:E-002",
       "type": "emits_reason",
+      "to": "reason:INVALID_OPERATION_TYPE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_FROM_LOCATION",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_TO_LOCATION",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_STATUS",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_TARIKH_BAZGASHT",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
       "to": "reason:INVALID_CONDITION_STATUS",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:USERNAME_HAS_SURROUNDING_SPACES",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_ROLE",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:DUPLICATE_USERNAME",
       "certainty": "HIGH"
     },
     {
@@ -14307,6 +14605,54 @@
       "from": "workflow:W-S03",
       "type": "has_step",
       "to": "step:machinery-services:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S02",
+      "type": "has_step",
+      "to": "step:v-kh-moto:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S02",
+      "type": "has_step",
+      "to": "step:v-kh-moto:movement_type",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S02",
+      "type": "has_step",
+      "to": "step:v-kh-moto:status",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S02",
+      "type": "has_step",
+      "to": "step:v-kh-moto:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S05",
+      "type": "has_step",
+      "to": "step:users:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S05",
+      "type": "has_step",
+      "to": "step:users:role",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S05",
+      "type": "has_step",
+      "to": "step:users:access",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S05",
+      "type": "has_step",
+      "to": "step:users:ready",
       "certainty": "HIGH"
     },
     {
@@ -15103,7 +15449,15 @@
         "INVALID_SPARE_PART",
         "INVALID_QUANTITY",
         "INSUFFICIENT_SPARE_PART_STOCK",
-        "INVALID_CONDITION_STATUS"
+        "INVALID_OPERATION_TYPE",
+        "INVALID_FROM_LOCATION",
+        "INVALID_TO_LOCATION",
+        "INVALID_STATUS",
+        "INVALID_TARIKH_BAZGASHT",
+        "INVALID_CONDITION_STATUS",
+        "USERNAME_HAS_SURROUNDING_SPACES",
+        "INVALID_ROLE",
+        "DUPLICATE_USERNAME"
       ],
       "E-001": [
         "CHELLE_NOT_ELIGIBLE",
