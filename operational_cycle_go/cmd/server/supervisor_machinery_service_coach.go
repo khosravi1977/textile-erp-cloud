@@ -47,19 +47,68 @@ type supervisorMachineryServiceDraft struct {
 //     0, so quantity is not required in that case;
 //   - description stays optional and is never required.
 //
-// Editing (id or editing_id > 0) is UNKNOWN because the live draft cannot be
-// checked safely against the rows the handler would update. Every read error
-// becomes G-002 UNKNOWN; only SELECTs run, inside a read-only transaction.
-// Steps are marked done only after their facts were verified.
+// Editing (id or editing_id > 0) uses the same field rules and first checks
+// that the machinery_service row machineryServices() would UPDATE still
+// exists. The handler switches to its UPDATE branch on id > 0; editing_id is
+// the draft-only marker the form bridge may send, so it is only a fallback
+// when id is absent. A missing row is GUIDE E-002
+// (MACHINERY_SERVICE_NOT_FOUND).
+//
+// The handler's update first restores the old spare-part quantity and only
+// then checks and consumes the new quantity. The coach mirrors that order
+// read-only: when the selected part is unchanged, the restored old quantity
+// is available again before the new quantity is checked; when the part
+// changes, the old part is restored and the new part is checked against its
+// own current stock. A cleared part restores the old part without consuming
+// anything. Every read error becomes G-002 UNKNOWN; only SELECTs run, inside
+// a read-only transaction. Steps are marked done only after their facts were
+// verified.
 func (a *app) evaluateSupervisorMachineryService(graph *supervisorgraph.Graph, draft supervisorMachineryServiceDraft) supervisorEvaluation {
-	evaluation, _ := newSupervisorCoachEvaluation(graph, "machinery-services", "machinery_service.create")
-	if draft.ID > 0 || draft.EditingID > 0 {
-		addSupervisorFinding(&evaluation, supervisorSalonNumber{
-			RuleID: "PILOT-EDIT-001", Decision: "UNKNOWN", ReasonCode: "EDIT_NOT_SUPPORTED",
-			Message: "راهنمای زنده فعلاً فقط برای ثبت خدمات جدید ماشین‌آلات است؛ برای ویرایش از اعتبارسنجی خود فرم و سرور استفاده کن.",
-		})
-		finishSupervisorEvaluation(&evaluation)
-		return evaluation
+	// machineryServices() switches to its UPDATE branch on id > 0 and reads
+	// only `id` from the POST body; editing_id is the draft-only marker the
+	// form bridge may send. Prefer id (the handler's choice) and fall back to
+	// editing_id so both draft shapes an evaluate caller can send resolve the
+	// same target.
+	editID := draft.ID
+	if editID <= 0 {
+		editID = draft.EditingID
+	}
+	operation := "machinery_service.create"
+	if editID > 0 {
+		operation = "machinery_service.update"
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "machinery-services", operation)
+
+	var tx *sql.Tx
+	var err error
+	var oldPart, oldQuantity int64
+	if editID > 0 {
+		tx, err = a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن اطلاعات خدمات ماشین‌آلات انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		defer tx.Rollback()
+		var existingID int64
+		err = txQueryRow(a.dialect, tx,
+			`SELECT id_machinery_service, COALESCE(spare_part_id,0), COALESCE(quantity_spare,1) FROM machinery_service WHERE id_machinery_service=?`,
+			editID).Scan(&existingID, &oldPart, &oldQuantity)
+		if errors.Is(err, sql.ErrNoRows) {
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "MACHINERY_SERVICE_NOT_FOUND",
+				Message:    fmt.Sprintf("رکورد خدمات ماشین‌آلات در حال ویرایش با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره برای ویرایش انتخاب کن.", editID),
+				Numbers:    map[string]float64{"edit_id": float64(editID)},
+				NextAction: &supervisorNext{Tab: "machinery-services", Label: "تازه‌سازی فهرست خدمات ماشین‌آلات", Field: "id"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		if err != nil {
+			addSupervisorUnknown(&evaluation, "خواندن رکورد خدمات ماشین‌آلات در حال ویرایش انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
 	}
 
 	machineryName := strings.TrimSpace(draft.MachineryName)
@@ -94,13 +143,15 @@ func (a *app) evaluateSupervisorMachineryService(graph *supervisorgraph.Graph, d
 		return evaluation
 	}
 
-	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن اطلاعات خدمات ماشین‌آلات انجام نشد؛ نتیجه نامعلوم است.")
-		finishSupervisorEvaluation(&evaluation)
-		return evaluation
+	if tx == nil {
+		tx, err = a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			addSupervisorUnknown(&evaluation, "آماده‌سازی خواندن اطلاعات خدمات ماشین‌آلات انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+		defer tx.Rollback()
 	}
-	defer tx.Rollback()
 
 	serviceTypeEvidence := "service_type_id=0 service_type=not_set"
 	if draft.ServiceTypeID > 0 {
@@ -125,8 +176,11 @@ func (a *app) evaluateSupervisorMachineryService(graph *supervisorgraph.Graph, d
 		}
 		serviceTypeEvidence = fmt.Sprintf("service_type_id=%d service_type=%s", draft.ServiceTypeID, strings.TrimSpace(serviceTypeName))
 	}
-	setSupervisorStep(&evaluation, "draft_fields", "done",
-		fmt.Sprintf("fields=complete machinery_name=%s service_date=%s %s", machineryName, serviceDate, serviceTypeEvidence))
+	fieldsEvidence := fmt.Sprintf("fields=complete machinery_name=%s service_date=%s %s", machineryName, serviceDate, serviceTypeEvidence)
+	if editID > 0 {
+		fieldsEvidence = fmt.Sprintf("edit_id=%d exists=true ", editID) + fieldsEvidence
+	}
+	setSupervisorStep(&evaluation, "draft_fields", "done", fieldsEvidence)
 
 	operatorEvidence := "operator_name=not_set"
 	if operatorName != "" {
@@ -169,7 +223,29 @@ func (a *app) evaluateSupervisorMachineryService(graph *supervisorgraph.Graph, d
 	if draft.SparePartID == 0 {
 		// machineryServices() clears quantity when no part is selected, so
 		// neither a part nor a quantity is required for a valid draft.
-		setSupervisorStep(&evaluation, "spare_parts", "done", "spare_part_id=0 spare_part=not_set quantity=0 quantity_input_ignored=true")
+		spareEvidence := "spare_part_id=0 spare_part=not_set quantity=0 quantity_input_ignored=true"
+		if editID > 0 {
+			// The handler restores the old part before clearing the selection,
+			// even though no new quantity is consumed.
+			restoreEvidence := fmt.Sprintf("edit_id=%d old_spare_part_id=%d old_quantity=%d", editID, oldPart, oldQuantity)
+			if oldPart > 0 {
+				var oldStock int64
+				err := txQueryRow(a.dialect, tx,
+					`SELECT COALESCE(quantity,0) FROM spare_parts_inventory WHERE spare_part_id=?`, oldPart).Scan(&oldStock)
+				switch {
+				case errors.Is(err, sql.ErrNoRows):
+					restoreEvidence += " old_stock=missing"
+				case err != nil:
+					addSupervisorUnknown(&evaluation, "خواندن موجودی قطعهٔ قبلی برای بازگردانی انجام نشد؛ نتیجه نامعلوم است.")
+					finishSupervisorEvaluation(&evaluation)
+					return evaluation
+				default:
+					restoreEvidence += fmt.Sprintf(" old_stock_before=%d restored_quantity=%d old_stock_after=%d", oldStock, oldQuantity, oldStock+oldQuantity)
+				}
+			}
+			spareEvidence = restoreEvidence + " " + spareEvidence
+		}
+		setSupervisorStep(&evaluation, "spare_parts", "done", spareEvidence)
 		finishSupervisorEvaluation(&evaluation)
 		return evaluation
 	}
@@ -190,6 +266,25 @@ func (a *app) evaluateSupervisorMachineryService(graph *supervisorgraph.Graph, d
 		return evaluation
 	}
 	quantity := int64(draft.Quantity)
+
+	// The handler restores the old part before it reads and consumes the new
+	// part, so read that restored stock only for the edit evidence and for
+	// the same-part check below. A missing old inventory row makes the
+	// handler's restore a no-op; it is not itself a validation failure.
+	oldStock := int64(0)
+	oldStockFound := true
+	if editID > 0 && oldPart > 0 {
+		err = txQueryRow(a.dialect, tx,
+			`SELECT COALESCE(quantity,0) FROM spare_parts_inventory WHERE spare_part_id=?`, oldPart).Scan(&oldStock)
+		if errors.Is(err, sql.ErrNoRows) {
+			oldStock = 0
+			oldStockFound = false
+		} else if err != nil {
+			addSupervisorUnknown(&evaluation, "خواندن موجودی قطعهٔ قبلی برای بازگردانی انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
+	}
 
 	var stock int64
 	var partName string
@@ -213,24 +308,45 @@ func (a *app) evaluateSupervisorMachineryService(graph *supervisorgraph.Graph, d
 		finishSupervisorEvaluation(&evaluation)
 		return evaluation
 	}
-	if stock < quantity {
+	available := stock
+	restoreToSelected := int64(0)
+	if editID > 0 && oldPart > 0 && oldPart == draft.SparePartID {
+		// Same part: the handler adds back the old quantity before checking
+		// and subtracting the new quantity (the net effect is the difference).
+		available = stock + oldQuantity
+		restoreToSelected = oldQuantity
+	}
+	if available < quantity {
 		addSupervisorFinding(&evaluation, supervisorSalonNumber{
 			RuleID: "E-002", Decision: "GUIDE", ReasonCode: "INSUFFICIENT_SPARE_PART_STOCK",
 			Message: fmt.Sprintf("موجودی قطعهٔ «%s» برای این سرویس کافی نیست؛ موجودی فعلی %d و تعداد درخواستی %d است.",
-				partName, stock, quantity),
+				partName, available, quantity),
 			Numbers: map[string]float64{
-				"available": float64(stock),
+				"available": float64(available),
 				"requested": float64(quantity),
-				"deficit":   float64(quantity - stock),
+				"deficit":   float64(quantity - available),
 			},
 			NextAction: &supervisorNext{Tab: "machinery-services", Label: "بازبینی موجودی قطعه", Field: "quantity"},
 		})
 		finishSupervisorEvaluation(&evaluation)
 		return evaluation
 	}
-	setSupervisorStep(&evaluation, "spare_parts", "done",
-		fmt.Sprintf("spare_part_id=%d spare_part=%s stock_before=%d quantity=%d stock_after=%d",
-			draft.SparePartID, partName, stock, quantity, stock-quantity))
+	spareEvidence := fmt.Sprintf("spare_part_id=%d spare_part=%s stock_before=%d quantity=%d stock_after=%d",
+		draft.SparePartID, partName, stock, quantity, stock-quantity)
+	if editID > 0 {
+		oldEvidence := fmt.Sprintf("edit_id=%d old_spare_part_id=%d old_quantity=%d", editID, oldPart, oldQuantity)
+		if oldPart > 0 {
+			if oldStockFound {
+				oldEvidence += fmt.Sprintf(" old_stock_before=%d restored_quantity=%d old_stock_after=%d", oldStock, oldQuantity, oldStock+oldQuantity)
+			} else {
+				oldEvidence += " old_stock=missing"
+			}
+		}
+		spareEvidence = oldEvidence + " " + fmt.Sprintf(
+			"spare_part_id=%d spare_part=%s stock_before=%d restore_quantity=%d available_after_restore=%d quantity=%d stock_after=%d",
+			draft.SparePartID, partName, stock, restoreToSelected, available, quantity, available-quantity)
+	}
+	setSupervisorStep(&evaluation, "spare_parts", "done", spareEvidence)
 	finishSupervisorEvaluation(&evaluation)
 	return evaluation
 }

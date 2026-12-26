@@ -93,6 +93,40 @@ func coachMachineryServiceInventory(t *testing.T, application *app, sparePartID 
 	return quantity
 }
 
+// insertCoachMachineryServiceRow seeds one existing machinery_service row so
+// the edit-draft tests have a real target for machineryServices()' UPDATE
+// branch. This is test fixture setup only; the evaluator itself only reads.
+func insertCoachMachineryServiceRow(t *testing.T, application *app, sparePartID int64, quantity float64) int64 {
+	t.Helper()
+	result, err := application.exec(
+		`INSERT INTO machinery_service (machinery_name, service_date, spare_part_id, quantity_spare, description_service, operator_name) VALUES (?,?,?,?,?,?)`,
+		"ماشین قبلی جوجو-خدمات ماشین", "1405/09/01", nullID(sparePartID), quantity, "رکورد قبلی آزمایشی", "اپراتور قبلی جوجو")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// coachMachineryServiceRowSnapshot returns every column machineryServices()
+// writes for one row so the edit tests can prove the evaluator left the
+// target untouched.
+func coachMachineryServiceRowSnapshot(t *testing.T, application *app, id int64) string {
+	t.Helper()
+	var machineryName, serviceDate, description, operatorName string
+	var serviceTypeID, sparePartID, quantity int64
+	err := application.queryRow(`SELECT COALESCE(machinery_name,''), COALESCE(service_date,''), COALESCE(service_type_id,0),
+		COALESCE(spare_part_id,0), COALESCE(quantity_spare,1), COALESCE(description_service,''), COALESCE(operator_name,'')
+		FROM machinery_service WHERE id_machinery_service=?`, id).Scan(&machineryName, &serviceDate, &serviceTypeID, &sparePartID, &quantity, &description, &operatorName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%s|%s|%d|%d|%d|%s|%s", machineryName, serviceDate, serviceTypeID, sparePartID, quantity, description, operatorName)
+}
+
 func coachMachineryServiceStepStates(evaluation supervisorEvaluation) string {
 	states := make([]string, 0, len(evaluation.Steps))
 	for _, step := range evaluation.Steps {
@@ -643,68 +677,468 @@ func TestSupervisorMachineryServiceValidatesQuantityAndStock(t *testing.T) {
 	}
 }
 
-func TestSupervisorMachineryServiceTreatsEditingAsUnknown(t *testing.T) {
+func TestSupervisorMachineryServiceEditAllowsWithoutWriting(t *testing.T) {
+	fixture := newCoachMachineryServiceFixture(t)
+	application := fixture.application
+	graph := coachMachineryServiceGraph(t)
+	rowID := insertCoachMachineryServiceRow(t, application, fixture.sparePartID, fixture.draft.Quantity)
+	before := coachMachineryServiceRowCounts(t, application)
+	beforeRow := coachMachineryServiceRowSnapshot(t, application, rowID)
+	stockBefore := coachMachineryServiceInventory(t, application, fixture.sparePartID)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*supervisorMachineryServiceDraft)
+	}{
+		{name: "editing_id", mutate: func(d *supervisorMachineryServiceDraft) { d.EditingID = rowID }},
+		{name: "id", mutate: func(d *supervisorMachineryServiceDraft) { d.ID = rowID }},
+		{name: "both", mutate: func(d *supervisorMachineryServiceDraft) { d.ID, d.EditingID = rowID, rowID }},
+		{name: "id wins over a different editing_id", mutate: func(d *supervisorMachineryServiceDraft) { d.ID, d.EditingID = rowID, rowID+500 }},
+	} {
+		edit := fixture.draft
+		tc.mutate(&edit)
+		evaluation := evaluateCoachMachineryService(application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: valid machinery-service edit should be ALLOW without findings: %+v", tc.name, evaluation)
+		}
+		if evaluation.Operation != "machinery_service.update" || evaluation.Surface != "machinery-services" ||
+			evaluation.EvaluatorID != "evaluator:coach-machinery-service" || evaluation.WorkflowID != "W-S03" {
+			t.Fatalf("%s: edit metadata is wrong: %+v", tc.name, evaluation)
+		}
+		if states := coachMachineryServiceStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("%s: edit step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, fmt.Sprintf("edit_id=%d exists=true", rowID)) {
+			t.Fatalf("%s: draft_fields evidence should carry the verified edit target: %q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, fmt.Sprintf("old_spare_part_id=%d old_quantity=3", fixture.sparePartID)) ||
+			!strings.Contains(evidence, "old_stock_before=10 restored_quantity=3 old_stock_after=13") ||
+			!strings.Contains(evidence, "stock_before=10 restore_quantity=3 available_after_restore=13 quantity=3 stock_after=10") {
+			t.Fatalf("%s: spare_parts evidence should show the old stock restored before the new quantity is checked: %q", tc.name, evidence)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: edit evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+
+	requireCoachMachineryServiceRowsUnchanged(t, application, before)
+	if afterRow := coachMachineryServiceRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("edit evaluator changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if got := coachMachineryServiceInventory(t, application, fixture.sparePartID); got != stockBefore || got != fixture.stock {
+		t.Fatalf("edit evaluations changed inventory: got=%d want=%d", got, stockBefore)
+	}
+
+	// Optional fields stay optional on an edit, and clearing the part restores
+	// the old quantity in the handler's stock accounting without any writes.
+	optional := supervisorMachineryServiceDraft{
+		MachineryName: "ماشین بدون قطعهٔ ویرایشی جوجو",
+		ServiceDate:   "1405/10/11",
+		EditingID:     rowID,
+		Quantity:      1,
+	}
+	evaluation := evaluateCoachMachineryService(application, graph, optional)
+	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 || evaluation.Operation != "machinery_service.update" {
+		t.Fatalf("optional-field edit should be ALLOW: %+v", evaluation)
+	}
+	if states := coachMachineryServiceStepStates(evaluation); states != "done,done,done,current" {
+		t.Fatalf("optional-field edit step states=%s: %+v", states, evaluation.Steps)
+	}
+	if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, fmt.Sprintf("old_spare_part_id=%d old_quantity=3", fixture.sparePartID)) ||
+		!strings.Contains(evidence, "old_stock_before=10 restored_quantity=3 old_stock_after=13") ||
+		!strings.Contains(evidence, "spare_part_id=0") || !strings.Contains(evidence, "quantity=0") {
+		t.Fatalf("clearing the part should report the restored old stock: %q", evidence)
+	}
+	requireCoachMachineryServiceRowsUnchanged(t, application, before)
+	if afterRow := coachMachineryServiceRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("optional-field edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if got := coachMachineryServiceInventory(t, application, fixture.sparePartID); got != stockBefore {
+		t.Fatalf("optional-field edit changed inventory: got=%d want=%d", got, stockBefore)
+	}
+}
+
+func TestSupervisorMachineryServiceEditGuidesMissingRow(t *testing.T) {
 	fixture := newCoachMachineryServiceFixture(t)
 	application := fixture.application
 	graph := coachMachineryServiceGraph(t)
 	before := coachMachineryServiceRowCounts(t, application)
 	stockBefore := coachMachineryServiceInventory(t, application, fixture.sparePartID)
 
-	for name, mutate := range map[string]func(*supervisorMachineryServiceDraft){
-		"id":         func(d *supervisorMachineryServiceDraft) { d.ID = 42 },
-		"editing_id": func(d *supervisorMachineryServiceDraft) { d.EditingID = 43 },
+	for _, tc := range []struct {
+		name   string
+		wantID int64
+		mutate func(*supervisorMachineryServiceDraft)
+	}{
+		{name: "editing_id", wantID: 4242, mutate: func(d *supervisorMachineryServiceDraft) { d.EditingID = 4242 }},
+		{name: "id", wantID: 4243, mutate: func(d *supervisorMachineryServiceDraft) { d.ID = 4243 }},
+		{name: "both", wantID: 4244, mutate: func(d *supervisorMachineryServiceDraft) { d.ID, d.EditingID = 4244, 4244 }},
+		{name: "id wins over a different editing_id", wantID: 4245, mutate: func(d *supervisorMachineryServiceDraft) { d.ID, d.EditingID = 4245, 4246 }},
 	} {
-		editing := fixture.draft
-		mutate(&editing)
-		evaluation := evaluateCoachMachineryService(application, graph, editing)
-		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
-			t.Fatalf("%s: edit draft status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+		edit := fixture.draft
+		tc.mutate(&edit)
+		evaluation := evaluateCoachMachineryService(application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: missing edit target status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
 		}
-		finding := requireCoachMachineryServiceFinding(t, graph, evaluation, "PILOT-EDIT-001")
-		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "EDIT_NOT_SUPPORTED" {
-			t.Fatalf("%s: edit guidance=%+v", name, finding)
+		if evaluation.Operation != "machinery_service.update" {
+			t.Fatalf("%s: missing edit target operation=%q", tc.name, evaluation.Operation)
 		}
-		if !strings.Contains(finding.Message, "ویرایش") || !strings.Contains(finding.Message, "ماشین‌آلات") {
-			t.Fatalf("%s: edit message should explain this is only for a new machinery service: %q", name, finding.Message)
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing edit target should only guide the missing row: %+v", tc.name, evaluation.Findings)
 		}
-		if len(evaluation.Findings) != 1 {
-			t.Fatalf("%s: editing must not fall through to new-record guidance: %+v", name, evaluation.Findings)
+		finding := requireCoachMachineryServiceFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "MACHINERY_SERVICE_NOT_FOUND" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "machinery-services" || finding.NextAction.Field != "id" ||
+			finding.Numbers["edit_id"] != float64(tc.wantID) ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", tc.wantID)) || !strings.Contains(finding.Message, "پیدا نشد") {
+			t.Fatalf("%s: missing edit target guidance=%+v", tc.name, finding)
 		}
 		if states := coachMachineryServiceStepStates(evaluation); states != "current,remaining,remaining,remaining" {
-			t.Fatalf("%s: edit step states=%s: %+v", name, states, evaluation.Steps)
+			t.Fatalf("%s: missing edit target step states=%s: %+v", tc.name, states, evaluation.Steps)
 		}
 		for _, step := range evaluation.Steps {
 			if step.State == "done" {
-				t.Fatalf("%s: edit marked a step done: %+v", name, evaluation.Steps)
+				t.Fatalf("%s: missing edit target marked a step done: %+v", tc.name, evaluation.Steps)
 			}
 		}
 		if _, err := json.Marshal(evaluation); err != nil {
-			t.Fatalf("%s: edit evaluation is not JSON-safe: %v", name, err)
+			t.Fatalf("%s: missing edit evaluation is not JSON-safe: %v", tc.name, err)
 		}
 	}
 
-	// Editing wins even when the rest of the draft would fail validation.
+	// An edit draft with an empty form is still checked against the row it
+	// names: the missing row is guided as E-002, not the old blanket
+	// PILOT-EDIT-001 UNKNOWN.
 	emptyEdit := supervisorMachineryServiceDraft{EditingID: 7}
 	evaluation := evaluateCoachMachineryService(application, graph, emptyEdit)
-	if evaluation.GlobalStatus != "UNKNOWN" || len(evaluation.Findings) != 1 || !hasCoachRule(evaluation, "PILOT-EDIT-001") {
-		t.Fatalf("empty editing draft should be UNKNOWN PILOT-EDIT-001 only: %+v", evaluation)
+	if evaluation.GlobalStatus != "GUIDE" || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+		t.Fatalf("empty editing draft should guide the missing row, not PILOT-EDIT-001: %+v", evaluation)
+	}
+	finding := requireCoachMachineryServiceFinding(t, graph, evaluation, "E-002")
+	if finding.ReasonCode != "MACHINERY_SERVICE_NOT_FOUND" || finding.Numbers["edit_id"] != 7 {
+		t.Fatalf("empty editing draft guidance=%+v", finding)
 	}
 	requireCoachMachineryServiceRowsUnchanged(t, application, before)
 	if got := coachMachineryServiceInventory(t, application, fixture.sparePartID); got != stockBefore {
-		t.Fatalf("edit evaluations changed inventory: got=%d want=%d", got, stockBefore)
+		t.Fatalf("missing-row edit evaluations changed inventory: got=%d want=%d", got, stockBefore)
+	}
+}
+
+func TestSupervisorMachineryServiceEditUsesCreateFieldRules(t *testing.T) {
+	fixture := newCoachMachineryServiceFixture(t)
+	application := fixture.application
+	graph := coachMachineryServiceGraph(t)
+	rowID := insertCoachMachineryServiceRow(t, application, fixture.sparePartID, fixture.draft.Quantity)
+	before := coachMachineryServiceRowCounts(t, application)
+	beforeRow := coachMachineryServiceRowSnapshot(t, application, rowID)
+	stockBefore := coachMachineryServiceInventory(t, application, fixture.sparePartID)
+
+	for _, tc := range []struct {
+		name       string
+		reason     string
+		field      string
+		wantStates string
+		mutate     func(*supervisorMachineryServiceDraft)
+	}{
+		{name: "missing machinery_name", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) { d.MachineryName = "   " }},
+		{name: "missing service_date", reason: "DRAFT_INCOMPLETE", field: "form", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) { d.ServiceDate = "\t" }},
+		{name: "negative service_type_id", reason: "INVALID_SERVICE_TYPE", field: "service_type_id", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) { d.ServiceTypeID = -4 }},
+		{name: "unknown service_type_id", reason: "INVALID_SERVICE_TYPE", field: "service_type_id", wantStates: "current,remaining,remaining,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) { d.ServiceTypeID = 987654 }},
+		{name: "unknown operator_name", reason: "INVALID_OPERATOR", field: "operator_name", wantStates: "done,current,remaining,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) {
+				d.OperatorName = "اپراتور ناموجود جوجو-خدمات"
+			}},
+		{name: "negative spare_part_id", reason: "INVALID_SPARE_PART", field: "spare_part_id", wantStates: "done,done,current,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) { d.SparePartID = -5 }},
+		{name: "unknown spare_part_id", reason: "INVALID_SPARE_PART", field: "spare_part_id", wantStates: "done,done,current,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) { d.SparePartID = 987654 }},
+		{name: "invalid quantity", reason: "INVALID_QUANTITY", field: "quantity", wantStates: "done,done,current,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) { d.Quantity = 0 }},
+		{name: "quantity over restored stock", reason: "INSUFFICIENT_SPARE_PART_STOCK", field: "quantity", wantStates: "done,done,current,remaining",
+			mutate: func(d *supervisorMachineryServiceDraft) { d.Quantity = 14 }},
+	} {
+		edit := fixture.draft
+		edit.EditingID = rowID
+		tc.mutate(&edit)
+		evaluation := evaluateCoachMachineryService(application, graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: invalid edit field status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if evaluation.Operation != "machinery_service.update" {
+			t.Fatalf("%s: invalid edit field operation=%q", tc.name, evaluation.Operation)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: invalid edit field should be plain E-002 field guidance: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachMachineryServiceFinding(t, graph, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != tc.reason ||
+			finding.NextAction == nil || finding.NextAction.Tab != "machinery-services" || finding.NextAction.Field != tc.field {
+			t.Fatalf("%s: invalid edit field guidance=%+v", tc.name, finding)
+		}
+		if states := coachMachineryServiceStepStates(evaluation); states != tc.wantStates {
+			t.Fatalf("%s: invalid edit field step states=%s want=%s: %+v", tc.name, states, tc.wantStates, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: invalid edit evaluation is not JSON-safe: %v", tc.name, err)
+		}
 	}
 
-	// Editing needs no database read at all: the result must not change when
-	// the database is unavailable.
-	if err := application.db.Close(); err != nil {
+	requireCoachMachineryServiceRowsUnchanged(t, application, before)
+	if afterRow := coachMachineryServiceRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("invalid edit evaluations changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if got := coachMachineryServiceInventory(t, application, fixture.sparePartID); got != stockBefore {
+		t.Fatalf("invalid edit evaluations changed inventory: got=%d want=%d", got, stockBefore)
+	}
+}
+
+func TestSupervisorMachineryServiceEditMirrorsSparePartStock(t *testing.T) {
+	fixture := newCoachMachineryServiceFixture(t)
+	application := fixture.application
+	graph := coachMachineryServiceGraph(t)
+
+	secondPartName := "قطعهٔ دوم جوجو-خدمات ماشین"
+	secondPartID := insertCoachLookup(t, application, "spare_part", "id_spare_part", "name_spare_part", secondPartName)
+	if _, err := application.exec(
+		`INSERT INTO spare_parts_inventory (spare_part_id, part_name, part_number, quantity, condition_status) VALUES (?,?,?,?,?)`,
+		secondPartID, secondPartName, "JOJO-MS-002", 5, "سالم"); err != nil {
 		t.Fatal(err)
 	}
-	afterClose := fixture.draft
-	afterClose.ID = 42
-	evaluation = evaluateCoachMachineryService(application, graph, afterClose)
-	if evaluation.GlobalStatus != "UNKNOWN" || len(evaluation.Findings) != 1 || !hasCoachRule(evaluation, "PILOT-EDIT-001") {
-		t.Fatalf("edit with closed database should stay UNKNOWN PILOT-EDIT-001: %+v", evaluation)
+	rowID := insertCoachMachineryServiceRow(t, application, fixture.sparePartID, fixture.draft.Quantity)
+	before := coachMachineryServiceRowCounts(t, application)
+	beforeRow := coachMachineryServiceRowSnapshot(t, application, rowID)
+	stockA := coachMachineryServiceInventory(t, application, fixture.sparePartID)
+	stockB := coachMachineryServiceInventory(t, application, secondPartID)
+
+	// Same part: current stock 10 plus the restored old quantity 3 makes 13
+	// available to the new quantity (the handler restores before it consumes).
+	atLimit := fixture.draft
+	atLimit.EditingID = rowID
+	atLimit.Quantity = 13
+	evaluation := evaluateCoachMachineryService(application, graph, atLimit)
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("quantity equal to restored stock should be ALLOW: status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 	}
+	if evaluation.Operation != "machinery_service.update" {
+		t.Fatalf("restored-stock edit operation=%q", evaluation.Operation)
+	}
+	if states := coachMachineryServiceStepStates(evaluation); states != "done,done,done,current" {
+		t.Fatalf("restored-stock edit step states=%s: %+v", states, evaluation.Steps)
+	}
+	if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "available_after_restore=13 quantity=13 stock_after=0") {
+		t.Fatalf("restored-stock evidence=%q", evidence)
+	}
+	requireCoachMachineryServiceRowsUnchanged(t, application, before)
+	if afterRow := coachMachineryServiceRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("restored-stock edit changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if got := coachMachineryServiceInventory(t, application, fixture.sparePartID); got != stockA || got != fixture.stock {
+		t.Fatalf("restored-stock edit changed inventory: got=%d want=%d", got, stockA)
+	}
+
+	overLimit := fixture.draft
+	overLimit.EditingID = rowID
+	overLimit.Quantity = 14
+	evaluation = evaluateCoachMachineryService(application, graph, overLimit)
+	if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success {
+		t.Fatalf("quantity over restored stock status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	}
+	if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+		t.Fatalf("quantity over restored stock should be plain E-002 guidance: %+v", evaluation.Findings)
+	}
+	finding := requireCoachMachineryServiceFinding(t, graph, evaluation, "E-002")
+	if finding.Decision != "GUIDE" || finding.ReasonCode != "INSUFFICIENT_SPARE_PART_STOCK" ||
+		finding.NextAction == nil || finding.NextAction.Tab != "machinery-services" || finding.NextAction.Field != "quantity" ||
+		finding.Numbers["available"] != 13 || finding.Numbers["requested"] != 14 || finding.Numbers["deficit"] != 1 ||
+		!strings.Contains(finding.Message, fixture.sparePartName) || !strings.Contains(finding.Message, "13") ||
+		!strings.Contains(finding.Message, "14") {
+		t.Fatalf("quantity over restored stock guidance=%+v", finding)
+	}
+	if states := coachMachineryServiceStepStates(evaluation); states != "done,done,current,remaining" {
+		t.Fatalf("quantity over restored stock step states=%s: %+v", states, evaluation.Steps)
+	}
+	if _, err := json.Marshal(evaluation); err != nil {
+		t.Fatalf("quantity over restored stock evaluation is not JSON-safe: %v", err)
+	}
+	requireCoachMachineryServiceRowsUnchanged(t, application, before)
+
+	// Different part: the old part is restored but its quantity is not
+	// available to the new part; the new part is checked against its own 5.
+	switchExact := fixture.draft
+	switchExact.EditingID = rowID
+	switchExact.SparePartID = secondPartID
+	switchExact.Quantity = 5
+	evaluation = evaluateCoachMachineryService(application, graph, switchExact)
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 || evaluation.Operation != "machinery_service.update" {
+		t.Fatalf("switching part with exactly enough stock should be ALLOW: %+v", evaluation)
+	}
+	if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, fmt.Sprintf("old_spare_part_id=%d old_quantity=3", fixture.sparePartID)) ||
+		!strings.Contains(evidence, "old_stock_before=10 restored_quantity=3 old_stock_after=13") ||
+		!strings.Contains(evidence, fmt.Sprintf("spare_part_id=%d", secondPartID)) ||
+		!strings.Contains(evidence, "stock_before=5 restore_quantity=0 available_after_restore=5 quantity=5 stock_after=0") {
+		t.Fatalf("switching-part evidence=%q", evidence)
+	}
+
+	switchOver := switchExact
+	switchOver.Quantity = 6
+	evaluation = evaluateCoachMachineryService(application, graph, switchOver)
+	if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success {
+		t.Fatalf("switching part over stock status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	}
+	finding = requireCoachMachineryServiceFinding(t, graph, evaluation, "E-002")
+	if finding.ReasonCode != "INSUFFICIENT_SPARE_PART_STOCK" || finding.Numbers["available"] != 5 ||
+		finding.Numbers["requested"] != 6 || finding.Numbers["deficit"] != 1 || !strings.Contains(finding.Message, secondPartName) {
+		t.Fatalf("switching part over stock guidance=%+v", finding)
+	}
+	if states := coachMachineryServiceStepStates(evaluation); states != "done,done,current,remaining" {
+		t.Fatalf("switching part over stock step states=%s: %+v", states, evaluation.Steps)
+	}
+	requireCoachMachineryServiceRowsUnchanged(t, application, before)
+	if afterRow := coachMachineryServiceRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("switching-part edits changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if got := coachMachineryServiceInventory(t, application, fixture.sparePartID); got != stockA {
+		t.Fatalf("switching-part edits changed the old part stock: got=%d want=%d", got, stockA)
+	}
+	if got := coachMachineryServiceInventory(t, application, secondPartID); got != stockB {
+		t.Fatalf("switching-part edits changed the new part stock: got=%d want=%d", got, stockB)
+	}
+
+	// A legacy NULL quantity_spare is restored as 1, exactly like the
+	// handler's COALESCE(quantity_spare,1).
+	legacyID := insertCoachMachineryServiceRow(t, application, fixture.sparePartID, 0)
+	if _, err := application.exec(`UPDATE machinery_service SET quantity_spare=NULL WHERE id_machinery_service=?`, legacyID); err != nil {
+		t.Fatal(err)
+	}
+	before = coachMachineryServiceRowCounts(t, application)
+	legacy := fixture.draft
+	legacy.EditingID = legacyID
+	legacy.Quantity = 11
+	evaluation = evaluateCoachMachineryService(application, graph, legacy)
+	if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("legacy NULL old quantity at restored limit should be ALLOW: %+v", evaluation)
+	}
+	if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "old_quantity=1") ||
+		!strings.Contains(evidence, "available_after_restore=11 quantity=11 stock_after=0") {
+		t.Fatalf("legacy NULL old quantity evidence=%q", evidence)
+	}
+	legacyOver := legacy
+	legacyOver.Quantity = 12
+	evaluation = evaluateCoachMachineryService(application, graph, legacyOver)
+	if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success {
+		t.Fatalf("legacy NULL old quantity over limit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+	}
+	finding = requireCoachMachineryServiceFinding(t, graph, evaluation, "E-002")
+	if finding.ReasonCode != "INSUFFICIENT_SPARE_PART_STOCK" || finding.Numbers["available"] != 11 ||
+		finding.Numbers["requested"] != 12 || finding.Numbers["deficit"] != 1 {
+		t.Fatalf("legacy NULL old quantity over limit guidance=%+v", finding)
+	}
+	requireCoachMachineryServiceRowsUnchanged(t, application, before)
+	if afterRow := coachMachineryServiceRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("legacy-quantity edits changed the original edit row: before=%q after=%q", beforeRow, afterRow)
+	}
+	if got := coachMachineryServiceInventory(t, application, fixture.sparePartID); got != stockA {
+		t.Fatalf("legacy-quantity edits changed inventory: got=%d want=%d", got, stockA)
+	}
+	if got := coachMachineryServiceInventory(t, application, secondPartID); got != stockB {
+		t.Fatalf("legacy-quantity edits changed second part inventory: got=%d want=%d", got, stockB)
+	}
+}
+
+func TestSupervisorMachineryServiceEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	requireUnknown := func(t *testing.T, graph *supervisorgraph.Graph, evaluation supervisorEvaluation, wantStates string) {
+		t.Helper()
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachMachineryServiceFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("unknown-facts guidance=%+v", finding)
+		}
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("database failure must be UNKNOWN G-002 only: %+v", evaluation.Findings)
+		}
+		if evaluation.Operation != "machinery_service.update" {
+			t.Fatalf("database failure edit operation=%q", evaluation.Operation)
+		}
+		if states := coachMachineryServiceStepStates(evaluation); states != wantStates {
+			t.Fatalf("database failure step states=%s, want %s: %+v", states, wantStates, evaluation.Steps)
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("database failure evaluation is not JSON-safe: %v", err)
+		}
+	}
+
+	t.Run("closed database", func(t *testing.T) {
+		fixture := newCoachMachineryServiceFixture(t)
+		graph := coachMachineryServiceGraph(t)
+		rowID := insertCoachMachineryServiceRow(t, fixture.application, fixture.sparePartID, fixture.draft.Quantity)
+		edit := fixture.draft
+		edit.EditingID = rowID
+		if err := fixture.application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachMachineryService(fixture.application, graph, edit)
+		requireUnknown(t, graph, evaluation, "current,remaining,remaining,remaining")
+	})
+
+	t.Run("missing machinery_service table", func(t *testing.T) {
+		fixture := newCoachMachineryServiceFixture(t)
+		graph := coachMachineryServiceGraph(t)
+		rowID := insertCoachMachineryServiceRow(t, fixture.application, fixture.sparePartID, fixture.draft.Quantity)
+		edit := fixture.draft
+		edit.EditingID = rowID
+		if _, err := fixture.application.exec(`DROP TABLE machinery_service`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachMachineryService(fixture.application, graph, edit)
+		requireUnknown(t, graph, evaluation, "current,remaining,remaining,remaining")
+		if got := coachMachineryServiceInventory(t, fixture.application, fixture.sparePartID); got != fixture.stock {
+			t.Fatalf("missing machinery_service edit changed inventory: got=%d want=%d", got, fixture.stock)
+		}
+	})
+
+	t.Run("missing service_type table while editing", func(t *testing.T) {
+		fixture := newCoachMachineryServiceFixture(t)
+		graph := coachMachineryServiceGraph(t)
+		rowID := insertCoachMachineryServiceRow(t, fixture.application, fixture.sparePartID, fixture.draft.Quantity)
+		beforeRow := coachMachineryServiceRowSnapshot(t, fixture.application, rowID)
+		edit := fixture.draft
+		edit.EditingID = rowID
+		if _, err := fixture.application.exec(`DROP TABLE service_type`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachMachineryService(fixture.application, graph, edit)
+		requireUnknown(t, graph, evaluation, "current,remaining,remaining,remaining")
+		if afterRow := coachMachineryServiceRowSnapshot(t, fixture.application, rowID); afterRow != beforeRow {
+			t.Fatalf("service_type read failure changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+		if got := coachMachineryServiceInventory(t, fixture.application, fixture.sparePartID); got != fixture.stock {
+			t.Fatalf("service_type read failure changed inventory: got=%d want=%d", got, fixture.stock)
+		}
+	})
+
+	t.Run("missing spare_parts_inventory table while editing", func(t *testing.T) {
+		fixture := newCoachMachineryServiceFixture(t)
+		graph := coachMachineryServiceGraph(t)
+		rowID := insertCoachMachineryServiceRow(t, fixture.application, fixture.sparePartID, fixture.draft.Quantity)
+		beforeRow := coachMachineryServiceRowSnapshot(t, fixture.application, rowID)
+		edit := fixture.draft
+		edit.EditingID = rowID
+		if _, err := fixture.application.exec(`DROP TABLE spare_parts_inventory`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachMachineryService(fixture.application, graph, edit)
+		requireUnknown(t, graph, evaluation, "done,done,current,remaining")
+		if afterRow := coachMachineryServiceRowSnapshot(t, fixture.application, rowID); afterRow != beforeRow {
+			t.Fatalf("inventory read failure changed the edited row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
 }
 
 func TestSupervisorMachineryServiceReportsUnknownWhenFactsUnavailable(t *testing.T) {
