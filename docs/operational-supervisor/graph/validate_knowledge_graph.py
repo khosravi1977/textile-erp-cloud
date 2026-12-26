@@ -20,7 +20,7 @@ def fail(message: str) -> None:
 
 
 graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
-if graph.get("graph_version") != "0.12.0":
+if graph.get("graph_version") != "0.13.0":
     fail("unexpected graph_version")
 if graph.get("language") != "fa":
     fail("language must be fa")
@@ -59,7 +59,7 @@ def by_type(kind: str) -> list[dict]:
 expected_types = {
     "Module": 1, "Domain": 9, "Page": 24, "Workflow": 27, "Step": 67, "State": 25,
     "Route": 68, "Permission": 26, "Table": 64, "Rule": 71,
-    "Evaluator": 17, "ReasonCode": 70, "Gap": 5, "Risk": 8,
+    "Evaluator": 17, "ReasonCode": 71, "Gap": 5, "Risk": 8,
 }
 actual_types = Counter(node_type.values())
 for kind, expected in expected_types.items():
@@ -106,7 +106,7 @@ for rule in by_type("Rule"):
         fail("rule without domain: " + rid)
 if not any(e["to"] == "evaluator:salon-state" and e["type"] == "active_in_pilot" for e in edges):
     fail("no implemented rule linked to salon evaluator")
-if len([e for e in edges if e["type"] == "active_in_pilot"]) != 82:
+if len([e for e in edges if e["type"] == "active_in_pilot"]) != 68:
     fail("implemented rule layer incomplete")
 for surface, page, evaluator_id in (
     ("chelle", "chelle", "evaluator:coach-chel"),
@@ -159,7 +159,7 @@ if source_groups["server_production_go"] != 48:
     fail("server production file count wrong")
 if source_groups["web_react_source"] != 18:
     fail("web source file count wrong")
-if sum(int(row["lines"]) for row in rows) != 38788:
+if sum(int(row["lines"]) for row in rows) != 39287:
     fail("manifest line total wrong")
 for row in rows:
     path = REPO / row["path"]

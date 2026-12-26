@@ -24,7 +24,7 @@ OFFLINE = REPO / "operational_cycle_go/offline_salon_web/src"
 DOCS = REPO / "docs/operational-supervisor"
 GRAPH = DOCS / "OPERATIONAL-KNOWLEDGE-GRAPH.json"
 BASELINE = "2f3b980ba26d60ae5da7f5918153390a29bbde1c"
-GRAPH_VERSION = "0.12.0"
+GRAPH_VERSION = "0.13.0"
 GENERATED_AT = "2026-12-25T20:30:00Z"
 
 
@@ -568,7 +568,7 @@ for rid, reason in salon_pairs:
     if reason not in salon_reasons[rid]:
         salon_reasons[rid].append(reason)
 salon_rule_ids = sorted(salon_reasons)
-if len(salon_rule_ids) != 8:
+if len(salon_rule_ids) != 7:
     raise ValueError("unexpected salon pilot rule ids: " + repr(salon_rule_ids))
 
 coach_path = SERVER / "supervisor_coach.go"
@@ -586,21 +586,21 @@ for rid, reason in all_pairs:
 
 ACTIVE_BY_EVALUATOR = {
     "evaluator:salon-state": salon_rule_ids,
-    "evaluator:coach-chel": ["B-001", "B-002", "B-003", "E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-gere": ["B-008", "C-001", "C-002", "E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-weft": ["D-001", "D-002", "D-003", "D-004", "D-008", "E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-waste": ["D-004", "E-002", "E-011", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-chel": ["B-001", "B-002", "B-003", "E-002", "G-002"],
+    "evaluator:coach-gere": ["B-008", "C-001", "C-002", "E-002", "G-002"],
+    "evaluator:coach-weft": ["D-001", "D-002", "D-003", "D-004", "D-008", "E-002", "G-002"],
+    "evaluator:coach-waste": ["D-004", "E-002", "E-011", "G-002"],
     "evaluator:coach-formula": ["E-002", "E-003", "E-008", "G-002"],
-    "evaluator:coach-outbound": ["E-002", "G-002", "I-001", "I-002", "I-003", "I-004", "PILOT-EDIT-001"],
-    "evaluator:coach-yarn-in": ["A-001", "A-003", "A-005", "E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-yarn-out": ["A-002", "A-004", "A-005", "E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-empty-beam": ["B-001", "B-006", "B-007", "E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-expense": ["E-002", "F-002", "F-003", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-spare-part": ["E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-machinery-service": ["E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-misc-movement": ["E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-outbound": ["E-002", "G-002", "I-001", "I-002", "I-003", "I-004"],
+    "evaluator:coach-yarn-in": ["A-001", "A-003", "A-005", "E-002", "G-002"],
+    "evaluator:coach-yarn-out": ["A-002", "A-004", "A-005", "E-002", "G-002"],
+    "evaluator:coach-empty-beam": ["B-001", "B-006", "B-007", "E-002", "G-002"],
+    "evaluator:coach-expense": ["E-002", "F-002", "F-003", "G-002"],
+    "evaluator:coach-spare-part": ["E-002", "G-002"],
+    "evaluator:coach-machinery-service": ["E-002", "G-002"],
+    "evaluator:coach-misc-movement": ["E-002", "G-002"],
     "evaluator:coach-user": ["E-002", "G-002", "PILOT-EDIT-001"],
-    "evaluator:coach-initial": ["E-002", "G-002", "PILOT-EDIT-001"],
+    "evaluator:coach-initial": ["E-002", "G-002"],
 }
 active_rule_ids = sorted({rid for ids in ACTIVE_BY_EVALUATOR.values() for rid in ids})
 

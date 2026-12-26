@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -105,6 +109,101 @@ func reserveCoachOutInvoiceTaghe(t *testing.T, application *app, code, sessionID
 	if _, err := application.exec(`INSERT INTO loading_reservations (taghe_code,session_id,reserved_at) VALUES (?,?,?)`,
 		code, sessionID, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func insertCoachOutInvoiceTaghe(t *testing.T, application *app, id int64, kala string) {
+	t.Helper()
+	if _, err := application.exec(`INSERT INTO salon
+		(id_salon,metr_salon,w_salon,machin_salon,user_salon,tarikh_salon,kala_salon,ham_pod_salon,ham_chelle_salon,shom_chelle_salon)
+		VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		id, 20.0, 6.0, "M-1", "operator", "1405/10/01", kala, "هم‌بافت پود خروج", "هم‌بافت تار خروج", "CH-JOJO-OUT"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func insertCoachOutInvoiceRow(t *testing.T, application *app, invoiceNo, code, customer, sanad, kala string) {
+	t.Helper()
+	if _, err := application.exec(`INSERT INTO f_khor
+		(tarikh_f_khor,shom_f_khor,taghe_cod_f_khor,mosh_f_khor,shomare_sanad,kala_name_f_khor)
+		VALUES ('1405/10/01',?,?,?,?,?)`, invoiceNo, code, customer, sanad, kala); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newCoachOutInvoiceEditFixture is the create fixture plus the two f_khor
+// line rows that the edit draft is replacing. The edit target is the old
+// invoice number, exactly as the form's old_invoice_no field carries it.
+func newCoachOutInvoiceEditFixture(t *testing.T) (*app, supervisorOutInvoiceDraft) {
+	t.Helper()
+	application, draft := newCoachOutInvoiceFixture(t)
+	for _, item := range draft.Items {
+		insertCoachOutInvoiceRow(t, application, draft.InvoiceNo, item.supervisorTagheCode(), draft.Customer, draft.SanadNo, draft.Kala)
+	}
+	draft.EditingID = 1
+	draft.OldInvoiceNo = draft.InvoiceNo
+	return application, draft
+}
+
+// outInvoiceCoachStateSnapshot captures the stored rows the evaluator could
+// disturb, not only their counts: the full f_khor lines (including ids) and the
+// loading-session, item and reservation state. An ALLOW edit must leave it
+// byte-for-byte unchanged because the writable handler is the only writer.
+func outInvoiceCoachStateSnapshot(t *testing.T, application *app) string {
+	t.Helper()
+	tables := []struct {
+		name  string
+		query string
+	}{
+		{"f_khor", `SELECT id_f_khor, COALESCE(tarikh_f_khor,''), COALESCE(shom_f_khor,''), COALESCE(taghe_cod_f_khor,''), COALESCE(mosh_f_khor,''), COALESCE(shomare_sanad,''), COALESCE(kala_name_f_khor,'') FROM f_khor ORDER BY id_f_khor`},
+		{"salon", `SELECT id_salon, COALESCE(metr_salon,0), COALESCE(w_salon,0), COALESCE(kala_salon,'') FROM salon ORDER BY id_salon`},
+		{"loading_sessions", `SELECT id, invoice_no, COALESCE(sanad_no,''), customer, kala, status, COALESCE(completed_at,'') FROM loading_sessions ORDER BY id`},
+		{"loading_session_items", `SELECT session_id, taghe_code, confirmed_by, confirmed_at FROM loading_session_items ORDER BY session_id, taghe_code`},
+		{"loading_reservations", `SELECT taghe_code, session_id, reserved_at FROM loading_reservations ORDER BY taghe_code`},
+	}
+	var snapshot strings.Builder
+	for _, table := range tables {
+		rows, err := application.query(table.query)
+		if err != nil {
+			t.Fatalf("%s snapshot: %v", table.name, err)
+		}
+		columns, err := rows.Columns()
+		if err != nil {
+			rows.Close()
+			t.Fatalf("%s snapshot columns: %v", table.name, err)
+		}
+		snapshot.WriteString("[" + table.name + "]\n")
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		for rows.Next() {
+			if err := rows.Scan(pointers...); err != nil {
+				rows.Close()
+				t.Fatalf("%s snapshot scan: %v", table.name, err)
+			}
+			for i, value := range values {
+				if i > 0 {
+					snapshot.WriteString("|")
+				}
+				fmt.Fprintf(&snapshot, "%v", value)
+			}
+			snapshot.WriteString("\n")
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			t.Fatalf("%s snapshot rows: %v", table.name, err)
+		}
+		rows.Close()
+	}
+	return snapshot.String()
+}
+
+func requireOutInvoiceStateUnchanged(t *testing.T, application *app, before string) {
+	t.Helper()
+	if after := outInvoiceCoachStateSnapshot(t, application); after != before {
+		t.Fatalf("out-invoice evaluator changed stored state:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }
 
@@ -225,30 +324,167 @@ func TestSupervisorOutInvoiceGuidesMissingFields(t *testing.T) {
 	requireOutInvoiceRowsUnchanged(t, application, before)
 }
 
-func TestSupervisorOutInvoiceTreatsEditingAsUnknown(t *testing.T) {
-	application, draft := newCoachOutInvoiceFixture(t)
-	before := outInvoiceCoachRowCounts(t, application)
+func TestSupervisorOutInvoiceEditAllowsValidUpdateAndStaysReadOnly(t *testing.T) {
+	t.Run("same invoice number replaces the line rows", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		graph := coachOutInvoiceGraph(t)
 
-	for name, mutate := range map[string]func(*supervisorOutInvoiceDraft){
-		"editing_id":   func(d *supervisorOutInvoiceDraft) { d.EditingID = 8 },
-		"old invoice":  func(d *supervisorOutInvoiceDraft) { d.OldInvoiceNo = d.InvoiceNo },
-		"other old no": func(d *supervisorOutInvoiceDraft) { d.OldInvoiceNo = "OUT-OLDER" },
-	} {
 		editing := draft
-		mutate(&editing)
+		editing.Customer = "مشتری ویرایش‌شده"
+		editing.SanadNo = "000202"
+		// 7102 is currently in the edited invoice and is removed by the
+		// replace; 7101 stays in the same invoice and must not be reported
+		// as already invoiced.
+		editing.Items = []supervisorOutInvoiceItem{{ID: "7101"}}
 		evaluation := evaluateCoachOutInvoice(t, application, editing)
-		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
-			t.Fatalf("%s: status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+		if evaluation.GlobalStatus != "ALLOW" || !evaluation.Success {
+			t.Fatalf("valid edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
 		}
-		finding := requireOutInvoiceFinding(t, evaluation, "PILOT-EDIT-001")
-		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "EDIT_NOT_SUPPORTED" {
-			t.Fatalf("%s: edit guidance=%+v", name, finding)
+		if len(evaluation.Findings) != 0 {
+			t.Fatalf("valid edit findings=%+v", evaluation.Findings)
+		}
+		if evaluation.Operation != "out_invoice.update" || evaluation.Surface != "out-invoice" ||
+			evaluation.EvaluatorID != "evaluator:coach-outbound" || evaluation.WorkflowID != "W-I01" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("edit graph metadata missing: %+v", evaluation)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,done,done,done,current" {
+			t.Fatalf("valid edit steps=%s", states)
+		}
+		if !strings.Contains(evaluation.Steps[0].Evidence, "edit=true") ||
+			!strings.Contains(evaluation.Steps[0].Evidence, "old_invoice_no=OUT-JOJO-1") ||
+			!strings.Contains(evaluation.Steps[0].Evidence, "exists=true") ||
+			!strings.Contains(evaluation.Steps[0].Evidence, "old_rows=2") ||
+			!strings.Contains(evaluation.Steps[0].Evidence, "old_taghes=2") {
+			t.Fatalf("edit field evidence=%q", evaluation.Steps[0].Evidence)
+		}
+		if !strings.Contains(evaluation.Steps[2].Evidence, "edit=true") ||
+			!strings.Contains(evaluation.Steps[2].Evidence, "old_rows_excluded=2") {
+			t.Fatalf("edit free evidence=%q", evaluation.Steps[2].Evidence)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("old invoice number alone selects update", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		draft.EditingID = 0
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("old_invoice_no edit status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("rename to a free invoice number keeps own taghes", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		draft.InvoiceNo = "OUT-JOJO-RENAMED"
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("rename edit status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,done,done,done,current" {
+			t.Fatalf("rename edit steps=%s", states)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("case-only number change is not a duplicate", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		draft.InvoiceNo = strings.ToLower(draft.InvoiceNo)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("case-only rename status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+}
+
+func TestSupervisorOutInvoiceEditGuidesMissingInvoiceTarget(t *testing.T) {
+	t.Run("missing old invoice", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceFixture(t)
+		draft.EditingID = 1
+		draft.OldInvoiceNo = "OUT-GHOST"
+		draft.InvoiceNo = "OUT-GHOST"
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "GUIDE" || !evaluation.Success || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("missing old invoice status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" ||
+			!strings.Contains(finding.Message, "OUT-GHOST") || finding.NextAction == nil ||
+			finding.NextAction.Tab != "out-invoice" || finding.NextAction.Field != "old_invoice_no" {
+			t.Fatalf("missing old invoice guidance=%+v", finding)
+		}
+		if hasCoachRule(evaluation, "PILOT-EDIT-001") || len(evaluation.Findings) != 1 {
+			t.Fatalf("missing old invoice findings=%+v", evaluation.Findings)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("missing old invoice steps=%s", states)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("missing old invoice identified by old number only", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceFixture(t)
+		draft.EditingID = 0
+		draft.OldInvoiceNo = "OUT-GHOST"
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("old-number-only missing invoice status=%s operation=%s", evaluation.GlobalStatus, evaluation.Operation)
+		}
+		if f := requireOutInvoiceFinding(t, evaluation, "E-002"); f.ReasonCode != "NOT_FOUND" {
+			t.Fatalf("old-number-only missing invoice guidance=%+v", f)
+		}
+	})
+
+	t.Run("old invoice identity is exact", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		draft.OldInvoiceNo = strings.ToLower(draft.OldInvoiceNo)
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("case-different old invoice status=%s operation=%s", evaluation.GlobalStatus, evaluation.Operation)
+		}
+		if f := requireOutInvoiceFinding(t, evaluation, "E-002"); f.ReasonCode != "NOT_FOUND" {
+			t.Fatalf("case-different old invoice must not resolve: %+v", f)
+		}
+	})
+
+	t.Run("editing marker without old invoice number", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceFixture(t)
+		draft.EditingID = 1
+		draft.OldInvoiceNo = ""
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("editing marker only status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "DRAFT_INCOMPLETE" ||
+			!strings.Contains(finding.Message, "شماره فاکتور قبلی") {
+			t.Fatalf("editing marker only guidance=%+v", finding)
+		}
+		if hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("editing marker only must not fall back to PILOT-EDIT-001: %+v", evaluation.Findings)
 		}
 		if states := outInvoiceStepStates(evaluation); states != "current,remaining,remaining,remaining,remaining" {
-			t.Fatalf("%s: edit steps=%s", name, states)
+			t.Fatalf("editing marker only steps=%s", states)
 		}
-	}
-	requireOutInvoiceRowsUnchanged(t, application, before)
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
 }
 
 func TestSupervisorOutInvoiceGuidesMissingTagheAndKalaMismatch(t *testing.T) {
@@ -534,4 +770,431 @@ func TestSupervisorOutInvoiceReportsUnknownWhenFactsUnavailable(t *testing.T) {
 			t.Fatalf("missing loading sessions table steps=%s", states)
 		}
 	})
+}
+
+func TestSupervisorOutInvoiceEditKeepsFieldAndTagheValidation(t *testing.T) {
+	fieldCases := []struct {
+		name   string
+		mutate func(*supervisorOutInvoiceDraft)
+		want   string
+	}{
+		{"missing invoice number", func(d *supervisorOutInvoiceDraft) { d.InvoiceNo = " " }, "شماره فاکتور"},
+		{"missing customer", func(d *supervisorOutInvoiceDraft) { d.Customer = "" }, "مشتری"},
+		{"missing kala", func(d *supervisorOutInvoiceDraft) { d.Kala = "" }, "نام کالا"},
+		{"missing items", func(d *supervisorOutInvoiceDraft) { d.Items = nil }, "طاقه"},
+		{"item without code", func(d *supervisorOutInvoiceDraft) {
+			d.Items = []supervisorOutInvoiceItem{{Kala: d.Kala}}
+		}, "طاقه"},
+	}
+	for _, tc := range fieldCases {
+		t.Run(tc.name, func(t *testing.T) {
+			application, draft := newCoachOutInvoiceEditFixture(t)
+			beforeCounts := outInvoiceCoachRowCounts(t, application)
+			beforeState := outInvoiceCoachStateSnapshot(t, application)
+			editing := draft
+			tc.mutate(&editing)
+			evaluation := evaluateCoachOutInvoice(t, application, editing)
+			if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+				t.Fatalf("invalid edit status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+			}
+			finding := requireOutInvoiceFinding(t, evaluation, "E-002")
+			if finding.Decision != "GUIDE" || finding.ReasonCode != "DRAFT_INCOMPLETE" || !strings.Contains(finding.Message, tc.want) {
+				t.Fatalf("invalid edit guidance=%+v want=%q", finding, tc.want)
+			}
+			if hasCoachRule(evaluation, "PILOT-EDIT-001") || hasCoachRule(evaluation, "G-002") {
+				t.Fatalf("invalid edit must not fall back to UNKNOWN: %+v", evaluation.Findings)
+			}
+			requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+			requireOutInvoiceStateUnchanged(t, application, beforeState)
+		})
+	}
+
+	t.Run("kala mismatch", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		draft.Kala = "پارچهٔ دیگر"
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("edit kala mismatch status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "I-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "KALA_MISMATCH" {
+			t.Fatalf("edit kala mismatch guidance=%+v", finding)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("edit kala mismatch steps=%s", states)
+		}
+		if _, ok := coachFindingByRule(evaluation, "I-003"); ok {
+			t.Fatalf("kala mismatch must not be reported as an invoice conflict: %+v", evaluation.Findings)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("missing taghe", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		draft.Items = append(draft.Items, supervisorOutInvoiceItem{ID: "999999"})
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("edit missing taghe status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "I-001")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "TAGHE_NOT_FOUND" || !strings.Contains(finding.Message, "999999") {
+			t.Fatalf("edit missing taghe guidance=%+v", finding)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("edit missing taghe steps=%s", states)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+}
+
+func TestSupervisorOutInvoiceGuidesDuplicateInvoiceNumber(t *testing.T) {
+	t.Run("edit rename onto another invoice", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		insertCoachOutInvoiceTaghe(t, application, 7103, draft.Kala)
+		insertCoachOutInvoiceRow(t, application, "OUT-OTHER", "7103", "مشتری دیگر", "000333", draft.Kala)
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		editing := draft
+		editing.InvoiceNo = "OUT-OTHER"
+		evaluation := evaluateCoachOutInvoice(t, application, editing)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("duplicate invoice number status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "DUPLICATE_INVOICE_NO" || !strings.Contains(finding.Message, "OUT-OTHER") ||
+			finding.NextAction == nil || finding.NextAction.Field != "invoice_no" {
+			t.Fatalf("duplicate invoice number guidance=%+v", finding)
+		}
+		if hasCoachRule(evaluation, "I-003") {
+			t.Fatalf("duplicate number must be reported before taghe availability: %+v", evaluation.Findings)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,done,current,remaining,remaining" {
+			t.Fatalf("duplicate invoice number steps=%s", states)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("create with an existing invoice number", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceFixture(t)
+		insertCoachOutInvoiceTaghe(t, application, 7103, draft.Kala)
+		insertCoachOutInvoiceRow(t, application, "OUT-OTHER", "7103", "مشتری دیگر", "000333", draft.Kala)
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		creating := draft
+		creating.InvoiceNo = "OUT-OTHER"
+		evaluation := evaluateCoachOutInvoice(t, application, creating)
+		if evaluation.Operation != "out_invoice.create" || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("create duplicate invoice number status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "E-002")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "DUPLICATE_INVOICE_NO" || !strings.Contains(finding.Message, "OUT-OTHER") {
+			t.Fatalf("create duplicate invoice number guidance=%+v", finding)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+}
+
+func TestSupervisorOutInvoiceEditExcludesOnlyItsOwnInvoiceRows(t *testing.T) {
+	t.Run("items still in the edited invoice are allowed", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("own invoice rows status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("taghe in another invoice blocks an added item", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		insertCoachOutInvoiceTaghe(t, application, 7103, draft.Kala)
+		insertCoachOutInvoiceRow(t, application, "OUT-OTHER", "7103", "مشتری دیگر", "000333", draft.Kala)
+		beforeCounts := outInvoiceCoachRowCounts(t, application)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		draft.Items = append(draft.Items, supervisorOutInvoiceItem{ID: "7103"})
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("other invoice taghe status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "I-003")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "TAGHE_ALREADY_INVOICED" ||
+			!strings.Contains(finding.Message, "7103") || !strings.Contains(finding.Message, "OUT-OTHER") {
+			t.Fatalf("other invoice taghe guidance=%+v", finding)
+		}
+		if strings.Contains(finding.Message, "7101") || strings.Contains(finding.Message, "7102") {
+			t.Fatalf("own invoice taghes must be excluded from the conflict: %q", finding.Message)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,done,current,remaining,remaining" {
+			t.Fatalf("other invoice taghe steps=%s", states)
+		}
+		requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+
+	t.Run("a second invoice row for a kept taghe still blocks", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		insertCoachOutInvoiceRow(t, application, "OUT-OTHER", "7102", "مشتری دیگر", "000333", draft.Kala)
+		beforeState := outInvoiceCoachStateSnapshot(t, application)
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("duplicate row in another invoice status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "I-003")
+		if finding.Decision != "GUIDE" || finding.ReasonCode != "TAGHE_ALREADY_INVOICED" ||
+			!strings.Contains(finding.Message, "7102") || !strings.Contains(finding.Message, "OUT-OTHER") {
+			t.Fatalf("duplicate row in another invoice guidance=%+v", finding)
+		}
+		if strings.Contains(finding.Message, "7101") {
+			t.Fatalf("own invoice taghe 7101 must be excluded: %q", finding.Message)
+		}
+		requireOutInvoiceStateUnchanged(t, application, beforeState)
+	})
+}
+
+func TestSupervisorOutInvoiceEditRespectsOtherLoadingReservations(t *testing.T) {
+	application, draft := newCoachOutInvoiceEditFixture(t)
+	future := time.Now().UTC().Add(time.Hour)
+	insertCoachOutInvoiceLoadingSession(t, application, "session-other", "token-other", "OUT-B", "مشتری ب", draft.Kala, "active", future)
+	insertCoachOutInvoiceLoadingSession(t, application, "session-own", "token-own", draft.InvoiceNo, draft.Customer, draft.Kala, "active", future)
+	reserveCoachOutInvoiceTaghe(t, application, "7101", "session-other")
+	beforeCounts := outInvoiceCoachRowCounts(t, application)
+	beforeState := outInvoiceCoachStateSnapshot(t, application)
+
+	// No token: another session's reservation blocks the edit and requires a token.
+	evaluation := evaluateCoachOutInvoice(t, application, draft)
+	if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+		t.Fatalf("edit reserved without token status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+	}
+	reserved := requireOutInvoiceFinding(t, evaluation, "I-003")
+	if reserved.Decision != "GUIDE" || reserved.ReasonCode != "TAGHE_RESERVED_IN_LOADING" || !strings.Contains(reserved.Message, "7101") {
+		t.Fatalf("edit reserved guidance=%+v", reserved)
+	}
+	required := requireOutInvoiceFinding(t, evaluation, "I-004")
+	if required.Decision != "GUIDE" || required.ReasonCode != "LOADING_SESSION_REQUIRED" {
+		t.Fatalf("edit loading token required guidance=%+v", required)
+	}
+	if states := outInvoiceStepStates(evaluation); states != "done,done,current,remaining,remaining" {
+		t.Fatalf("edit reserved without token steps=%s", states)
+	}
+	requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+	requireOutInvoiceStateUnchanged(t, application, beforeState)
+
+	// A valid token for this invoice does not let the edit take another
+	// session's reservation, and no "required token" finding is added.
+	otherToken := draft
+	otherToken.LoadingSessionToken = "token-own"
+	evaluation = evaluateCoachOutInvoice(t, application, otherToken)
+	if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+		t.Fatalf("edit other reservation status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+	}
+	if f := requireOutInvoiceFinding(t, evaluation, "I-003"); f.ReasonCode != "TAGHE_RESERVED_IN_LOADING" {
+		t.Fatalf("edit other reservation guidance=%+v", f)
+	}
+	if hasCoachRule(evaluation, "I-004") {
+		t.Fatalf("valid edit token must not add LOADING_SESSION_REQUIRED: %+v", evaluation.Findings)
+	}
+	requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+	requireOutInvoiceStateUnchanged(t, application, beforeState)
+}
+
+func TestSupervisorOutInvoiceEditAcceptsOwnLoadingSessionAndStaysReadOnly(t *testing.T) {
+	application, draft := newCoachOutInvoiceEditFixture(t)
+	future := time.Now().UTC().Add(time.Hour)
+	insertCoachOutInvoiceLoadingSession(t, application, "session-own", "token-own", draft.InvoiceNo, draft.Customer, draft.Kala, "active", future)
+	reserveCoachOutInvoiceTaghe(t, application, "7101", "session-own")
+	beforeCounts := outInvoiceCoachRowCounts(t, application)
+	beforeState := outInvoiceCoachStateSnapshot(t, application)
+	draft.LoadingSessionToken = "token-own"
+
+	evaluation := evaluateCoachOutInvoice(t, application, draft)
+	if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.update" {
+		t.Fatalf("edit own session status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+	}
+	if len(evaluation.Findings) != 0 {
+		t.Fatalf("edit own session findings=%+v", evaluation.Findings)
+	}
+	if states := outInvoiceStepStates(evaluation); states != "done,done,done,done,current" {
+		t.Fatalf("edit own session steps=%s", states)
+	}
+	if !strings.Contains(evaluation.Steps[3].Evidence, "session-own") {
+		t.Fatalf("edit own session evidence=%q", evaluation.Steps[3].Evidence)
+	}
+	requireOutInvoiceRowsUnchanged(t, application, beforeCounts)
+	requireOutInvoiceStateUnchanged(t, application, beforeState)
+
+	var status, completedAt string
+	if err := application.queryRow(`SELECT status, COALESCE(completed_at,'') FROM loading_sessions WHERE id='session-own'`).Scan(&status, &completedAt); err != nil || status != "active" || completedAt != "" {
+		t.Fatalf("coach changed loading session status: %q completed_at=%q err=%v", status, completedAt, err)
+	}
+	var reservationSession string
+	if err := application.queryRow(`SELECT session_id FROM loading_reservations WHERE taghe_code='7101'`).Scan(&reservationSession); err != nil || reservationSession != "session-own" {
+		t.Fatalf("coach changed loading reservation: %q err=%v", reservationSession, err)
+	}
+}
+
+func TestSupervisorOutInvoiceEditValidatesLoadingTokenAgainstEditedForm(t *testing.T) {
+	application, draft := newCoachOutInvoiceEditFixture(t)
+	future := time.Now().UTC().Add(time.Hour)
+	insertCoachOutInvoiceLoadingSession(t, application, "session-old", "token-old", draft.InvoiceNo, draft.Customer, draft.Kala, "active", future)
+	beforeState := outInvoiceCoachStateSnapshot(t, application)
+
+	// The token belongs to the old invoice number, so a rename of the edited
+	// invoice no longer matches (outInvoice compares invoice_no exactly).
+	renamed := draft
+	renamed.InvoiceNo = "OUT-JOJO-RENAMED"
+	renamed.LoadingSessionToken = "token-old"
+	evaluation := evaluateCoachOutInvoice(t, application, renamed)
+	if evaluation.GlobalStatus != "GUIDE" || evaluation.Operation != "out_invoice.update" {
+		t.Fatalf("renamed edit with old token status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+	}
+	finding := requireOutInvoiceFinding(t, evaluation, "I-004")
+	if finding.Decision != "GUIDE" || finding.ReasonCode != "LOADING_SESSION_MISMATCH" {
+		t.Fatalf("renamed edit loading mismatch guidance=%+v", finding)
+	}
+	if states := outInvoiceStepStates(evaluation); states != "done,done,current,remaining,remaining" {
+		t.Fatalf("renamed edit loading mismatch steps=%s", states)
+	}
+	requireOutInvoiceStateUnchanged(t, application, beforeState)
+
+	// The same token is valid for an edit that keeps the invoice number.
+	unchanged := draft
+	unchanged.LoadingSessionToken = "token-old"
+	evaluation = evaluateCoachOutInvoice(t, application, unchanged)
+	if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.update" {
+		t.Fatalf("edit with matching token status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+	}
+	requireOutInvoiceStateUnchanged(t, application, beforeState)
+}
+
+func TestSupervisorOutInvoiceEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("transaction", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("edit closed database status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		finding := requireOutInvoiceFinding(t, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("edit closed database guidance=%+v", finding)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("edit closed database steps=%s", states)
+		}
+	})
+	t.Run("f_khor", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		if _, err := application.exec(`DROP TABLE f_khor`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("edit missing f_khor table status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if f := requireOutInvoiceFinding(t, evaluation, "G-002"); f.Decision != "UNKNOWN" || f.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("edit missing f_khor table guidance=%+v", f)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("edit missing f_khor table steps=%s", states)
+		}
+	})
+	t.Run("salon", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		if _, err := application.exec(`DROP TABLE salon`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("edit missing salon table status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if f := requireOutInvoiceFinding(t, evaluation, "G-002"); f.Decision != "UNKNOWN" {
+			t.Fatalf("edit missing salon table guidance=%+v", f)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,current,remaining,remaining,remaining" {
+			t.Fatalf("edit missing salon table steps=%s", states)
+		}
+	})
+	t.Run("loading_reservations", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		if _, err := application.exec(`DROP TABLE loading_reservations`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := evaluateCoachOutInvoice(t, application, draft)
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("edit missing reservations table status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if f := requireOutInvoiceFinding(t, evaluation, "G-002"); f.Decision != "UNKNOWN" {
+			t.Fatalf("edit missing reservations table guidance=%+v", f)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,done,current,remaining,remaining" {
+			t.Fatalf("edit missing reservations table steps=%s", states)
+		}
+	})
+	t.Run("loading_sessions", func(t *testing.T) {
+		application, draft := newCoachOutInvoiceEditFixture(t)
+		if _, err := application.exec(`DROP TABLE loading_sessions`); err != nil {
+			t.Fatal(err)
+		}
+		withToken := draft
+		withToken.LoadingSessionToken = "some-token"
+		evaluation := evaluateCoachOutInvoice(t, application, withToken)
+		if evaluation.GlobalStatus != "UNKNOWN" || evaluation.Operation != "out_invoice.update" {
+			t.Fatalf("edit missing loading sessions table status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		if f := requireOutInvoiceFinding(t, evaluation, "G-002"); f.Decision != "UNKNOWN" {
+			t.Fatalf("edit missing loading sessions table guidance=%+v", f)
+		}
+		if states := outInvoiceStepStates(evaluation); states != "done,done,current,remaining,remaining" {
+			t.Fatalf("edit missing loading sessions table steps=%s", states)
+		}
+	})
+}
+
+// The evaluator is only a guide; this confirms that the edit it allows is
+// also accepted and applied by the writable outInvoice handler. The handler
+// runs after the read-only checks above, and it is the sole writer.
+func TestSupervisorOutInvoiceEditAllowMatchesOutInvoiceHandler(t *testing.T) {
+	application, draft := newCoachOutInvoiceEditFixture(t)
+	editing := draft
+	editing.Customer = "مشتری ویرایش‌شده"
+	editing.SanadNo = "000202"
+	editing.Items = []supervisorOutInvoiceItem{{ID: "7101"}}
+	evaluation := evaluateCoachOutInvoice(t, application, editing)
+	if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "out_invoice.update" {
+		t.Fatalf("coach did not allow the edit: status=%s operation=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+	}
+	body, err := json.Marshal(map[string]any{
+		"invoice_no": editing.InvoiceNo, "sanad_no": editing.SanadNo, "customer": editing.Customer,
+		"kala": editing.Kala, "items": []string{"7101"}, "old_invoice_no": editing.OldInvoiceNo,
+		"loading_session_token": editing.LoadingSessionToken,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/out-invoice", bytes.NewReader(body))
+	response := httptest.NewRecorder()
+	application.outInvoice(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("outInvoice rejected the coach-allowed edit: %d %s", response.Code, response.Body.String())
+	}
+	var count int
+	var customer, sanad string
+	if err := application.queryRow(`SELECT COUNT(*), COALESCE(MIN(mosh_f_khor),''), COALESCE(MIN(shomare_sanad),'') FROM f_khor WHERE shom_f_khor=?`, editing.InvoiceNo).
+		Scan(&count, &customer, &sanad); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || customer != editing.Customer || sanad != editing.SanadNo {
+		t.Fatalf("handler edit rows=%d customer=%q sanad=%q", count, customer, sanad)
+	}
+	if err := application.queryRow(`SELECT COUNT(*) FROM f_khor WHERE taghe_cod_f_khor='7102'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("handler did not replace the removed line 7102: count=%d err=%v", count, err)
+	}
 }
