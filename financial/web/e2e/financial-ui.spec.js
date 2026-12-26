@@ -27,8 +27,10 @@ async function fixture(page, permissions = financialPageIds) {
     if (url.pathname === '/api/supervisor/commit') { state = request.postDataJSON().state; revision++; data = { state, revision }; }
     if (url.pathname === '/api/jojo-finance/ask') {
       lastJojoQuestion = request.postDataJSON().question || '';
+      if (lastJojoQuestion.includes('دیرهنگام')) await new Promise(resolve => setTimeout(resolve, 700));
       data = {
-        success: true, mode: 'local', model: 'fixture-finance-team', answer_fa: 'پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.',
+        success: true, mode: 'provider', model: 'fixture-finance-team', answer_fa: 'پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.',
+        explanation_fa: 'توضیح آزمایشی Viora دربارهٔ نقدینگی؛ فقط بازنویسی.',
         key_findings_fa: ['نکته آزمایشی شواهد'], warnings_fa: ['هشدار آزمایشی بررسی'], needs_more_data_fa: ['داده آزمایشی تکمیلی'],
         suggested_questions_fa: ['سؤال بعدی آزمایشی'], confidence: 'medium', revision, as_of: new Date().toISOString(),
         trusted_facts_fa: ['شاهد قطعی آزمایشی سرور'],
@@ -185,9 +187,28 @@ test('finance JoJo asks the read-only team endpoint and shows grounded findings'
   await dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس').fill('وضعیت نقدینگی چطور است؟');
   await dialog.getByRole('button', { name: 'بپرس', exact: true }).click();
   await expect(dialog.getByText('پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.')).toBeVisible();
+  await expect(dialog).toContainText('پاسخ قطعی سرور + توضیح Viora');
+  await expect(dialog).toContainText('توضیح تکمیلی Viora — غیرقطعی');
+  await expect(dialog).toContainText('توضیح آزمایشی Viora دربارهٔ نقدینگی؛ فقط بازنویسی.');
   await expect(dialog).toContainText('شاهد قطعی آزمایشی سرور');
   await expect(dialog).toContainText('تذکر آزمایشی حسابرس داخلی');
   await expect(dialog).toContainText('نسخهٔ دفتر: 1');
   expect(mock.lastJojoQuestion()).toContain('نقدینگی');
   expect(mock.requests).toContainEqual({ path: '/api/jojo-finance/ask', method: 'POST' });
+});
+
+test('finance JoJo ignores a late answer after the guide page changes', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/?page=dashboard');
+  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('سؤال خود را از مدیر حسابداری بپرس').fill('سؤال دیرهنگام دربارهٔ نقدینگی');
+  await dialog.getByRole('button', { name: 'بپرس', exact: true }).click();
+  await dialog.getByRole('button', { name: /رفتن به ناظر مالی/ }).click();
+  await page.waitForTimeout(1200);
+  await page.getByRole('button', { name: /جوجو، راهنمای مالی/ }).click();
+  const nextDialog = page.getByRole('dialog');
+  await expect(nextDialog).toBeVisible();
+  await expect(nextDialog).not.toContainText('پاسخ آزمایشی مدیر حسابداری برای بررسی نقدینگی.');
+  await expect(nextDialog).not.toContainText('توضیح تکمیلی Viora');
 });

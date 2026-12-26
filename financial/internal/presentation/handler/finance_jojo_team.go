@@ -13,7 +13,7 @@ import (
 	"github.com/erpsystem/textile-erp/internal/platform/requestctx"
 )
 
-const financeJojoTeamVersion = "finance-team-guide-0.1.0"
+const financeJojoTeamVersion = "finance-team-guide-0.1.1"
 
 type financeJojoAskRequest struct {
 	Question string `json:"question"`
@@ -56,6 +56,7 @@ type financeJojoAskResponse struct {
 	Mode                 string              `json:"mode"`
 	Model                string              `json:"model"`
 	AnswerFA             string              `json:"answer_fa"`
+	ExplanationFA        string              `json:"explanation_fa,omitempty"`
 	KeyFindingsFA        []string            `json:"key_findings_fa"`
 	WarningsFA           []string            `json:"warnings_fa"`
 	SuggestedQuestionsFA []string            `json:"suggested_questions_fa"`
@@ -162,6 +163,7 @@ func (h *APIHandler) FinanceJojoAsk(w http.ResponseWriter, r *http.Request) {
 	localAnswer := localFinanceTeamAnswer(question, brief)
 	trustedFindings := append([]string{}, localAnswer.KeyFindingsFA...)
 	answer := localAnswer
+	explanation := ""
 	mode, model := "local", "viora-local-finance-team-v1"
 	runID := ""
 	var inputTokens, outputTokens, totalTokens int64
@@ -169,10 +171,15 @@ func (h *APIHandler) FinanceJojoAsk(w http.ResponseWriter, r *http.Request) {
 	facts, err := json.Marshal(brief)
 	if err == nil {
 		service := intelligence.NewFromEnv(postgres.DB)
-		provider, providerErr := service.AnswerFinanceQuestion(r.Context(), requestctx.CompanyID(r.Context()), requestctx.UserID(r.Context()), question, facts)
+		provider, providerErr := service.AnswerFinanceQuestion(
+			r.Context(), requestctx.CompanyID(r.Context()), requestctx.UserID(r.Context()),
+			financeTeamExplanationSeed(localAnswer), facts,
+		)
 		if providerErr == nil {
 			mode, model = provider.Mode, provider.Model
-			answer = provider.Answer
+			// Viora may rephrase only. Server-authored numbers, confidence,
+			// warnings, suggestions and findings remain authoritative.
+			answer, explanation = trustedFinanceTeamAnswer(localAnswer, &provider.Answer)
 			runID = provider.RunID
 			inputTokens, outputTokens, totalTokens = provider.InputTokens, provider.OutputTokens, provider.TotalTokens
 		} else {
@@ -197,7 +204,7 @@ func (h *APIHandler) FinanceJojoAsk(w http.ResponseWriter, r *http.Request) {
 
 	response := financeJojoAskResponse{
 		Success: true, Mode: mode, Model: model,
-		AnswerFA: answer.AnswerFA, KeyFindingsFA: answer.KeyFindingsFA,
+		AnswerFA: answer.AnswerFA, ExplanationFA: explanation, KeyFindingsFA: answer.KeyFindingsFA,
 		WarningsFA: answer.WarningsFA, SuggestedQuestionsFA: answer.SuggestedQuestionsFA,
 		Confidence: answer.Confidence, NeedsMoreDataFA: answer.NeedsMoreDataFA,
 		AsOf: brief.AsOf, Revision: doc.Revision, GraphVersion: "0.1.0",
@@ -207,6 +214,20 @@ func (h *APIHandler) FinanceJojoAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	RespondJSON(w, http.StatusOK, response)
+}
+
+func financeTeamExplanationSeed(local intelligence.FinanceTeamAnswer) string {
+	return "پیش‌نویس پاسخ قطعی مدیر حسابداری را به فارسی روان بازنویسی کن؛ عدد، منبع، علت یا نتیجهٔ تازه نساز و متن را کوتاه‌تر و قابل‌خواندن کن:\n" + local.AnswerFA
+}
+
+// trustedFinanceTeamAnswer enforces separation between server truth and model
+// prose. A provider may only supply explanation text; its confidence and
+// structured claims must never replace the deterministic answer.
+func trustedFinanceTeamAnswer(local intelligence.FinanceTeamAnswer, provider *intelligence.FinanceTeamAnswer) (intelligence.FinanceTeamAnswer, string) {
+	if provider == nil {
+		return local, ""
+	}
+	return local, strings.TrimSpace(provider.AnswerFA)
 }
 
 func localFinanceTeamAnswer(question string, brief financeTeamFacts) intelligence.FinanceTeamAnswer {

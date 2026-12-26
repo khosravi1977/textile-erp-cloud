@@ -161,7 +161,7 @@ func authorizeRequest(r *http.Request, identity resolvedIdentity) bool {
 		if !identity.portal {
 			return false
 		}
-		if allowed, exists := identity.claims["allow_financial"].(bool); exists && !allowed {
+		if allowed, ok := identity.claims["allow_financial"].(bool); !ok || !allowed {
 			return false
 		}
 		return hasAnyFinanceReadPermission(identity.permissions)
