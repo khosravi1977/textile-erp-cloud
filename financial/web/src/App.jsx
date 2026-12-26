@@ -17,6 +17,7 @@ import { customerFinance as customerFinanceCore } from './customerFinance.js';
 import CustomerStatement from './CustomerStatement.jsx';
 import FinanceJoJoPilot from './FinanceJoJoPilot.jsx';
 import FinanceCalculatorShortcut from './FinanceCalculatorShortcut.jsx';
+import { toGregorianDate } from './documentDate.js';
 
 const FINANCIAL_DEV_ORIGIN = `${window.location.protocol}//${window.location.hostname}:5173`;
 const FINANCIAL_DEV_ORIGINS = new Set([
@@ -234,7 +235,7 @@ function jalaliSortKey(date) {
 
 function addMonths(date, months) {
 
-  const d = new Date(date || today());
+  const d = new Date(toGregorianDate(date) || today());
 
   if (Number.isNaN(d.getTime())) return '';
 
@@ -3642,11 +3643,11 @@ function YarnOutInvoicePage({ finance, setFinance }) {
 
     setEditingId('');
 
-    setForm({ date: today(), operationalDate: row.date || '', customer: row.customer_name || '', itemName: row.yarn_name || '', quantity: Math.abs(Number(row.weight || 0)) || '', unitPrice: '', costUnitPrice: '', amount: '', outMode: 'return_customer', stockType: 'amanat', source_type: 'operational_yarn_out', sourceId: row.id, description: `خروج نخ عملياتي | همبافت ${row.doc_no || '-'} | تاريخ ${row.date || '-'}` });
+    setForm({ date: toGregorianDate(row.date) || today(), operationalDate: row.date || '', customer: row.customer_name || '', itemName: row.yarn_name || '', quantity: Math.abs(Number(row.weight || 0)) || '', unitPrice: '', costUnitPrice: '', amount: '', outMode: 'return_customer', stockType: 'amanat', source_type: 'operational_yarn_out', sourceId: row.id, description: `خروج نخ عملياتي | همبافت ${row.doc_no || '-'} | تاريخ ${row.date || '-'}` });
 
   };
 
-  const edit = row => { setEditingId(row.id); setForm({ date: row.date || today(), operationalDate: row.operationalDate || '', customer: row.customer || '', itemName: row.itemName || '', quantity: Math.abs(Number(row.quantity || 0)) || '', unitPrice: row.unitPrice || '', costUnitPrice: row.costUnitPrice || '', amount: row.amount || '', outMode: row.outMode || 'return_customer', stockType: row.stockType || 'amanat', source_type: row.source_type || 'manual', sourceId: row.sourceId || '', description: row.description || '' }); };
+  const edit = row => { setEditingId(row.id); setForm({ date: toGregorianDate(row.operationalDate || row.date) || today(), operationalDate: row.operationalDate || '', customer: row.customer || '', itemName: row.itemName || '', quantity: Math.abs(Number(row.quantity || 0)) || '', unitPrice: row.unitPrice || '', costUnitPrice: row.costUnitPrice || '', amount: row.amount || '', outMode: row.outMode || 'return_customer', stockType: row.stockType || 'amanat', source_type: row.source_type || 'manual', sourceId: row.sourceId || '', description: row.description || '' }); };
 
   const remove = id => setFinance(prev => ({ ...prev, yarnOutInvoices: (prev.yarnOutInvoices || []).filter(x => x.id !== id), ownedInventory: (prev.ownedInventory || []).filter(x => x.sourceYarnOutInvoice !== id) }));
 
@@ -3935,7 +3936,7 @@ function IncomingInvoicePage({ finance, setFinance, reviewedSave, revision, only
 
     if (row.pendingType === 'operational_yarn_in' || row.type === 'incoming') {
 
-      setForm({ date: today(), operationalDate: row.date || '', customer: row.customer_name || '', inventoryType: 'yarn', itemName: row.yarn_name || '', quantity: Math.abs(Number(row.weight || 0)) || '', unitPrice: '', subtotal: '', taxable: false, taxRate: '', source_type: 'operational_yarn_in', sourceId: row.id, description: `ورود نخ عملياتي | همبافت ${row.doc_no || '-'} | تاريخ ${row.date || '-'}`, nonFinancial: false });
+      setForm({ date: toGregorianDate(row.date) || today(), operationalDate: row.date || '', customer: row.customer_name || '', inventoryType: 'yarn', itemName: row.yarn_name || '', quantity: Math.abs(Number(row.weight || 0)) || '', unitPrice: '', subtotal: '', taxable: false, taxRate: '', source_type: 'operational_yarn_in', sourceId: row.id, description: `ورود نخ عملياتي | همبافت ${row.doc_no || '-'} | تاريخ ${row.date || '-'}`, nonFinancial: false });
 
       return;
 
@@ -3943,7 +3944,7 @@ function IncomingInvoicePage({ finance, setFinance, reviewedSave, revision, only
 
     if (row.pendingType === 'operational_chelle_in') {
 
-      setForm({ date: today(), operationalDate: row.date || '', customer: row.warper || row.customer_name || '', inventoryType: 'yarn', itemName: row.yarn_name || row.hambaft || '', quantity: Math.abs(Number(row.weight || 0)) || '', unitPrice: '', subtotal: '', taxable: false, taxRate: '', source_type: 'operational_chelle_in', sourceId: row.id, description: `ورود چله عملياتي | شماره ${row.doc_no || '-'} | چله پیچ ${row.warper || '-'} | صاحب نخ ${row.customer_name || '-'} | همبافت ${row.hambaft || '-'} | تاريخ ${row.date || '-'}`, nonFinancial: false });
+      setForm({ date: toGregorianDate(row.date) || today(), operationalDate: row.date || '', customer: row.warper || row.customer_name || '', inventoryType: 'yarn', itemName: row.yarn_name || row.hambaft || '', quantity: Math.abs(Number(row.weight || 0)) || '', unitPrice: '', subtotal: '', taxable: false, taxRate: '', source_type: 'operational_chelle_in', sourceId: row.id, description: `ورود چله عملياتي | شماره ${row.doc_no || '-'} | چله پیچ ${row.warper || '-'} | صاحب نخ ${row.customer_name || '-'} | همبافت ${row.hambaft || '-'} | تاريخ ${row.date || '-'}`, nonFinancial: false });
 
       return;
 
@@ -3951,7 +3952,7 @@ function IncomingInvoicePage({ finance, setFinance, reviewedSave, revision, only
 
     if (row.pendingType === 'operational_spare_part') {
 
-      setForm({ date: today(), operationalDate: row.date || '', customer: row.vendor_name || 'تأمین‌کننده قطعات', inventoryType: 'spare_part', itemName: row.part_name || row.part_number || '', quantity: Math.abs(Number(row.quantity || 0)) || '', unitPrice: '', subtotal: '', taxable: false, taxRate: '', source_type: 'operational_spare_part', sourceId: row.id, description: `ورود قطعه عملیاتی | شماره قطعه ${row.part_number || '-'} | وضعیت ${row.condition_status || '-'} | تاریخ ${row.date || '-'}`, nonFinancial: false });
+      setForm({ date: toGregorianDate(row.date) || today(), operationalDate: row.date || '', customer: row.vendor_name || 'تأمین‌کننده قطعات', inventoryType: 'spare_part', itemName: row.part_name || row.part_number || '', quantity: Math.abs(Number(row.quantity || 0)) || '', unitPrice: '', subtotal: '', taxable: false, taxRate: '', source_type: 'operational_spare_part', sourceId: row.id, description: `ورود قطعه عملیاتی | شماره قطعه ${row.part_number || '-'} | وضعیت ${row.condition_status || '-'} | تاریخ ${row.date || '-'}`, nonFinancial: false });
 
       return;
 
@@ -4088,7 +4089,7 @@ function IncomingInvoicePage({ finance, setFinance, reviewedSave, revision, only
 
     setPayments((row.payments || [newPaymentLine('credit')]).map(p => ({ ...newPaymentLine(p.type), ...p, id: uid('pay') })));
 
-    setForm({ date: row.date || today(), operationalDate: row.operationalDate || '', customer: row.customer || '', inventoryType: row.inventoryType || 'yarn', itemName: row.itemName || '', quantity: row.quantity || '', unitPrice: row.unitPrice || '', subtotal: row.subtotal ?? Math.max(0, Number(row.amount || 0) - Number(row.taxAmount || 0)), taxable: !!row.taxable, taxRate: row.taxRate || '', source_type: row.source_type || 'manual', sourceId: row.sourceId || '', description: row.description || '', nonFinancial: !!row.nonFinancial });
+    setForm({ date: toGregorianDate(row.operationalDate || row.date) || today(), operationalDate: row.operationalDate || '', customer: row.customer || '', inventoryType: row.inventoryType || 'yarn', itemName: row.itemName || '', quantity: row.quantity || '', unitPrice: row.unitPrice || '', subtotal: row.subtotal ?? Math.max(0, Number(row.amount || 0) - Number(row.taxAmount || 0)), taxable: !!row.taxable, taxRate: row.taxRate || '', source_type: row.source_type || 'manual', sourceId: row.sourceId || '', description: row.description || '', nonFinancial: !!row.nonFinancial });
 
   };
 
@@ -4116,7 +4117,7 @@ function IncomingInvoicePage({ finance, setFinance, reviewedSave, revision, only
           <h3 className="mb-4 font-bold">{onlySource === 'chelle' ? 'ثبت فاکتور ورود چله و تسویه' : form.source_type === 'manual' ? 'صدور فاکتور ورود نخ مستقل' : 'ثبت فاکتور ورود و تسويه'}</h3>
           <form className="space-y-4" onSubmit={save}>
             <div className="grid grid-cols-3 gap-3">
-              <label className="text-sm text-slate-300"><span className="mb-2 block">تاريخ کمکي</span><DateInput className="w-full" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
+              <label className="text-sm text-slate-300"><span className="mb-2 block">تاریخ سند</span><DateInput className="w-full" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
               {!onlySource && form.source_type === 'manual' ? <label className="text-sm text-slate-300">شخص / فروشنده<div className="mt-2 flex gap-2"><TextInput className="w-full" list="manual-yarn-in-customers" placeholder="انتخاب یا درج شخص" value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })} /><InlineAddButton title="افزودن شخص / فروشنده" onClick={quickAddCustomer} /></div><datalist id="manual-yarn-in-customers">{customers.map(c => <option key={c} value={c} />)}</datalist></label> : <div className="flex gap-2"><SelectInput className="min-w-0 flex-1" value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })}><option value="">انتخاب مشتري/شخص</option>{customers.map(c => <option key={c} value={c}>{c}</option>)}</SelectInput><InlineAddButton title="افزودن شخص / فروشنده" onClick={quickAddCustomer} /></div>}
               <SelectInput value={form.inventoryType} onChange={e => setForm({ ...form, inventoryType: e.target.value, itemName: '' })}><option value="yarn">نخ</option><option value="fabric">پارچه</option><option value="spare_part">قطعه یدکی</option><option value="other">ساير</option></SelectInput>
               {!onlySource && form.source_type === 'manual' && form.inventoryType === 'yarn'
@@ -4448,7 +4449,7 @@ function InvoicePage({ finance, setFinance }) {
 
       number: selected.shom_f_khor,
 
-      date: manualMode ? (selected.tarikh_f_khor || today()) : today(),
+      date: toGregorianDate(selected.tarikh_f_khor) || today(),
 
       operationalDate: selected.tarikh_f_khor,
 
@@ -4504,7 +4505,7 @@ function InvoicePage({ finance, setFinance }) {
 
         if (p.type === 'cash') {
 
-          movements.unshift({ id: uid('mov'), accountId: p.accountId, date: today(), direction: 'in', transactionType: 'customer_receipt', amount: p.amount, trackingNo: p.trackingNo, sourceInvoice: invoice.number, description: `دريافت نقدي فاکتور ${invoice.number}`, payer: invoice.customer, customer: invoice.customer, counterpartyConfirmed: true, counterpartySource: 'sales_invoice' });
+          movements.unshift({ id: uid('mov'), accountId: p.accountId, date: invoice.date, direction: 'in', transactionType: 'customer_receipt', amount: p.amount, trackingNo: p.trackingNo, sourceInvoice: invoice.number, description: `دريافت نقدي فاکتور ${invoice.number}`, payer: invoice.customer, customer: invoice.customer, counterpartyConfirmed: true, counterpartySource: 'sales_invoice' });
 
         }
 
@@ -4536,7 +4537,7 @@ function InvoicePage({ finance, setFinance }) {
 
             amount: p.amount,
 
-            date: today(),
+            date: invoice.date,
 
           });
 
