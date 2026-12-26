@@ -9,6 +9,8 @@ import { faInt, formatRelativeFa } from './format.js';
 import { syncFlags, buildShellNotice } from './shellNotice.js';
 import { syncFeedback } from './syncFeedback.js';
 import { clearEntryDraft } from './entryDraft.js';
+import { buildOutboxCoach, isReferenceSnapshotStale } from './outboxCoach.js';
+import { createOutboxCoachPanel } from './outboxCoachView.js';
 
 const TABS = [
   { id: 'entry', label: 'ثبت طاقه', icon: 'M12 5v14M5 12h14' },
@@ -55,6 +57,7 @@ const SHELL = `
         <span class="badge" data-role="last-sync">آخرین همگام‌سازی: —</span>
         <span class="badge" data-role="lease">بازه کد: —</span>
     </div>
+    <div data-role="outbox-coach-slot"></div>
     <div class="notice" data-role="notice" role="status" hidden></div>
     <main id="workspace" class="views" data-role="views" tabindex="-1"></main>
     <footer class="app-footer">
@@ -241,6 +244,13 @@ function safeSyncState(sync) {
   }
 }
 
+/* Local count reader for the pending badge: missing values stay unknown. */
+function localCount(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const count = Number(value);
+  return Number.isFinite(count) && count >= 0 ? Math.trunc(count) : null;
+}
+
 export async function mountApp(root, services) {
   if (!root) throw new Error('mountApp: root element is required');
   if (!services || !services.db) throw new Error('mountApp: services.db is required');
@@ -268,6 +278,10 @@ export async function mountApp(root, services) {
   const noticeBox = $('notice');
   const viewsBox = $('views');
   const versionLabel = $('version');
+  const outboxCoach = createOutboxCoachPanel();
+  const coachSlot = $('outbox-coach-slot');
+  if (coachSlot) coachSlot.replaceWith(outboxCoach.element);
+  outboxCoach.update(buildOutboxCoach({ counts: null }));
   const shell = root.querySelector('.app-shell');
   const appMain = root.querySelector('.app-main');
   const sidebar = root.querySelector('.app-sidebar');
@@ -493,13 +507,19 @@ export async function mountApp(root, services) {
     connBadge.textContent = online ? 'آنلاین' : 'آفلاین';
     connBadge.className = `badge ${online ? 'badge-online' : 'badge-offline'}`;
 
-    let counts = { pending: 0, sending: 0 };
+    /* A failed/partial local read is UNKNOWN, never a reassuring zero. */
+    let counts = null;
     try {
-      counts = (await db.outboxCounts()) || counts;
+      const loaded = await db.outboxCounts();
+      counts = loaded && typeof loaded === 'object' ? loaded : null;
     } catch (err) {
-      /* keep zeros */
+      counts = null;
     }
-    pendingBadge.textContent = `در صف: ${faInt((counts.pending || 0) + (counts.sending || 0))}`;
+    const pending = localCount(counts && counts.pending);
+    const sending = localCount(counts && counts.sending);
+    pendingBadge.textContent = pending === null || sending === null
+      ? 'در صف: نامعلوم'
+      : `در صف: ${faInt(pending + sending)}`;
 
     const lastSync = flags.lastSyncAt || (await safeMeta('last_sync_at'));
     lastSyncBadge.textContent = lastSync ? `آخرین همگام‌سازی: ${formatRelativeFa(lastSync)}` : 'آخرین همگام‌سازی: —';
@@ -518,13 +538,23 @@ export async function mountApp(root, services) {
     const snapshot = await readSnapshot();
     if (snapshot && !snapshot.storageMode && flags.storageMode) snapshot.storageMode = flags.storageMode;
     const sw = services.swUpdate;
+    const staleMs = (config && config.SNAPSHOT_STALE_MS) || 600000;
     renderNotice(
       buildShellNotice({
         flags,
         online,
         snapshot,
         swSupported: sw && typeof sw.supported === 'boolean' ? sw.supported : null,
-        staleMs: (config && config.SNAPSHOT_STALE_MS) || 600000,
+        staleMs,
+      })
+    );
+    /* Read-only local coach: counts come from the same local outboxCounts()
+     * snapshot above; update() only writes text and never triggers sync. */
+    outboxCoach.update(
+      buildOutboxCoach({
+        counts,
+        online,
+        snapshotStale: isReferenceSnapshotStale(snapshot, Date.now(), staleMs),
       })
     );
   }
