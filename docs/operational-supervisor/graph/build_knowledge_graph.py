@@ -1177,7 +1177,8 @@ for path in [WEB.parent / "index.html", REPO / "operational_cycle_go/offline_sal
     if path.exists():
         rows.append({"path": rel(path), "group": "web_entry_html", "role": "PWA/module entry"})
 for row in rows:
-    body = (REPO / row["path"]).read_bytes()
+    # Hash normalized LF bytes so Windows CRLF checkouts and Linux CI agree.
+    body = (REPO / row["path"]).read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     row["lines"] = len(body.decode("utf-8-sig", errors="replace").splitlines())
     row["bytes"] = len(body)
     row["sha256"] = hashlib.sha256(body).hexdigest()

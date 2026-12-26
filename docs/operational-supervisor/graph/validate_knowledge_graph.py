@@ -165,7 +165,8 @@ for row in rows:
     path = REPO / row["path"]
     if not path.is_file():
         fail("manifest path missing: " + row["path"])
-    data = path.read_bytes()
+    # Compare normalized LF bytes so CRLF checkouts match Linux CI artifacts.
+    data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     if hashlib.sha256(data).hexdigest() != row["sha256"]:
         fail("manifest hash mismatch: " + row["path"])
     if len(data.decode("utf-8-sig", errors="replace").splitlines()) != int(row["lines"]):
