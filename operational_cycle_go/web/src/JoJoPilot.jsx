@@ -62,6 +62,34 @@ function errorMessage(err, fallback) {
   return (err && typeof err.message === 'string' && err.message) || fallback;
 }
 
+const MEMORY_KEY = 'jojo-coach-memory-v1';
+
+function readEvaluationMemory(tab) {
+  try {
+    const all = JSON.parse(window.sessionStorage.getItem(MEMORY_KEY) || '{}');
+    return all[tab] || null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberEvaluation(tab, evaluation) {
+  const memory = {
+    status: evaluation.global_status || 'UNKNOWN',
+    workflow_id: evaluation.workflow_id || '',
+    graph_version: evaluation.graph_version || '',
+    as_of: evaluation.as_of || '',
+  };
+  try {
+    const all = JSON.parse(window.sessionStorage.getItem(MEMORY_KEY) || '{}');
+    all[tab] = memory;
+    window.sessionStorage.setItem(MEMORY_KEY, JSON.stringify(all));
+  } catch {
+    // Session storage may be unavailable in privacy mode; live evaluation still works.
+  }
+  return memory;
+}
+
 function JoJoStepList({ steps }) {
   if (!Array.isArray(steps) || steps.length === 0) return null;
   return (
@@ -103,10 +131,13 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
   const [guideState, setGuideState] = useState({ loading: true, response: null, error: '' });
   const [evaluationState, setEvaluationState] = useState({ loading: false, evaluation: null, error: '' });
   const [guideRetry, setGuideRetry] = useState(0);
+  const [memory, setMemory] = useState(null);
   const closeRef = useRef(null);
   const openerRef = useRef(null);
   const evaluationSurface = liveSurfaceForTab(tab);
   const contextKey = context && context.surface === evaluationSurface ? JSON.stringify(context) : '';
+
+  useEffect(() => { setMemory(readEvaluationMemory(tab)); }, [tab]);
 
   useEffect(() => {
     setOpen(false);
@@ -137,7 +168,10 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
       setEvaluationState({ loading: true, evaluation: null, error: '' });
       try {
         const evaluation = await api('/operational-supervisor/evaluate', { method: 'POST', body: { surface: evaluationSurface, draft: context } });
-        if (alive) setEvaluationState({ loading: false, evaluation, error: '' });
+        if (alive) {
+          setEvaluationState({ loading: false, evaluation, error: '' });
+          setMemory(rememberEvaluation(tab, evaluation));
+        }
       } catch (err) {
         if (alive) setEvaluationState({ loading: false, evaluation: null, error: errorMessage(err, 'امکان دریافت وضعیت وجود ندارد.') });
       }
@@ -258,6 +292,11 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
                         شاهد از اسناد همین شرکت در {dynamicAsOf || 'زمان نامعلوم'} · {evaluation.workflow_id || 'گردش نامعلوم'} · {evaluation.rule_set_version} · {evaluation.graph_version || 'graph?'}
                       </p>
                     </>
+                  )}
+                  {!evaluation && !evaluationState.loading && !evaluationState.error && memory && (
+                    <p className="jojo-footnote">
+                      آخرین ارزیابی این سطح در این نشست: {STATUS_LABELS[memory.status] || 'نامعلوم'} · {memory.workflow_id || '—'} · {formatAsOf(memory.as_of) || 'زمان نامعلوم'}
+                    </p>
                   )}
                 </section>
               )}
