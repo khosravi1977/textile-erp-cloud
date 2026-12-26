@@ -20,7 +20,7 @@ def fail(message: str) -> None:
 
 
 graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
-if graph.get("graph_version") != "0.8.0":
+if graph.get("graph_version") != "0.9.0":
     fail("unexpected graph_version")
 if graph.get("language") != "fa":
     fail("language must be fa")
@@ -59,7 +59,7 @@ def by_type(kind: str) -> list[dict]:
 expected_types = {
     "Module": 1, "Domain": 9, "Page": 24, "Workflow": 27, "Step": 67, "State": 25,
     "Route": 68, "Permission": 26, "Table": 64, "Rule": 71,
-    "Evaluator": 17, "ReasonCode": 65, "Gap": 5, "Risk": 8,
+    "Evaluator": 17, "ReasonCode": 67, "Gap": 5, "Risk": 8,
 }
 actual_types = Counter(node_type.values())
 for kind, expected in expected_types.items():
@@ -159,7 +159,7 @@ if source_groups["server_production_go"] != 45:
     fail("server production file count wrong")
 if source_groups["web_react_source"] != 18:
     fail("web source file count wrong")
-if sum(int(row["lines"]) for row in rows) != 37592:
+if sum(int(row["lines"]) for row in rows) != 37843:
     fail("manifest line total wrong")
 for row in rows:
     path = REPO / row["path"]

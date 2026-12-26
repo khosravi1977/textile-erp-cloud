@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -100,20 +101,53 @@ func supervisorMiscMovementDateValid(value string) bool {
 //   - tarikh_bazgasht is optional (blank is stored as-is). When supplied it
 //     must be a valid date, like tarikh.
 //
-// Editing (id or editing_id > 0) is UNKNOWN: the live draft cannot be checked
-// safely against the row vKhMoto() would update. Every read error becomes
-// G-002 UNKNOWN. Only SELECTs run, inside a read-only transaction. Steps are
-// marked done only after their facts were verified; on an unreadable table the
-// last open field step stays current instead of being reported as done.
+// Editing (id or editing_id > 0) uses the same field rules and first checks
+// that the v_kh_moto row vKhMoto() would UPDATE still exists: the handler
+// switches to its UPDATE branch on id > 0 and answers 404 when no row matches.
+// id is the target the handler reads; editing_id is the draft-only marker the
+// form bridge may send, so it is only a fallback when id is absent. A missing
+// row is GUIDE E-002 (MISC_MOVEMENT_NOT_FOUND). Every read error becomes G-002
+// UNKNOWN. Only SELECTs run; the table probe runs inside a read-only
+// transaction. Steps are marked done only after their facts were verified; on
+// an unreadable table the last open field step stays current instead of being
+// reported as done.
 func (a *app) evaluateSupervisorMiscMovement(graph *supervisorgraph.Graph, draft supervisorMiscMovementDraft) supervisorEvaluation {
-	evaluation, _ := newSupervisorCoachEvaluation(graph, "v-kh-moto", "misc_movement.create")
-	if draft.ID > 0 || draft.EditingID > 0 {
-		addSupervisorFinding(&evaluation, supervisorSalonNumber{
-			RuleID: "PILOT-EDIT-001", Decision: "UNKNOWN", ReasonCode: "EDIT_NOT_SUPPORTED",
-			Message: "راهنمای زنده فعلاً فقط برای ثبت گردش متفرقهٔ جدید است؛ برای ویرایش از اعتبارسنجی خود فرم و سرور استفاده کن.",
-		})
-		finishSupervisorEvaluation(&evaluation)
-		return evaluation
+	// vKhMoto() switches to its UPDATE branch only on id > 0 and reads only
+	// `id` from the POST body; editing_id is the draft-only marker the form
+	// bridge may send. Prefer id (the handler's choice) and fall back to
+	// editing_id so both draft shapes an evaluate caller can send resolve the
+	// same target.
+	editID := draft.ID
+	if editID <= 0 {
+		editID = draft.EditingID
+	}
+	operation := "misc_movement.create"
+	if editID > 0 {
+		operation = "misc_movement.update"
+	}
+	evaluation, _ := newSupervisorCoachEvaluation(graph, "v-kh-moto", operation)
+	if editID > 0 {
+		// The handler's UPDATE ... WHERE id=? affects no row for a missing id
+		// and answers 404. This SELECT checks the same condition without
+		// changing the tracking row.
+		var existingID int64
+		err := a.queryRow(`SELECT id FROM v_kh_moto WHERE id=?`, editID).Scan(&existingID)
+		switch {
+		case err == nil:
+		case errors.Is(err, sql.ErrNoRows):
+			addSupervisorFinding(&evaluation, supervisorSalonNumber{
+				RuleID: "E-002", Decision: "GUIDE", ReasonCode: "MISC_MOVEMENT_NOT_FOUND",
+				Message:    fmt.Sprintf("رکورد گردش متفرقهٔ در حال ویرایش با شناسهٔ %d پیدا نشد؛ احتمالاً قبلاً حذف شده است. صفحه را تازه‌سازی کن و رکورد موجود را دوباره برای ویرایش انتخاب کن.", editID),
+				Numbers:    map[string]float64{"edit_id": float64(editID)},
+				NextAction: &supervisorNext{Tab: "v-kh-moto", Label: "تازه‌سازی فهرست گردش‌های متفرقه", Field: "id"},
+			})
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		default:
+			addSupervisorUnknown(&evaluation, "خواندن رکورد گردش متفرقهٔ در حال ویرایش انجام نشد؛ نتیجه نامعلوم است.")
+			finishSupervisorEvaluation(&evaluation)
+			return evaluation
+		}
 	}
 
 	// vKhMoto() trims every text field before its blank checks and before it
@@ -167,9 +201,12 @@ func (a *app) evaluateSupervisorMiscMovement(graph *supervisorgraph.Graph, draft
 	if tozih != "" {
 		tozihEvidence = "tozih=present"
 	}
-	setSupervisorStep(&evaluation, "draft_fields", "done",
-		fmt.Sprintf("fields=complete name_kala=%s shomare_kala=%s tarikh=%s operation_type=%s %s",
-			nameKala, shomareKala, tarikhEvidence, operationType, tozihEvidence))
+	draftEvidence := fmt.Sprintf("fields=complete name_kala=%s shomare_kala=%s tarikh=%s operation_type=%s %s",
+		nameKala, shomareKala, tarikhEvidence, operationType, tozihEvidence)
+	if editID > 0 {
+		draftEvidence = fmt.Sprintf("edit_id=%d exists=true ", editID) + draftEvidence
+	}
+	setSupervisorStep(&evaluation, "draft_fields", "done", draftEvidence)
 
 	if !supervisorMiscMovementOperationValid(operationType) {
 		addSupervisorFinding(&evaluation, supervisorSalonNumber{

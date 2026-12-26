@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.8.0",
+  "graph_version": "0.9.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,8 +69,8 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 733,
-    "edges": 1303,
+    "nodes": 735,
+    "edges": 1305,
     "by_type": {
       "Domain": 9,
       "Module": 1,
@@ -82,7 +82,7 @@
       "Page": 24,
       "Rule": 71,
       "Evaluator": 17,
-      "ReasonCode": 65,
+      "ReasonCode": 67,
       "Step": 67,
       "State": 25,
       "Gap": 5,
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.8.0",
+        "graph_version": "0.9.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3077,7 +3077,7 @@
       "type": "Function",
       "label_fa": "supervisorExpenseWorkspaceAccounts",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:65"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:74"
       }
     },
     {
@@ -3085,7 +3085,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorExpense",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:135"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_expense_coach.go:149"
       }
     },
     {
@@ -3125,7 +3125,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorMiscMovement",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_misc_movement_coach.go:108"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_misc_movement_coach.go:114"
       }
     },
     {
@@ -3165,7 +3165,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorSparePart",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:61"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_spare_part_coach.go:68"
       }
     },
     {
@@ -6024,6 +6024,12 @@
       "attrs": {}
     },
     {
+      "id": "reason:EXPENSE_NOT_FOUND",
+      "type": "ReasonCode",
+      "label_fa": "EXPENSE_NOT_FOUND",
+      "attrs": {}
+    },
+    {
       "id": "reason:INVALID_AMOUNT",
       "type": "ReasonCode",
       "label_fa": "INVALID_AMOUNT",
@@ -6093,6 +6099,12 @@
       "id": "reason:INSUFFICIENT_SPARE_PART_STOCK",
       "type": "ReasonCode",
       "label_fa": "INSUFFICIENT_SPARE_PART_STOCK",
+      "attrs": {}
+    },
+    {
+      "id": "reason:MISC_MOVEMENT_NOT_FOUND",
+      "type": "ReasonCode",
+      "label_fa": "MISC_MOVEMENT_NOT_FOUND",
       "attrs": {}
     },
     {
@@ -14167,6 +14179,12 @@
     {
       "from": "rule:E-002",
       "type": "emits_reason",
+      "to": "reason:EXPENSE_NOT_FOUND",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
       "to": "reason:INVALID_AMOUNT",
       "certainty": "HIGH"
     },
@@ -14234,6 +14252,12 @@
       "from": "rule:E-002",
       "type": "emits_reason",
       "to": "reason:INSUFFICIENT_SPARE_PART_STOCK",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:MISC_MOVEMENT_NOT_FOUND",
       "certainty": "HIGH"
     },
     {
@@ -15596,6 +15620,7 @@
         "INVALID_CHELLE",
         "INVALID_BEAM",
         "INVALID_WARPER",
+        "EXPENSE_NOT_FOUND",
         "INVALID_AMOUNT",
         "INVALID_TARIKH",
         "INVALID_HAZINE",
@@ -15608,6 +15633,7 @@
         "INVALID_SPARE_PART",
         "INVALID_QUANTITY",
         "INSUFFICIENT_SPARE_PART_STOCK",
+        "MISC_MOVEMENT_NOT_FOUND",
         "INVALID_OPERATION_TYPE",
         "INVALID_FROM_LOCATION",
         "INVALID_TO_LOCATION",

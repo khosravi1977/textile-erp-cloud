@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -118,6 +119,41 @@ func requireCoachExpenseReason(t *testing.T, evaluation supervisorEvaluation, re
 		t.Fatalf("missing finding reason %s: %+v", reasonCode, evaluation.Findings)
 	}
 	return finding
+}
+
+// insertCoachExpenseRow seeds one existing h_rozmare row so edit-draft tests
+// have a real target for the UPDATE branch of expenses(). This is test fixture
+// setup only; the evaluator itself only reads.
+func insertCoachExpenseRow(t *testing.T, application *app) int64 {
+	t.Helper()
+	result, err := application.exec(`INSERT INTO h_rozmare
+		(tarikh_h_rozmare, onvan_hazine, operator_name, weaver_name, mablagh_h_rozmare, tozih_h_rozmare, shomare_sanad, pay_account, pay_account_name)
+		VALUES ('1405/06/10', ?, ?, ?, 1000, 'هزینهٔ موجود جوجو', 'EXP-EXISTING-1', ?, ?)`,
+		coachExpenseHazineName, coachExpenseOperatorName, coachExpenseWeaverName,
+		coachExpenseAccountID, coachExpenseAccountName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// coachExpenseRowSnapshot returns every column expenses() writes for one row
+// so the edit tests can prove the evaluator left the target untouched.
+func coachExpenseRowSnapshot(t *testing.T, application *app, id int64) string {
+	t.Helper()
+	var tarikh, hazine, operator, weaver, tozih, sanad, payAccount, payAccountName string
+	var amount float64
+	err := application.queryRow(`SELECT COALESCE(tarikh_h_rozmare,''), COALESCE(onvan_hazine,''), COALESCE(operator_name,''), COALESCE(weaver_name,''),
+		COALESCE(mablagh_h_rozmare,0), COALESCE(tozih_h_rozmare,''), COALESCE(shomare_sanad,''), COALESCE(pay_account,''), COALESCE(pay_account_name,'')
+		FROM h_rozmare WHERE id_h_rozmare=?`, id).Scan(&tarikh, &hazine, &operator, &weaver, &amount, &tozih, &sanad, &payAccount, &payAccountName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%s|%s|%s|%s|%.3f|%s|%s|%s|%s", tarikh, hazine, operator, weaver, amount, tozih, sanad, payAccount, payAccountName)
 }
 
 func TestSupervisorExpenseReadyDraftAllowsWithoutWriting(t *testing.T) {
@@ -465,51 +501,279 @@ func TestSupervisorExpenseGuidesInvalidPayAccount(t *testing.T) {
 	requireCoachExpenseRowsUnchanged(t, application, before)
 }
 
-func TestSupervisorExpenseTreatsEditingAsUnknown(t *testing.T) {
+func TestSupervisorExpenseEditAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, graph, draft := newCoachExpenseFixture(t)
+	rowID := insertCoachExpenseRow(t, application)
+	before := coachExpenseRowCounts(t, application)
+	beforeRow := coachExpenseRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*supervisorExpenseDraft)
+	}{
+		{name: "editing_id (form bridge draft shape)", mutate: func(d *supervisorExpenseDraft) { d.EditingID = rowID }},
+		{name: "id (direct evaluate draft shape)", mutate: func(d *supervisorExpenseDraft) { d.ID = rowID }},
+		{name: "id wins over a different editing_id like the handler", mutate: func(d *supervisorExpenseDraft) { d.ID, d.EditingID = rowID, rowID+500 }},
+	} {
+		edit := draft
+		tc.mutate(&edit)
+		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: existing expense edit should be ALLOW without findings: %+v", tc.name, evaluation)
+		}
+		if evaluation.Operation != "expense.update" || evaluation.Surface != "expenses" ||
+			evaluation.EvaluatorID != "evaluator:coach-expense" || evaluation.WorkflowID != "W-J01" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("%s: edit metadata is wrong: %+v", tc.name, evaluation)
+		}
+		if states := coachExpenseStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("%s: edit step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, fmt.Sprintf("edit_id=%d", rowID)) ||
+			!strings.Contains(evidence, "exists=true") || !strings.Contains(evidence, coachExpenseHazineName) ||
+			!strings.Contains(evidence, "tarikh=1405/06/15") {
+			t.Fatalf("%s: draft_fields evidence should carry the verified edit target and resolved lookups: %q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "finance_write=false") ||
+			!strings.Contains(evidence, "finance_core_update=false") {
+			t.Fatalf("%s: sync_effect evidence should state that no finance write/core update happens: %q", tc.name, evidence)
+		}
+		// F-002 is the finance-boundary warning. It must stay visible for an
+		// edit but must not block an otherwise valid operational update.
+		for _, want := range []string{"WARN", "F-002", "ویرایش", "مالی"} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("%s: edit summary=%q does not carry the finance warning %q", tc.name, evaluation.Summary, want)
+			}
+		}
+		if hasCoachRule(evaluation, "PILOT-EDIT-001") || hasCoachRule(evaluation, "E-002") {
+			t.Fatalf("%s: valid edit must not carry edit-unsupported or field guidance: %+v", tc.name, evaluation.Findings)
+		}
+	}
+
+	// The optional fields stay optional for an edit, exactly as for a create.
+	optional := draft
+	optional.EditingID = rowID
+	optional.PayAccount, optional.PayAccountName = "", ""
+	optional.WeaverID, optional.Tarikh = 0, ""
+	evaluation := application.evaluateSupervisorExpense(graph, optional)
+	if evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+		t.Fatalf("valid edit without optional fields should be ALLOW: %+v", evaluation)
+	}
+	if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "tarikh=empty->today(") {
+		t.Fatalf("edit draft_fields evidence should show the defaulted tarikh: %q", evidence)
+	}
+	if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "pay_account=not_set") {
+		t.Fatalf("edit amount_account evidence should say the account was not set: %q", evidence)
+	}
+
+	requireCoachExpenseRowsUnchanged(t, application, before)
+	if afterRow := coachExpenseRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("expense evaluator changed the edited row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorExpenseEditGuidesMissingRecord(t *testing.T) {
 	application, graph, draft := newCoachExpenseFixture(t)
 	before := coachExpenseRowCounts(t, application)
 
-	for name, mutate := range map[string]func(*supervisorExpenseDraft){
-		"id":         func(d *supervisorExpenseDraft) { d.ID = 42 },
-		"editing_id": func(d *supervisorExpenseDraft) { d.EditingID = 43 },
-		"both":       func(d *supervisorExpenseDraft) { d.ID, d.EditingID = 42, 43 },
+	for _, tc := range []struct {
+		name   string
+		wantID int64
+		mutate func(*supervisorExpenseDraft)
+	}{
+		{name: "editing_id", wantID: 4242, mutate: func(d *supervisorExpenseDraft) { d.EditingID = 4242 }},
+		{name: "id", wantID: 4243, mutate: func(d *supervisorExpenseDraft) { d.ID = 4243 }},
+		{name: "both", wantID: 4244, mutate: func(d *supervisorExpenseDraft) { d.ID, d.EditingID = 4244, 4244 }},
 	} {
-		editing := draft
-		mutate(&editing)
-		evaluation := application.evaluateSupervisorExpense(graph, editing)
-		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
-			t.Fatalf("%s: edit draft status=%s findings=%+v", name, evaluation.GlobalStatus, evaluation.Findings)
+		edit := draft
+		tc.mutate(&edit)
+		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: missing edit target status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
 		}
-		finding := requireCoachExpenseFinding(t, graph, evaluation, "PILOT-EDIT-001")
-		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "EDIT_NOT_SUPPORTED" {
-			t.Fatalf("%s: edit guidance=%+v", name, finding)
+		if evaluation.Operation != "expense.update" {
+			t.Fatalf("%s: missing edit target operation=%q", tc.name, evaluation.Operation)
 		}
-		if !strings.Contains(finding.Message, "ویرایش") || !strings.Contains(finding.Message, "هزینهٔ جدید") {
-			t.Fatalf("%s: edit message should explain this is only for a new expense: %q", name, finding.Message)
+		if len(evaluation.Findings) != 1 || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: missing edit target should only guide the missing row: %+v", tc.name, evaluation.Findings)
 		}
-		if hasCoachRule(evaluation, "E-002") {
-			t.Fatalf("%s: edit must not fall through to new-record field guidance: %+v", name, evaluation.Findings)
+		finding := requireCoachExpenseReason(t, evaluation, "EXPENSE_NOT_FOUND")
+		if finding.RuleID != "E-002" || finding.Decision != "GUIDE" || finding.NextAction == nil ||
+			finding.NextAction.Tab != "expenses" ||
+			finding.Numbers["edit_id"] != float64(tc.wantID) ||
+			!strings.Contains(finding.Message, fmt.Sprintf("%d", tc.wantID)) ||
+			!strings.Contains(finding.Message, "پیدا نشد") {
+			t.Fatalf("%s: missing edit target guidance=%+v", tc.name, finding)
 		}
 		if states := coachExpenseStepStates(evaluation); states != "current,remaining,remaining,remaining" {
-			t.Fatalf("%s: edit step states=%s: %+v", name, states, evaluation.Steps)
+			t.Fatalf("%s: missing edit target step states=%s: %+v", tc.name, states, evaluation.Steps)
 		}
-		for _, step := range evaluation.Steps {
-			if step.State == "done" {
-				t.Fatalf("%s: edit marked a step done: %+v", name, evaluation.Steps)
+	}
+
+	// An edit draft with an empty form is still checked against the row it
+	// names: the missing row is reported as a guide, not the old blanket
+	// PILOT-EDIT-001 UNKNOWN.
+	emptyEdit := supervisorExpenseDraft{EditingID: 7}
+	evaluation := application.evaluateSupervisorExpense(graph, emptyEdit)
+	if evaluation.GlobalStatus != "GUIDE" || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+		t.Fatalf("empty editing draft should guide the missing row, not PILOT-EDIT-001: %+v", evaluation)
+	}
+	requireCoachExpenseReason(t, evaluation, "EXPENSE_NOT_FOUND")
+
+	requireCoachExpenseRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorExpenseEditUsesCreateFieldRules(t *testing.T) {
+	application, graph, draft := newCoachExpenseFixture(t)
+	rowID := insertCoachExpenseRow(t, application)
+	before := coachExpenseRowCounts(t, application)
+
+	for _, tc := range []struct {
+		name       string
+		wantReason string
+		wantField  string
+		mutate     func(*supervisorExpenseDraft)
+	}{
+		{name: "missing hazine", wantReason: "DRAFT_INCOMPLETE", wantField: "form", mutate: func(d *supervisorExpenseDraft) { d.HazineID = 0 }},
+		{name: "missing operator", wantReason: "DRAFT_INCOMPLETE", wantField: "form", mutate: func(d *supervisorExpenseDraft) { d.OperatorID = 0 }},
+		{name: "zero amount", wantReason: "DRAFT_INCOMPLETE", wantField: "form", mutate: func(d *supervisorExpenseDraft) { d.Mablagh = 0 }},
+		{name: "negative amount", wantReason: "INVALID_AMOUNT", wantField: "mablagh", mutate: func(d *supervisorExpenseDraft) { d.Mablagh = -1 }},
+		{name: "nan amount", wantReason: "INVALID_AMOUNT", wantField: "mablagh", mutate: func(d *supervisorExpenseDraft) { d.Mablagh = math.NaN() }},
+		{name: "infinite amount", wantReason: "INVALID_AMOUNT", wantField: "mablagh", mutate: func(d *supervisorExpenseDraft) { d.Mablagh = math.Inf(1) }},
+		{name: "invalid tarikh", wantReason: "INVALID_TARIKH", wantField: "tarikh", mutate: func(d *supervisorExpenseDraft) { d.Tarikh = "1405/13/01" }},
+		{name: "unknown hazine", wantReason: "INVALID_HAZINE", wantField: "hazine_id", mutate: func(d *supervisorExpenseDraft) { d.HazineID = 999999 }},
+		{name: "unknown operator", wantReason: "INVALID_OPERATOR", wantField: "operator_id", mutate: func(d *supervisorExpenseDraft) { d.OperatorID = 888888 }},
+		{name: "unknown weaver", wantReason: "INVALID_WEAVER", wantField: "weaver_id", mutate: func(d *supervisorExpenseDraft) { d.WeaverID = 777777 }},
+		{name: "unknown pay account", wantReason: "INVALID_PAY_ACCOUNT", wantField: "pay_account", mutate: func(d *supervisorExpenseDraft) { d.PayAccount = "bank-not-in-financial-list" }},
+	} {
+		edit := draft
+		edit.EditingID = rowID
+		tc.mutate(&edit)
+		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" {
+			t.Fatalf("%s: invalid edit field status=%s findings=%+v", tc.name, evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: edit field guidance must not fall back to PILOT-EDIT-001: %+v", tc.name, evaluation.Findings)
+		}
+		if _, ok := coachExpenseFindingByReason(evaluation, "EXPENSE_NOT_FOUND"); ok {
+			t.Fatalf("%s: existing edit target must not be reported missing: %+v", tc.name, evaluation.Findings)
+		}
+		finding := requireCoachExpenseReason(t, evaluation, tc.wantReason)
+		if finding.RuleID != "E-002" || finding.Decision != "GUIDE" || finding.NextAction == nil ||
+			finding.NextAction.Field != tc.wantField {
+			t.Fatalf("%s: edit field guidance=%+v", tc.name, finding)
+		}
+		if tc.wantReason != "INVALID_PAY_ACCOUNT" {
+			for _, step := range evaluation.Steps {
+				if step.State == "done" {
+					t.Fatalf("%s: invalid edit field marked a step done: %+v", tc.name, evaluation.Steps)
+				}
 			}
 		}
 	}
 
-	// Editing takes precedence even when the rest of the draft would also be
-	// incomplete: nothing about the existing row can be verified read-only.
-	emptyEdit := supervisorExpenseDraft{EditingID: 7}
-	evaluation := application.evaluateSupervisorExpense(graph, emptyEdit)
-	if evaluation.GlobalStatus != "UNKNOWN" || !hasCoachRule(evaluation, "PILOT-EDIT-001") ||
-		hasCoachRule(evaluation, "E-002") {
-		t.Fatalf("empty editing draft should be UNKNOWN PILOT-EDIT-001 only: %+v", evaluation)
-	}
-
 	requireCoachExpenseRowsUnchanged(t, application, before)
+}
+
+func TestSupervisorExpenseEditReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	t.Run("closed database", func(t *testing.T) {
+		application, graph, draft := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+		edit := draft
+		edit.EditingID = rowID
+		if err := application.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("closed database edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachExpenseFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("closed database edit guidance=%+v", finding)
+		}
+		if hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("closed database edit must not fall back to PILOT-EDIT-001: %+v", evaluation.Findings)
+		}
+		if evaluation.Operation != "expense.update" {
+			t.Fatalf("closed database edit operation=%q", evaluation.Operation)
+		}
+		if states := coachExpenseStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("closed database edit step states=%s: %+v", states, evaluation.Steps)
+		}
+	})
+
+	t.Run("missing h_rozmare table", func(t *testing.T) {
+		application, graph, draft := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+		edit := draft
+		edit.ID = rowID
+		if _, err := application.exec(`DROP TABLE h_rozmare`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("missing h_rozmare status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachExpenseFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing h_rozmare guidance=%+v", finding)
+		}
+		if states := coachExpenseStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("missing h_rozmare step states=%s: %+v", states, evaluation.Steps)
+		}
+		for _, table := range []string{"hazine", "operator_name", "weaver_name"} {
+			if rowCount(t, application, table) != 1 {
+				t.Fatalf("missing h_rozmare evaluator changed %s", table)
+			}
+		}
+	})
+
+	t.Run("lookup error after the edit target exists", func(t *testing.T) {
+		application, graph, draft := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+		edit := draft
+		edit.EditingID = rowID
+		if _, err := application.exec(`DROP TABLE hazine`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("missing hazine on edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachExpenseFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("missing hazine on edit guidance=%+v", finding)
+		}
+		if states := coachExpenseStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("missing hazine on edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		if rowCount(t, application, "h_rozmare") != 1 {
+			t.Fatal("edit lookup failure wrote h_rozmare")
+		}
+	})
+
+	t.Run("account lookup error on edit", func(t *testing.T) {
+		application, graph, draft := newCoachExpenseFixture(t)
+		rowID := insertCoachExpenseRow(t, application)
+		edit := draft
+		edit.EditingID = rowID
+		stubCoachExpenseAccounts(t, nil, errors.New("financial workspace unavailable"))
+		before := coachExpenseRowCounts(t, application)
+		evaluation := application.evaluateSupervisorExpense(graph, edit)
+		if evaluation.GlobalStatus != "UNKNOWN" || !evaluation.Success {
+			t.Fatalf("account lookup error on edit status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		finding := requireCoachExpenseFinding(t, graph, evaluation, "G-002")
+		if finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+			t.Fatalf("account lookup error on edit guidance=%+v", finding)
+		}
+		if states := coachExpenseStepStates(evaluation); states != "done,current,remaining,remaining" {
+			t.Fatalf("account lookup error on edit step states=%s: %+v", states, evaluation.Steps)
+		}
+		requireCoachExpenseRowsUnchanged(t, application, before)
+	})
 }
 
 func TestSupervisorExpenseReportsUnknownWhenFactsUnavailable(t *testing.T) {
@@ -588,8 +852,9 @@ func TestSupervisorExpenseDraftShapeAndActiveRules(t *testing.T) {
 
 	application, _, base := newCoachExpenseFixture(t)
 	// The Expenses form state has exactly these keys (empty map in App.jsx);
-	// editing adds `id` through mapEdit. No `editing_id` is sent by the default
-	// CrudPage bridge branch, so both tags have to be decoded and checked.
+	// editing adds `id` through mapEdit. The live form bridge's evaluate draft
+	// carries editing_id on edit while a direct evaluate caller may send `id`,
+	// so both tags have to be decoded and checked.
 	uiPayload := map[string]any{
 		"surface": "expenses", "id": base.ID, "editing_id": base.EditingID,
 		"hazine_id": base.HazineID, "operator_id": base.OperatorID, "weaver_id": base.WeaverID,
@@ -608,16 +873,21 @@ func TestSupervisorExpenseDraftShapeAndActiveRules(t *testing.T) {
 		t.Fatalf("expense draft JSON tags do not match the UI shape: %+v want %+v", decoded, base)
 	}
 
+	// Decode an edit shape that only carries `id` and point it at a real row.
+	if _, err := application.exec(`INSERT INTO h_rozmare (id_h_rozmare, tarikh_h_rozmare, onvan_hazine, operator_name, mablagh_h_rozmare) VALUES (42, '1405/06/10', ?, ?, 100)`,
+		coachExpenseHazineName, coachExpenseOperatorName); err != nil {
+		t.Fatal(err)
+	}
 	var editDraft supervisorExpenseDraft
-	if err := json.Unmarshal([]byte(`{"surface":"expenses","id":42,"hazine_id":1,"operator_id":1,"mablagh":100}`), &editDraft); err != nil {
+	if err := json.Unmarshal([]byte(fmt.Sprintf(`{"surface":"expenses","id":42,"hazine_id":%d,"operator_id":%d,"mablagh":100}`, base.HazineID, base.OperatorID)), &editDraft); err != nil {
 		t.Fatal(err)
 	}
 	if editDraft.ID != 42 || editDraft.EditingID != 0 {
 		t.Fatalf("UI edit shape (id without editing_id) was not decoded: %+v", editDraft)
 	}
 	evaluation := application.evaluateSupervisorExpense(graph, editDraft)
-	if evaluation.GlobalStatus != "UNKNOWN" || !hasCoachRule(evaluation, "PILOT-EDIT-001") {
-		t.Fatalf("UI edit shape should be UNKNOWN PILOT-EDIT-001: %+v", evaluation)
+	if evaluation.GlobalStatus != "ALLOW" || evaluation.Operation != "expense.update" || hasCoachRule(evaluation, "PILOT-EDIT-001") {
+		t.Fatalf("id-only edit shape should be allowed against the existing row: %+v", evaluation)
 	}
 
 	scenarios := []struct {
@@ -631,7 +901,8 @@ func TestSupervisorExpenseDraftShapeAndActiveRules(t *testing.T) {
 		{"invalid operator", func(d *supervisorExpenseDraft) { d.OperatorID = 888888 }},
 		{"invalid weaver", func(d *supervisorExpenseDraft) { d.WeaverID = 777777 }},
 		{"invalid pay account", func(d *supervisorExpenseDraft) { d.PayAccount = "missing-account" }},
-		{"edit", func(d *supervisorExpenseDraft) { d.ID = 42 }},
+		{"edit missing row", func(d *supervisorExpenseDraft) { d.ID = 424242 }},
+		{"edit invalid amount", func(d *supervisorExpenseDraft) { d.ID = 42; d.Mablagh = -5 }},
 	}
 	for _, scenario := range scenarios {
 		candidate := base
@@ -639,6 +910,9 @@ func TestSupervisorExpenseDraftShapeAndActiveRules(t *testing.T) {
 		evaluation := application.evaluateSupervisorExpense(graph, candidate)
 		if len(evaluation.Findings) == 0 {
 			t.Fatalf("%s: expected a finding, got %+v", scenario.name, evaluation)
+		}
+		if hasCoachRule(evaluation, "PILOT-EDIT-001") {
+			t.Fatalf("%s: expense edits must not use the blanket edit-unknown rule: %+v", scenario.name, evaluation)
 		}
 		for _, finding := range evaluation.Findings {
 			if !graph.HasActiveRule(evaluation.EvaluatorID, finding.RuleID) {
