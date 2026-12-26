@@ -169,6 +169,13 @@ func (a *app) supervisorEvaluate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		evaluation = a.evaluateSupervisorUser(graph, draft)
+	case "initial":
+		var draft supervisorInitialDraft
+		if err := json.Unmarshal(request.Draft, &draft); err != nil {
+			fail(w, http.StatusBadRequest, "دادهٔ ارسالی معتبر نیست.")
+			return
+		}
+		evaluation = a.evaluateSupervisorInitial(graph, draft)
 	default:
 		fail(w, http.StatusNotFound, "این صفحه ارزیابی زنده ندارد.")
 		return

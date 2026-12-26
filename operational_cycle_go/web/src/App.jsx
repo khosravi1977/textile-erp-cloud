@@ -16,7 +16,7 @@ import { podOptionLabel, podOptionsError, selectablePodHambaft } from './salonPo
 import { outInvoiceErrorMessage, outInvoiceKalaError, outInvoiceMissingFields } from './outInvoiceValidation.js';
 import MachineFormulaFields from './MachineFormulaFields.jsx';
 import JoJoHost from './JoJoHost.jsx';
-import { draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
+import { draftFromBasicDataForm, draftFromCrudForm, draftFromOutInvoiceForm, draftFromUserForm, draftFromWasteForm, initialSalonJojoState, salonEmpty, useJoJoAppBridge, useSalonJojoBridge } from './jojoBridge.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 import './style.css';
@@ -569,7 +569,7 @@ function ActiveTab({ tab, lookups, notify, refreshLookups, onJojoContext, salonD
     case 'advisor': return <OperationalAdvisor />;
     case 'offline-salon': return <SalonSessions api={api} install />;
 
-    case 'initial': return <InitialData lookups={lookups} refresh={refreshLookups} notify={notify} />;
+    case 'initial': return <InitialData lookups={lookups} refresh={refreshLookups} notify={notify} onJojoContext={onJojoContext} />;
 
     case 'nakh-vor': return <NakhVor lookups={lookups} notify={notify} refreshLookups={refreshLookups} onJojoContext={onJojoContext} />;
 
@@ -963,7 +963,7 @@ function buildMonthlyMachineTrend(rows) {
 
 
 
-function InitialData({ lookups, refresh, notify }) {
+function InitialData({ lookups, refresh, notify, onJojoContext }) {
 
   const [confirm, setConfirm] = useState('');
 
@@ -977,7 +977,7 @@ function InitialData({ lookups, refresh, notify }) {
 
   return <Page title="اطلاعات اولیه">
 
-    <BasicDataManager basicDefs={basicDefs} lookups={lookups} refresh={refresh} notify={notify} request={api} />
+    <BasicDataManager basicDefs={basicDefs} lookups={lookups} refresh={refresh} notify={notify} request={api} onJojoContext={onJojoContext} />
 
     <section className="panel danger">
 

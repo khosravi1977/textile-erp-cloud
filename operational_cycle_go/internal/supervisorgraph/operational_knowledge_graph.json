@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.6.0",
+  "graph_version": "0.7.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,21 +69,21 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 724,
-    "edges": 1291,
+    "nodes": 732,
+    "edges": 1303,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 254,
+      "Function": 255,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
       "Rule": 71,
-      "Evaluator": 16,
-      "ReasonCode": 63,
-      "Step": 63,
+      "Evaluator": 17,
+      "ReasonCode": 65,
+      "Step": 67,
       "State": 25,
       "Gap": 5,
       "Risk": 8
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.6.0",
+        "graph_version": "0.7.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3045,7 +3045,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorChelle",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:238"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:245"
       }
     },
     {
@@ -3053,7 +3053,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorGere",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:375"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:382"
       }
     },
     {
@@ -3061,7 +3061,7 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorNakhSalon",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:515"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_coach.go:522"
       }
     },
     {
@@ -3102,6 +3102,14 @@
       "label_fa": "supervisorFormulaApplyProbe",
       "attrs": {
         "evidence": "operational_cycle_go/cmd/server/supervisor_formula_coach.go:158"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorInitial",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorInitial",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_initial_coach.go:56"
       }
     },
     {
@@ -5827,6 +5835,20 @@
       }
     },
     {
+      "id": "evaluator:coach-initial",
+      "type": "Evaluator",
+      "label_fa": "مربی زنده اطلاعات اولیه",
+      "attrs": {
+        "surface": "initial",
+        "page_id": "page:initial",
+        "workflow_id": "W-S01",
+        "endpoint": "/api/operational-supervisor/evaluate",
+        "mode": "coach-readonly",
+        "rule_set_version": "jojo-coach-0.1.0",
+        "read_only": true
+      }
+    },
+    {
       "id": "evaluator:page-guide",
       "type": "Evaluator",
       "label_fa": "راهنمای ثابت صفحه‌ها",
@@ -6027,6 +6049,18 @@
       "id": "reason:INVALID_PAY_ACCOUNT",
       "type": "ReasonCode",
       "label_fa": "INVALID_PAY_ACCOUNT",
+      "attrs": {}
+    },
+    {
+      "id": "reason:INVALID_KIND",
+      "type": "ReasonCode",
+      "label_fa": "INVALID_KIND",
+      "attrs": {}
+    },
+    {
+      "id": "reason:DUPLICATE_NAME",
+      "type": "ReasonCode",
+      "label_fa": "DUPLICATE_NAME",
       "attrs": {}
     },
     {
@@ -6846,6 +6880,46 @@
       }
     },
     {
+      "id": "step:initial:draft_fields",
+      "type": "Step",
+      "label_fa": "نوع و نام اطلاعات اولیه",
+      "attrs": {
+        "step_key": "draft_fields",
+        "order": 1,
+        "workflow": "W-S01"
+      }
+    },
+    {
+      "id": "step:initial:kind_valid",
+      "type": "Step",
+      "label_fa": "نوع اطلاعات اولیه معتبر",
+      "attrs": {
+        "step_key": "kind_valid",
+        "order": 2,
+        "workflow": "W-S01"
+      }
+    },
+    {
+      "id": "step:initial:name_unique",
+      "type": "Step",
+      "label_fa": "نام جدید تکراری نباشد",
+      "attrs": {
+        "step_key": "name_unique",
+        "order": 3,
+        "workflow": "W-S01"
+      }
+    },
+    {
+      "id": "step:initial:ready",
+      "type": "Step",
+      "label_fa": "آماده برای ثبت نهایی",
+      "attrs": {
+        "step_key": "ready",
+        "order": 4,
+        "workflow": "W-S01"
+      }
+    },
+    {
       "id": "state:stored:loading:active",
       "type": "State",
       "label_fa": "active",
@@ -7254,8 +7328,8 @@
       "label_fa": "R-07",
       "attrs": {
         "risk_id": "R-07",
-        "summary_fa": "ارزیابی زنده پانزده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات ماشین‌آلات/گردش متفرقه/کاربران را پوشش می‌دهد",
-        "note_fa": "۶ تب دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
+        "summary_fa": "ارزیابی زنده شانزده سطح چله/گره/نخ سالن/سالن/ضایعات/فرمول/فاکتور خروج/ورود نخ/خروج نخ/نورد خالی/هزینه/قطعات/خدمات ماشین‌آلات/گردش متفرقه/کاربران/اطلاعات اولیه را پوشش می‌دهد",
+        "note_fa": "۵ تب خواندنی/مدیریتی دیگر و ویرایش همان سطوح (به‌جز فرمول) زنده نیستند؛ پوشش زنده را کامل‌شده جا نزن.",
         "review": "REVIEW_REQUIRED"
       }
     },
@@ -13732,6 +13806,45 @@
       "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
     },
     {
+      "from": "evaluator:coach-initial",
+      "type": "uses_route",
+      "to": "route:/api/operational-supervisor/evaluate",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "evaluator:coach-initial",
+      "type": "evaluates_workflow",
+      "to": "workflow:W-S01",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "page:initial",
+      "type": "offered_by",
+      "to": "evaluator:coach-initial",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-initial",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:G-002",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-initial",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
+      "from": "rule:PILOT-EDIT-001",
+      "type": "active_in_pilot",
+      "to": "evaluator:coach-initial",
+      "certainty": "HIGH",
+      "evidence": "operational_cycle_go/cmd/server/supervisor.go:230"
+    },
+    {
       "from": "evaluator:page-guide",
       "type": "uses_route",
       "to": "route:/api/operational-supervisor/page-guide",
@@ -14077,6 +14190,18 @@
       "from": "rule:E-002",
       "type": "emits_reason",
       "to": "reason:INVALID_PAY_ACCOUNT",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:INVALID_KIND",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "rule:E-002",
+      "type": "emits_reason",
+      "to": "reason:DUPLICATE_NAME",
       "certainty": "HIGH"
     },
     {
@@ -14653,6 +14778,30 @@
       "from": "workflow:W-S05",
       "type": "has_step",
       "to": "step:users:ready",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S01",
+      "type": "has_step",
+      "to": "step:initial:draft_fields",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S01",
+      "type": "has_step",
+      "to": "step:initial:kind_valid",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S01",
+      "type": "has_step",
+      "to": "step:initial:name_unique",
+      "certainty": "HIGH"
+    },
+    {
+      "from": "workflow:W-S01",
+      "type": "has_step",
+      "to": "step:initial:ready",
       "certainty": "HIGH"
     },
     {
@@ -15445,6 +15594,8 @@
         "INVALID_OPERATOR",
         "INVALID_WEAVER",
         "INVALID_PAY_ACCOUNT",
+        "INVALID_KIND",
+        "DUPLICATE_NAME",
         "INVALID_SERVICE_TYPE",
         "INVALID_SPARE_PART",
         "INVALID_QUANTITY",
