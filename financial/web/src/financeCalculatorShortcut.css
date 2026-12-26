@@ -1,0 +1,54 @@
+.finance-calculator-shortcut {
+  position: fixed;
+  right: calc(16rem + max(18px, env(safe-area-inset-right)));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 55;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 3rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid #425d7d;
+  border-radius: 999px;
+  background: #14243b;
+  color: #e7f0ff;
+  box-shadow: 0 8px 28px #0009;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.finance-calculator-shortcut:hover,
+.finance-calculator-shortcut:focus-visible {
+  border-color: #8eb4ff;
+  background: #1b3150;
+  box-shadow: 0 0 0 2px #5f8cff33, 0 8px 28px #0009;
+}
+
+.finance-calculator-shortcut:focus-visible {
+  outline: 2px solid #aac4ff;
+  outline-offset: 2px;
+}
+
+.finance-calculator-shortcut svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  .finance-calculator-shortcut {
+    right: calc(16rem + 8px);
+    min-height: 2.8rem;
+  }
+  .finance-calculator-shortcut span { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .finance-calculator-shortcut { transition: none; }
+}
+
+@media print {
+  .finance-calculator-shortcut { display: none; }
+}
