@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import jojoAvatar from './assets/jojo-avatar.png';
-import { jojoMemoryUsername, jojoStorageKey } from './jojoBridge.js';
+import {
+  JOJO_LIVE_TABS as LIVE_TABS,
+  confirmJojoDraftNavigation,
+  jojoMemoryUsername,
+  jojoStorageKey,
+} from './jojoBridge.js';
 
 const STATUS_LABELS = {
   ALLOW: 'از دید قواعد پایلوت مانعی دیده نشد',
@@ -23,7 +28,6 @@ const STATUS_TONE = {
   UNKNOWN: 'unknown',
   BLOCK: 'block',
 };
-const LIVE_TABS = ['salon', 'chelle', 'gere', 'nakh-salon', 'nakh-vor', 'yarn-out', 'empty-beam-out', 'consumption', 'formulas', 'out-invoice', 'expenses', 'spare-parts', 'machinery-services', 'v-kh-moto', 'users', 'initial'];
 const LIVE_TITLES = {
   initial: 'اطلاعات اولیه',
   salon: 'وضعیت زندهٔ ثبت طاقه',
@@ -423,6 +427,7 @@ export default function JoJoPilot({ api, tab, context, onNavigate, canNavigate }
 
   function goNext() {
     if (!actionAllowed) return;
+    if (!confirmJojoDraftNavigation(tab, nextAction.tab)) return;
     closePanel();
     onNavigate(nextAction.tab);
   }

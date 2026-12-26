@@ -1,8 +1,19 @@
 # نقشهٔ راه پیاده‌سازی JOJO — از کشف به GUIDE و سپس CONTROLLER
 
 > نسخهٔ طراحی ۰٫۱ — ۱۴۰۵/۱۰/۰۴؛ baseline `2358cc1fd0a047301fa12b32226f8b43306317d2`.
-> **وضعیت اجرا: هیچ‌کدام از مراحل ۱ به بعد آغاز نشده است.** این سند فقط ترتیب و معیارهای تصمیم را تعیین می‌کند. طبق مأموریت فاز صفر، تا تأیید نقشهٔ گردش‌ها و دانش عملیاتی، ساخت آواتار، Rule Engine و Controller مجاز نیست.
-> **آواتار جوجو فقط در مرحلهٔ بعد از تصویب و پس از پایهٔ قطعی داده/قاعده ساخته می‌شود؛ نه قبل از آن.**
+> **وضعیت اجرا (مرجع امروز):** این سند نقشهٔ راه اولیه است و اجرا بسیار جلوتر رفته است؛ وضعیت دقیق و محدودیت‌ها را از بخش ۱۲ سند [PROJECT-STATUS.fa.md](PROJECT-STATUS.fa.md) و بخش «وضعیت کنونی» همین سند بخوانید. طبق خط سرخ، هنوز هیچ Controller/BLOCK، نوشتن خودکار یا LLM فعالی وجود ندارد.
+> **آواتار جوجو** پس از پایهٔ داده/قاعده ساخته شد؛ امروز ۱۶ سطح ارزیاب زنده و ۵ تب مدیریتی دارای ارزیابی اطلاعاتی‌اند.
+
+## وضعیت کنونی — به‌روزرسانی مرجع
+
+مرجع: بخش ۱۲ سند [PROJECT-STATUS.fa.md](PROJECT-STATUS.fa.md) (۲۶ دسامبر ۲۰۲۶). این بخش تصویر امروز است؛ بخش‌های بعدی ترتیب و دروازه‌های تصمیم طراحی اولیه را حفظ می‌کنند.
+
+- **پیاده‌شده:** گراف `0.21.0` (۷۷۶ گره، ۱٬۳۰۹ یال، ۶۷ گام، ۱۷ ارزیاب)؛ ۱۶ سطح ارزیاب زندهٔ فقط‌خواندنی: `chelle`, `gere`, `nakh-salon`, `salon`, `consumption` (waste), `formulas`, `out-invoice`, `nakh-vor`, `yarn-out`, `empty-beam-out`, `expenses`, `spare-parts`, `machinery-services`, `v-kh-moto`, `users`, `initial`.
+- **ویرایش/حذف:** همهٔ فرم‌های دارای ویرایش، ویرایش‌آگاه‌اند و هر ۱۶ سطح پیش‌بررسی حذف فقط‌خواندنی دارند؛ ویرایش `users` پشتیبانی نمی‌شود و `UNKNOWN` است. حذف واقعی فقط پس از تأیید صریح کاربر و اعتبارسنجی نهایی handler است.
+- **۵ تب مدیریتی:** `dashboard`, `advisor`, `reports`, `database`, `offline-salon` فقط ارزیابی اطلاعاتی دارند (`mode=informational`, `live_state=UNKNOWN`, گام‌های `info`) و **هیچ عدد زنده‌ای نمی‌سازند**.
+- **بارگیری/اسکن موبایل:** مربی محلی و فقط‌خواندنی از پاسخ واقعی `GET /loading/<token>`؛ scanned/remaining/pending، انقضا و خطا `UNKNOWN`؛ بدون confirm/submit خودکار؛ پوشش زندهٔ کامل اسکن ادعا نمی‌شود.
+- **حافظه و Q&A:** حافظهٔ ارزیابی/outcome در localStorage namespace‌شده با نام کاربر (پاک‌شدن در logout؛ فقط status/workflow/graph/as-of/action/time)؛ Q&A قطعی فارسی روی گراف؛ مربی محلی Outbox در PWA مستقل. دامنهٔ آفلاین همچنان فقط `production_roll` است.
+- **همچنان باز:** LLM اختیاری فعال نیست؛ Controller/BLOCK به‌دلیل نبود سیاست صریح کسب‌وکار پیاده نشده است. هر کنترل آینده فقط در Backend و با تصویب مستقل.
 
 ## 0. دروازه‌ها — چیزی که قبل از هر کد باید امضا شود
 
@@ -49,15 +60,17 @@
 - فرمول configured/تأیید جدید؛
 - error code‌های واقعی handler: «چله روی ماشین فعال نیست»، «مواد کافی نیست»، «جمع درصد باید ۱۰۰ باشد».
 
-### ۲.۳ پایلوت سوم (مرحلهٔ بعدی): «آفلاین»
+### ۲.۳ پایلوت سوم: «آفلاین» — مربی محلی Outbox پیاده شده است
 
-جوجو باید در PWA محلی حداقل یک نشانگر «در صف» و `UNKNOWN` در نبود snapshot بدهد. مسیر کامل `offline` را پس از G1/G2 و بدون تغییر موتور sync فعلی انجام بده. هیچ نوشتن/حذف/آزادسازی رزرو اضافه نکن.
+**وضعیت:** مربی محلی و فقط‌خواندنی Outbox/sync در PWA مستقل پیاده شده است؛ از شمارش‌های محلی pending/sending/rejected/synced و کهنگی snapshot استفاده می‌کند و وضعیت زندهٔ سرور را ادعا نمی‌کند. دامنهٔ آفلاین همچنان فقط ثبت `production_roll` است و خروج/فاکتور/بارگیری آفلاین نیست.
+
+جوجو باید در PWA محلی حداقل یک نشانگر «در صف» و `UNKNOWN` در نبود snapshot بدهد. مسیر کامل `offline` را بدون تغییر موتور sync فعلی انجام بده. هیچ نوشتن/حذف/آزادسازی رزرو اضافه نکن.
 
 ## 3. معماری پیشنهادی پیاده‌سازی
 
 ### ۳.۱ Backend (Go، همان سرویس عملیاتی)
 
-پیشنهاد ساختار (نام‌ها Proposed؛ تا G2 فایل ایجاد نمی‌شود):
+ساختار پیشنهادی اولیه (این نام‌ها Proposed بودند؛ امروز پیاده‌سازی در `cmd/server/supervisor*.go`، `internal/supervisorgraph` و کامپوننت‌های `JoJoPilot.jsx`/`jojoBridge.js` قرار دارد):
 
 ```text
 operational_cycle_go/cmd/server/
@@ -80,10 +93,10 @@ operational_cycle_go/cmd/server/
 
    خطا → `value=null` و `error`؛ نه 0. برای هر fact کلیدهای ابعاد (tenant، مالک، ماشین، چله، هم‌بافت، نخ) را نگه دار.
 3. **Pure Rule evaluator** — ورودی facts + rule defs؛ خروجی `decision`, `rule_id/version`, `reason_code`, `numbers`, `evidence_keys`, `next_action`. هیچ SQL/HTTP در آن نباشد تا قابل تست باشد.
-4. **Query adapter** — endpointی read-only برای UI. اگر GET استفاده می‌شود draft را در query نگذار (طول/لاگ)؛ اگر POST، هیچ side effect نداشته باشد و با همان session/CSRF/CORS موجود امن بماند. **وجود چنین endpoint فعلاً صفر است.**
-5. **Controller seam** — برای ruleهای آینده: Evaluator همان تابع pure داخل handler نوشتن هم صدا زده می‌شود؛ پس TOCTOU با خواندن UI از بین نمی‌رود. **فعلاً اضافه نشود** تا rule مصوب و تست داشته باشیم.
+4. **Query adapter** — endpointی read-only برای UI. اگر GET استفاده می‌شود draft را در query نگذار (طول/لاگ)؛ اگر POST، هیچ side effect نداشته باشد و با همان session/CSRF/CORS موجود امن بماند. **پیاده‌شده:** `POST /api/operational-supervisor/evaluate` برای ۱۶ سطح زنده و `GET /api/operational-supervisor/page-guide` (از جمله `mode=informational`) وجود دارند و فقط‌خواندنی‌اند.
+5. **Controller seam** — برای ruleهای آینده: Evaluator همان تابع pure داخل handler نوشتن هم صدا زده می‌شود؛ پس TOCTOU با خواندن UI از بین نمی‌رود. **فعلاً اضافه نشده است** تا سیاست صریح/rule مصوب و تست داشته باشیم.
 
-### ۳.۲ Frontend (React عملیاتی)
+### ۳.۲ Frontend (React عملیاتی) — ساختار پیشنهادی اولیه
 
 ```text
 operational_cycle_go/web/src/
@@ -94,6 +107,8 @@ operational_cycle_go/web/src/
 ```
 
 مکانیزم دسترسی به tab: `App` باید یک callback پایدار `onNavigate({tab, context})` به JoJo بدهد؛ `setTab` فعلی را بشکند/URL routing جدید نساز مگر در طراحی G2 تصویب شود. حفظ draft در `useState` بالا (App) یا `sessionStorage` با کلید tenant/user/tab/doc، همراه با version/dirty. کاربر باید بداند پیش‌نویس محلی است.
+
+**وضعیت امروز:** این مسئولیت‌ها در `web/src/JoJoPilot.jsx`، `web/src/jojoBridge.js`، `web/src/App.jsx` و برای مربی بارگیری/اسکن در `web/src/jojoScanCoach.js` پیاده شده‌اند.
 
 ### ۳.۳ Feature flag و no side effect
 
@@ -185,12 +200,12 @@ operational_cycle_go/web/src/
 4. پیام باید از backend reason code بیاید، نه LLM.
 5. حفظ مسیرهای فعلی 400/409؛ گارد جدید فقط هم‌راستا نه جایگزین.
 
-**کاندید کنترلر:** همان‌هایی که الان در handler وجود دارند (کمبود موجودی، eligibility، فرمول، مالکیت lease). برای rule completely new، با تأیید G3. **فاز ۰ هیچ کدکنترلر ندارد.**
+**کاندید کنترلر:** همان‌هایی که الان در handler وجود دارند (کمبود موجودی، eligibility، فرمول، مالکیت lease). برای rule completely new، با تأیید G3. **امروز هم هیچ کدکنترلر/BLOCK جدیدی وجود ندارد.**
 
 ### فاز ۵ — گسترش و آفلاین
 
-- افزودن W-D/W-E/W-I بیشتر با مدل یکسان، نه promptهای جدا.
-- PVO/PWA: avatar/panel آفلاین بر پایهٔ local DB (فقط خواندن)؛ `UNKNOWN` بر snapshot stale.
+- افزودن W-D/W-E/W-I بیشتر با مدل یکسان، نه promptهای جدا. **وضعیت:** ۱۶ سطح زنده پیاده شده‌اند.
+- PVO/PWA: avatar/panel آفلاین بر پایهٔ local DB (فقط خواندن)؛ `UNKNOWN` بر snapshot stale. **وضعیت:** مربی محلی Outbox در PWA مستقل پیاده شده است؛ دامنهٔ آفلاین همچنان فقط `production_roll` است.
 - چند agent/LLM آزاد/auto-write: **خارج از دامنه**؛ فقط اگر ارزش اثبات‌شده و approval جدا.
 
 ## 6. تست، ارزیابی و امنیت (الزامی)

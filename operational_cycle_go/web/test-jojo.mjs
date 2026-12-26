@@ -23,9 +23,13 @@ globalThis.window = {
 
 const {
   clearJojoMemory,
+  confirmJojoDraftNavigation,
   confirmJojoDelete,
   draftFromBasicDataForm,
+  JOJO_DRAFT_NAVIGATION_WARNING_FA,
+  JOJO_LIVE_TABS,
   jojoStorageKey,
+  shouldConfirmDraftNavigation,
 } = await import('./src/jojoBridge.js');
 
 let checks = 0;
@@ -47,6 +51,48 @@ check('add draft keeps zero editing fields', () => {
     draftFromBasicDataForm('customers', 'مشتری'),
     { surface: 'initial', kind: 'customers', name: 'مشتری', editing_id: 0, original_name: '' },
   );
+});
+
+check('draft navigation asks only when a live form tab changes to another tab', () => {
+  const readOnlyTabs = ['dashboard', 'advisor', 'reports', 'database', 'offline-salon'];
+  assert.equal(JOJO_LIVE_TABS.length, 16);
+  assert.equal(new Set(JOJO_LIVE_TABS).size, JOJO_LIVE_TABS.length);
+  for (const tab of JOJO_LIVE_TABS) {
+    assert.equal(shouldConfirmDraftNavigation(tab, tab), false, `${tab} -> same tab must not ask`);
+    for (const destination of readOnlyTabs) {
+      assert.equal(shouldConfirmDraftNavigation(tab, destination), true, `${tab} -> ${destination} must ask`);
+    }
+  }
+  for (const tab of readOnlyTabs) {
+    assert.equal(shouldConfirmDraftNavigation(tab, 'salon'), false, `${tab} -> salon must not ask`);
+    assert.equal(shouldConfirmDraftNavigation(tab, 'dashboard'), false, `${tab} is read-only`);
+  }
+  assert.equal(shouldConfirmDraftNavigation('', 'salon'), false);
+  assert.equal(shouldConfirmDraftNavigation('salon', ''), false);
+  assert.equal(shouldConfirmDraftNavigation(null, 'salon'), false);
+  assert.equal(shouldConfirmDraftNavigation('salon', null), false);
+  assert.equal(shouldConfirmDraftNavigation('unknown', 'salon'), false);
+  assert.equal(shouldConfirmDraftNavigation('salon', 'unknown'), true);
+  assert.match(JOJO_DRAFT_NAVIGATION_WARNING_FA, /تغییر تب/);
+  assert.match(JOJO_DRAFT_NAVIGATION_WARNING_FA, /پیش‌نویس ذخیره‌نشده/);
+});
+
+check('draft navigation returns the confirmation answer and never asks for free moves', () => {
+  confirmMessages = [];
+  confirmAnswer = false;
+  assert.equal(confirmJojoDraftNavigation('salon', 'dashboard'), false);
+  assert.equal(confirmMessages.length, 1);
+  assert.equal(confirmMessages[0], JOJO_DRAFT_NAVIGATION_WARNING_FA);
+
+  confirmMessages = [];
+  confirmAnswer = true;
+  assert.equal(confirmJojoDraftNavigation('salon', 'dashboard'), true);
+  assert.equal(confirmMessages.length, 1);
+
+  confirmMessages = [];
+  assert.equal(confirmJojoDraftNavigation('salon', 'salon'), true);
+  assert.equal(confirmJojoDraftNavigation('dashboard', 'salon'), true);
+  assert.equal(confirmMessages.length, 0);
 });
 
 function fakeApi(response) {

@@ -1,6 +1,6 @@
 # گراف دانش بخش عملیاتی — راهنمای ساختار و پرس‌وجو
 
-> **نسخه:** `0.20.0`؛ **baseline ممیزی:** `2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ **شاخهٔ اجرا:** `feat/jojo-initial-coach` بر پایهٔ `27dddae6e2ad3925e7573493a9b4f13e70167d3f`
+> **نسخه:** `0.21.0`؛ **baseline ممیزی:** `2f3b980ba26d60ae5da7f5918153390a29bbde1c`؛ **شاخهٔ اجرا:** `feat/jojo-initial-coach` بر پایهٔ `27dddae6e2ad3925e7573493a9b4f13e70167d3f`
 > **فایل ماشین‌خوان:** [OPERATIONAL-KNOWLEDGE-GRAPH.json](OPERATIONAL-KNOWLEDGE-GRAPH.json)
 > **سازنده:** [graph/build_knowledge_graph.py](graph/build_knowledge_graph.py) — **اعتبارسنج:** [graph/validate_knowledge_graph.py](graph/validate_knowledge_graph.py)
 
@@ -153,7 +153,7 @@ module:operational --has_gap--> gap:N-01 | gap:N-03 | gap:N-04
 - وجود حداقل یک edge شاهد برای هر گردش؛ اتصال ruleهای پیاده‌شده به ارزیاب‌های متناظر؛ ارائهٔ هر شانزده ارزیاب زنده از صفحهٔ مربوط؛
 - صحت ۱۲۹ ردیف manifest: وجود فایل، SHA-256 و تعداد خطوط.
 
-اجرای فعلی: **PASS** روی ۷۷۶ گره، ۱٬۳۰۹ یال و ۴۲٬۷۷۸ خط متن در ۱۳۱ فایل.
+اجرای فعلی: **PASS** روی ۷۷۶ گره، ۱٬۳۰۹ یال و ۴۲٬۸۰۴ خط متن در ۱۳۱ فایل.
 
 ## 5. آنچه گراف نیست
 
