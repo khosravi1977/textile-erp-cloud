@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.17.0",
+  "graph_version": "0.18.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,14 +69,14 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 770,
+    "nodes": 774,
     "edges": 1307,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 280,
+      "Function": 284,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.17.0",
+        "graph_version": "0.18.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3349,7 +3349,39 @@
       "type": "Function",
       "label_fa": "evaluateSupervisorWaste",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:65"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:72"
+      }
+    },
+    {
+      "id": "function:evaluateSupervisorWasteDelete",
+      "type": "Function",
+      "label_fa": "evaluateSupervisorWasteDelete",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:398"
+      }
+    },
+    {
+      "id": "function:previewSupervisorWasteDeleteConsumption",
+      "type": "Function",
+      "label_fa": "previewSupervisorWasteDeleteConsumption",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:543"
+      }
+    },
+    {
+      "id": "function:previewSupervisorWasteDeleteChelleID",
+      "type": "Function",
+      "label_fa": "previewSupervisorWasteDeleteChelleID",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:586"
+      }
+    },
+    {
+      "id": "function:previewSupervisorWasteDeleteStock",
+      "type": "Function",
+      "label_fa": "previewSupervisorWasteDeleteStock",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:625"
       }
     },
     {
@@ -3357,7 +3389,7 @@
       "type": "Function",
       "label_fa": "wasteRowCountedInSalonStock",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:372"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:673"
       }
     },
     {
@@ -3365,7 +3397,7 @@
       "type": "Function",
       "label_fa": "resolveWasteChelleForMachine",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:400"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:701"
       }
     },
     {
@@ -3373,7 +3405,7 @@
       "type": "Function",
       "label_fa": "readWasteWovenWeights",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:416"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_waste_coach.go:717"
       }
     },
     {

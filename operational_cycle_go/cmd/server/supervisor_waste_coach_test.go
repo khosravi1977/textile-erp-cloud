@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -1148,5 +1150,522 @@ func TestSupervisorWasteEditPredictedStockMatchesReadStock(t *testing.T) {
 			}
 			requireWasteRowsUnchanged(t, application, before)
 		})
+	}
+}
+
+func runCoachWasteDeleteHandler(t *testing.T, application *app, rowID int64) {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/production-waste/%d", rowID), nil)
+	recorder := httptest.NewRecorder()
+	application.productionWasteByID(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("waste delete handler status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestSupervisorWasteDeleteAllowsExistingRowWithoutWriting(t *testing.T) {
+	application, draft, _, chelleID := newCoachWasteFixture(t)
+	graph, err := supervisorgraph.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rowID := insertCoachWasteRow(t, application, draft.Machine, draft.ShomChelle, chelleID, "tar", 10)
+	if _, err := application.exec(`INSERT INTO machine_consumption
+		(machine,shom_chelle,tar_used,pod_used,total_weight,remaining_weight,tarikh_consumption)
+		VALUES ('5','CH-JOJO-WASTE',1,2,3,999,'1405/10/01')`); err != nil {
+		t.Fatal(err)
+	}
+	before := wasteCoachRowCounts(t, application)
+	beforeRow := coachWasteRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*supervisorWasteDraft)
+	}{
+		{name: "id", mutate: func(d *supervisorWasteDraft) { d.ID = rowID }},
+		{name: "editing_id fallback", mutate: func(d *supervisorWasteDraft) { d.EditingID = rowID }},
+		{name: "both", mutate: func(d *supervisorWasteDraft) { d.ID, d.EditingID = rowID, rowID }},
+		{name: "id wins over a different editing_id", mutate: func(d *supervisorWasteDraft) { d.ID, d.EditingID = rowID, rowID+500 }},
+		{name: "create and update form fields are ignored", mutate: func(d *supervisorWasteDraft) {
+			d.ID, d.Machine, d.ChelleID, d.ShomChelle = rowID, "", 0, "   "
+			d.WasteType, d.Weight, d.Reason = "metal", -5, "   "
+			d.Description, d.CorrectiveAction = "ignored", "ignored"
+		}},
+	} {
+		deletion := draft
+		deletion.Delete = true
+		tc.mutate(&deletion)
+		evaluation := evaluateCoachWaste(t, application, deletion)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("%s: existing waste delete should be ALLOW without findings: %+v", tc.name, evaluation.Findings)
+		}
+		if evaluation.Operation != "production_waste.delete" || evaluation.Surface != "waste" ||
+			evaluation.EvaluatorID != "evaluator:coach-waste" || evaluation.WorkflowID != "W-E02" ||
+			evaluation.GraphVersion != graph.GraphVersion || evaluation.RuleSetVersion != "jojo-coach-0.1.0" ||
+			evaluation.Mode != "coach-readonly" {
+			t.Fatalf("%s: waste delete metadata is not graph-grounded: %+v", tc.name, evaluation)
+		}
+		if len(evaluation.Steps) != 4 {
+			t.Fatalf("%s: waste delete steps=%+v", tc.name, evaluation.Steps)
+		}
+		for i, key := range []string{"draft_fields", "machine_chelle", "stock", "ready"} {
+			if evaluation.Steps[i].Key != key {
+				t.Fatalf("%s: step %d key=%q want %q: %+v", tc.name, i, evaluation.Steps[i].Key, key, evaluation.Steps)
+			}
+		}
+		if states := coachWasteStepStates(evaluation); states != "done,done,done,current" {
+			t.Fatalf("%s: delete step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		for i := 0; i < 3; i++ {
+			if evaluation.Steps[i].State != "done" || !strings.Contains(evaluation.Steps[i].Evidence, "delete=true") {
+				t.Fatalf("%s: delete step %d should be done with delete evidence: %+v", tc.name, i, evaluation.Steps[i])
+			}
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "exists=true") ||
+			!strings.Contains(evidence, "handler=productionWasteByID") ||
+			!strings.Contains(evidence, fmt.Sprintf("edit_id=%d", rowID)) ||
+			!strings.Contains(evidence, "old_type=tar") || !strings.Contains(evidence, "old_weight=10.000") ||
+			!strings.Contains(evidence, "old_machine=5") || !strings.Contains(evidence, "old_shom=CH-JOJO-WASTE") ||
+			!strings.Contains(evidence, fmt.Sprintf("old_chelle_id=%d", chelleID)) {
+			t.Fatalf("%s: delete target evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, "handler_rebuilds_consumption=true") ||
+			!strings.Contains(evidence, "rebuild_consumption=handler") ||
+			!strings.Contains(evidence, "handler_stock_guard=none") ||
+			!strings.Contains(evidence, "handler_offline_guard=none") ||
+			!strings.Contains(evidence, "handler_dependency_guard=none") ||
+			!strings.Contains(evidence, "machine_consumption_rows_before=1") ||
+			!strings.Contains(evidence, "machine_consumption_rows_after=1") ||
+			!strings.Contains(evidence, "machine_consumption_remaining_before=999.000") ||
+			!strings.Contains(evidence, "machine_consumption_remaining_after=160.000") ||
+			!strings.Contains(evidence, "remaining_weight=160.000") ||
+			!strings.Contains(evidence, "waste_after=0.000") {
+			t.Fatalf("%s: delete consumption evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "old_counted=true") ||
+			!strings.Contains(evidence, "warp_before=90.000") || !strings.Contains(evidence, "weft_before=60.000") ||
+			!strings.Contains(evidence, "warp_after=100.000") || !strings.Contains(evidence, "weft_after=60.000") ||
+			!strings.Contains(evidence, "warp_balance=100.000") || !strings.Contains(evidence, "weft_balance=60.000") ||
+			!strings.Contains(evidence, "warp_freed=10.000") || !strings.Contains(evidence, "locked=0.000") ||
+			!strings.Contains(evidence, "offline_blocked_after=false") ||
+			!strings.Contains(evidence, "stock_guard=none") || !strings.Contains(evidence, "offline_guard=none") ||
+			!strings.Contains(evidence, "reservation_guard=none") {
+			t.Fatalf("%s: delete stock evidence=%q", tc.name, evidence)
+		}
+		if evidence := evaluation.Steps[3].Evidence; !strings.Contains(evidence, "final_delete=user_confirmed") ||
+			!strings.Contains(evidence, "handler_final_check=productionWasteByID") ||
+			!strings.Contains(evidence, "coach_deleted=false") {
+			t.Fatalf("%s: delete ready evidence=%q", tc.name, evidence)
+		}
+		for _, want := range []string{
+			"production_waste", "productionWasteByID", "machine_consumption", "rebuildConsumptionTx",
+			"remaining_weight=160.000", "تأیید", "جوجو", "گارد",
+		} {
+			if !strings.Contains(evaluation.Summary, want) {
+				t.Fatalf("%s: delete ALLOW summary should explain %q: %q", tc.name, want, evaluation.Summary)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: delete evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+
+	var decoded supervisorWasteDraft
+	if err := json.Unmarshal([]byte(`{"id":41,"editing_id":42,"delete":true}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.Delete || decoded.ID != 41 || decoded.EditingID != 42 {
+		t.Fatalf("decoded waste delete draft=%+v", decoded)
+	}
+	requireWasteRowsUnchanged(t, application, before)
+	if afterRow := coachWasteRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("waste delete evaluator changed the target row: before=%q after=%q", beforeRow, afterRow)
+	}
+	var remaining float64
+	if err := application.queryRow(`SELECT remaining_weight FROM machine_consumption WHERE machine='5' AND shom_chelle='CH-JOJO-WASTE'`).Scan(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 999 {
+		t.Fatalf("waste delete evaluator rewrote machine_consumption: remaining=%.3f want 999", remaining)
+	}
+}
+
+func TestSupervisorWasteDeleteMirrorsHandlerEffects(t *testing.T) {
+	t.Run("tar deletion matches the handler stock and consumption rebuild", func(t *testing.T) {
+		application, draft, ham, chelleID := newCoachWasteFixture(t)
+		if _, err := application.exec(`INSERT INTO salon
+			(id_salon,w_salon,machin_salon,ham_pod_salon,shom_chelle_salon,chelle_id_salon,ham_chelle_salon,tar_percent_salon,pod_percent_salon)
+			VALUES (7001,40,'5',?,'CH-JOJO-WASTE',?,'هم‌بافت تار ضایعات جوجو',50,50)`, ham, chelleID); err != nil {
+			t.Fatal(err)
+		}
+		rowID := insertCoachWasteRow(t, application, draft.Machine, draft.ShomChelle, chelleID, "tar", 10)
+		if _, err := application.exec(`INSERT INTO machine_consumption
+			(machine,shom_chelle,tar_used,pod_used,total_weight,remaining_weight,tarikh_consumption)
+			VALUES ('5','CH-JOJO-WASTE',1,2,3,999,'1405/10/01')`); err != nil {
+			t.Fatal(err)
+		}
+		before := wasteCoachRowCounts(t, application)
+		beforeRow := coachWasteRowSnapshot(t, application, rowID)
+
+		deletion := draft
+		deletion.ID, deletion.Delete = rowID, true
+		evaluation := evaluateCoachWaste(t, application, deletion)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 ||
+			evaluation.Operation != "production_waste.delete" {
+			t.Fatalf("tar delete preflight status=%s op=%s findings=%+v", evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+		}
+		for _, want := range []string{
+			"old_counted=true", "warp_before=70.000", "weft_before=40.000",
+			"warp_after=80.000", "weft_after=40.000", "warp_freed=10.000",
+		} {
+			if !strings.Contains(evaluation.Steps[2].Evidence, want) {
+				t.Fatalf("tar delete stock evidence should contain %q: %q", want, evaluation.Steps[2].Evidence)
+			}
+		}
+		for _, want := range []string{
+			"tar_used=20.000", "pod_used=20.000", "total_weight=40.000", "remaining_weight=120.000",
+			"waste_after=0.000", "machine_consumption_rows_before=1", "machine_consumption_rows_after=1",
+		} {
+			if !strings.Contains(evaluation.Steps[1].Evidence, want) {
+				t.Fatalf("tar delete consumption evidence should contain %q: %q", want, evaluation.Steps[1].Evidence)
+			}
+		}
+		current, err := application.readSalonMaterialStock(nil, draft.Machine, chelleID, draft.ShomChelle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.warpBalance != 70 || current.weftBalance() != 40 {
+			t.Fatalf("seeded stock warp=%.3f weft=%.3f want 70/40", current.warpBalance, current.weftBalance())
+		}
+		requireWasteRowsUnchanged(t, application, before)
+		if afterRow := coachWasteRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("tar delete preflight changed the row: before=%q after=%q", beforeRow, afterRow)
+		}
+
+		// Now let the real DELETE handler do what the evaluator only predicted.
+		runCoachWasteDeleteHandler(t, application, rowID)
+		actual, err := application.readSalonMaterialStock(nil, draft.Machine, chelleID, draft.ShomChelle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if actual.warpBalance != 80 || actual.weftBalance() != 40 {
+			t.Fatalf("handler stock warp=%.3f weft=%.3f want 80/40", actual.warpBalance, actual.weftBalance())
+		}
+		var tarUsed, podUsed, totalWeight, remainingWeight float64
+		if err := application.queryRow(`SELECT tar_used,pod_used,total_weight,remaining_weight
+			FROM machine_consumption WHERE machine='5' AND shom_chelle='CH-JOJO-WASTE'`).
+			Scan(&tarUsed, &podUsed, &totalWeight, &remainingWeight); err != nil {
+			t.Fatal(err)
+		}
+		if tarUsed != 20 || podUsed != 20 || totalWeight != 40 || remainingWeight != 120 {
+			t.Fatalf("handler rebuilt consumption tar=%v pod=%v total=%v remaining=%v want 20/20/40/120",
+				tarUsed, podUsed, totalWeight, remainingWeight)
+		}
+		if rows := rowCount(t, application, "machine_consumption"); rows != 1 {
+			t.Fatalf("handler machine_consumption rows=%d want 1", rows)
+		}
+	})
+
+	t.Run("mixed deletion reverses the mixed waste charge", func(t *testing.T) {
+		application, draft, _, chelleID := newCoachWasteFixture(t)
+		rowID := insertCoachWasteRow(t, application, draft.Machine, draft.ShomChelle, chelleID, "fabric", 30)
+		before := wasteCoachRowCounts(t, application)
+		beforeRow := coachWasteRowSnapshot(t, application, rowID)
+
+		deletion := draft
+		deletion.ID, deletion.Delete = rowID, true
+		evaluation := evaluateCoachWaste(t, application, deletion)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("mixed delete preflight status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		for _, want := range []string{
+			"old_counted=true", "warp_before=85.000", "weft_before=45.000",
+			"warp_after=100.000", "weft_after=60.000", "warp_freed=15.000", "weft_freed=15.000",
+		} {
+			if !strings.Contains(evaluation.Steps[2].Evidence, want) {
+				t.Fatalf("mixed delete stock evidence should contain %q: %q", want, evaluation.Steps[2].Evidence)
+			}
+		}
+		if !strings.Contains(evaluation.Steps[1].Evidence, "remaining_weight=160.000") ||
+			!strings.Contains(evaluation.Steps[1].Evidence, "waste_after=0.000") {
+			t.Fatalf("mixed delete consumption evidence=%q", evaluation.Steps[1].Evidence)
+		}
+		requireWasteRowsUnchanged(t, application, before)
+		if afterRow := coachWasteRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("mixed delete preflight changed the row: before=%q after=%q", beforeRow, afterRow)
+		}
+
+		runCoachWasteDeleteHandler(t, application, rowID)
+		actual, err := application.readSalonMaterialStock(nil, draft.Machine, chelleID, draft.ShomChelle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if actual.warpBalance != 100 || actual.weftBalance() != 60 {
+			t.Fatalf("handler mixed stock warp=%.3f weft=%.3f want 100/60", actual.warpBalance, actual.weftBalance())
+		}
+	})
+
+	t.Run("pod deletion never blocks on offline reservations", func(t *testing.T) {
+		application, draft, ham, chelleID := newCoachWasteFixture(t)
+		if _, err := application.exec(`INSERT INTO offline_weft_reservations
+			(device_id,machine,chelle_id,shom_chelle,hambaft,locked_kg,created_at,updated_at)
+			VALUES ('device-waste-delete','5',?,'CH-JOJO-WASTE',?,50,'2026-12-25T20:00:00Z','2026-12-25T20:00:00Z')`,
+			chelleID, ham); err != nil {
+			t.Fatal(err)
+		}
+		rowID := insertCoachWasteRow(t, application, draft.Machine, draft.ShomChelle, chelleID, "pod", 20)
+		before := wasteCoachRowCounts(t, application)
+		beforeRow := coachWasteRowSnapshot(t, application, rowID)
+
+		deletion := draft
+		deletion.ID, deletion.Delete = rowID, true
+		evaluation := evaluateCoachWaste(t, application, deletion)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 ||
+			evaluation.Operation != "production_waste.delete" {
+			t.Fatalf("pod delete with reservation status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		for _, want := range []string{
+			"weft_before=40.000", "weft_after=60.000", "locked=50.000", "available=10.000",
+			"offline_blocked_after=false", "stock_guard=none", "offline_guard=none", "reservation_guard=none",
+		} {
+			if !strings.Contains(evaluation.Steps[2].Evidence, want) {
+				t.Fatalf("pod delete reservation evidence should contain %q: %q", want, evaluation.Steps[2].Evidence)
+			}
+		}
+		if hasCoachRule(evaluation, "D-004") {
+			t.Fatalf("pod delete should not run the create/update offline reservation guard: %+v", evaluation.Findings)
+		}
+
+		// Even a reservation larger than the restored balance is informational:
+		// productionWasteByID has no offline guard on DELETE and still deletes.
+		if _, err := application.exec(`UPDATE offline_weft_reservations SET locked_kg=70 WHERE device_id='device-waste-delete'`); err != nil {
+			t.Fatal(err)
+		}
+		evaluation = evaluateCoachWaste(t, application, deletion)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("pod delete above reservation status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		for _, want := range []string{
+			"weft_before=40.000", "weft_after=60.000", "locked=70.000", "available=0.000",
+			"offline_blocked_after=true", "offline_guard=none",
+		} {
+			if !strings.Contains(evaluation.Steps[2].Evidence, want) {
+				t.Fatalf("blocked-looking pod delete evidence should contain %q: %q", want, evaluation.Steps[2].Evidence)
+			}
+		}
+		if hasCoachRule(evaluation, "D-004") {
+			t.Fatalf("pod delete above reservation must not invent a handler guard: %+v", evaluation.Findings)
+		}
+		requireWasteRowsUnchanged(t, application, before)
+		if afterRow := coachWasteRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("pod delete preflight changed the row: before=%q after=%q", beforeRow, afterRow)
+		}
+		var locked float64
+		if err := application.queryRow(`SELECT locked_kg FROM offline_weft_reservations WHERE device_id='device-waste-delete'`).Scan(&locked); err != nil {
+			t.Fatal(err)
+		}
+		if locked != 70 {
+			t.Fatalf("pod delete preflight changed the reservation: locked=%.3f want 70", locked)
+		}
+	})
+
+	t.Run("legacy shom-only row uses the handler chelle fallback", func(t *testing.T) {
+		application, draft, _, chelleID := newCoachWasteFixture(t)
+		rowID := insertCoachWasteRow(t, application, draft.Machine, draft.ShomChelle, 0, "tar", 10)
+		before := wasteCoachRowCounts(t, application)
+		beforeRow := coachWasteRowSnapshot(t, application, rowID)
+
+		deletion := draft
+		deletion.ID, deletion.Delete = rowID, true
+		evaluation := evaluateCoachWaste(t, application, deletion)
+		if !evaluation.Success || evaluation.GlobalStatus != "ALLOW" || len(evaluation.Findings) != 0 {
+			t.Fatalf("legacy waste delete status=%s findings=%+v", evaluation.GlobalStatus, evaluation.Findings)
+		}
+		if evidence := evaluation.Steps[0].Evidence; !strings.Contains(evidence, "old_chelle_id=0") {
+			t.Fatalf("legacy delete target evidence=%q", evidence)
+		}
+		if evidence := evaluation.Steps[1].Evidence; !strings.Contains(evidence, fmt.Sprintf("rebuild_chelle_id=%d", chelleID)) ||
+			!strings.Contains(evidence, "remaining_weight=160.000") {
+			t.Fatalf("legacy delete consumption evidence=%q", evidence)
+		}
+		if evidence := evaluation.Steps[2].Evidence; !strings.Contains(evidence, "old_counted=true") ||
+			!strings.Contains(evidence, "warp_before=90.000") || !strings.Contains(evidence, "warp_after=100.000") {
+			t.Fatalf("legacy delete stock evidence=%q", evidence)
+		}
+		requireWasteRowsUnchanged(t, application, before)
+		if afterRow := coachWasteRowSnapshot(t, application, rowID); afterRow != beforeRow {
+			t.Fatalf("legacy waste delete preflight changed the row: before=%q after=%q", beforeRow, afterRow)
+		}
+	})
+}
+
+func TestSupervisorWasteDeleteGuidesMissingTarget(t *testing.T) {
+	application, draft, _, chelleID := newCoachWasteFixture(t)
+	rowID := insertCoachWasteRow(t, application, draft.Machine, draft.ShomChelle, chelleID, "tar", 10)
+	before := wasteCoachRowCounts(t, application)
+	beforeRow := coachWasteRowSnapshot(t, application, rowID)
+
+	for _, tc := range []struct {
+		name   string
+		draft  supervisorWasteDraft
+		wantID float64
+	}{
+		{name: "no target id", draft: supervisorWasteDraft{Delete: true}},
+		{name: "missing id", draft: supervisorWasteDraft{ID: 4242, Delete: true}, wantID: 4242},
+		{name: "missing editing_id", draft: supervisorWasteDraft{EditingID: 4243, Delete: true}, wantID: 4243},
+		{name: "both missing ids", draft: supervisorWasteDraft{ID: 4244, EditingID: 4244, Delete: true}, wantID: 4244},
+		{name: "missing id wins over valid editing_id", draft: supervisorWasteDraft{ID: 4245, EditingID: rowID, Delete: true}, wantID: 4245},
+		{name: "complete form fields do not hide a missing target", draft: supervisorWasteDraft{
+			ID: 4246, Delete: true, Machine: draft.Machine, ChelleID: chelleID, ShomChelle: draft.ShomChelle,
+			WasteType: draft.WasteType, Weight: draft.Weight, Reason: draft.Reason,
+		}, wantID: 4246},
+	} {
+		evaluation := evaluateCoachWaste(t, application, tc.draft)
+		if !evaluation.Success || evaluation.GlobalStatus != "GUIDE" || len(evaluation.Findings) != 1 ||
+			evaluation.Operation != "production_waste.delete" {
+			t.Fatalf("%s should be a single delete GUIDE: %+v", tc.name, evaluation)
+		}
+		finding, ok := coachFindingByRule(evaluation, "E-002")
+		if !ok || finding.Decision != "GUIDE" || finding.ReasonCode != "NOT_FOUND" {
+			t.Fatalf("%s should be GUIDE E-002 NOT_FOUND: %+v", tc.name, evaluation.Findings)
+		}
+		if tc.wantID > 0 {
+			for _, key := range []string{"id", "edit_id", "delete_id"} {
+				if finding.Numbers[key] != tc.wantID {
+					t.Fatalf("%s: missing target numbers[%s]=%v want %v: %+v", tc.name, key, finding.Numbers[key], tc.wantID, finding.Numbers)
+				}
+			}
+			if !strings.Contains(finding.Message, fmt.Sprintf("%.0f", tc.wantID)) || !strings.Contains(finding.Message, "پیدا نشد") {
+				t.Fatalf("%s: missing target message=%q", tc.name, finding.Message)
+			}
+		}
+		if finding.NextAction == nil || finding.NextAction.Tab != "consumption" || finding.NextAction.Field != "id" {
+			t.Fatalf("%s should point back to the waste id: %+v", tc.name, finding.NextAction)
+		}
+		if states := coachWasteStepStates(evaluation); states != "current,remaining,remaining,remaining" {
+			t.Fatalf("%s: missing delete target step states=%s: %+v", tc.name, states, evaluation.Steps)
+		}
+		for _, rule := range []string{"E-011", "D-004", "G-002"} {
+			if hasCoachRule(evaluation, rule) {
+				t.Fatalf("%s should not run create/update guidance (%s): %+v", tc.name, rule, evaluation.Findings)
+			}
+		}
+		if _, err := json.Marshal(evaluation); err != nil {
+			t.Fatalf("%s: missing delete evaluation is not JSON-safe: %v", tc.name, err)
+		}
+	}
+	requireWasteRowsUnchanged(t, application, before)
+	if afterRow := coachWasteRowSnapshot(t, application, rowID); afterRow != beforeRow {
+		t.Fatalf("missing waste delete target changed an existing row: before=%q after=%q", beforeRow, afterRow)
+	}
+}
+
+func TestSupervisorWasteDeleteReportsUnknownWhenFactsUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		damage     func(*testing.T, *app)
+		wantStates string
+	}{
+		{
+			name: "closed database",
+			damage: func(t *testing.T, application *app) {
+				if err := application.db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantStates: "current,remaining,remaining,remaining",
+		},
+		{
+			name: "target table missing",
+			damage: func(t *testing.T, application *app) {
+				if _, err := application.exec(`DROP TABLE production_waste`); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantStates: "current,remaining,remaining,remaining",
+		},
+		{
+			name: "consumption snapshot table missing",
+			damage: func(t *testing.T, application *app) {
+				if _, err := application.exec(`DROP TABLE machine_consumption`); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantStates: "done,current,remaining,remaining",
+		},
+		{
+			name: "offline reservation table missing",
+			damage: func(t *testing.T, application *app) {
+				if _, err := application.exec(`DROP TABLE offline_weft_reservations`); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantStates: "done,done,current,remaining",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			application, draft, _, chelleID := newCoachWasteFixture(t)
+			rowID := insertCoachWasteRow(t, application, draft.Machine, draft.ShomChelle, chelleID, "tar", 10)
+			tc.damage(t, application)
+			deletion := draft
+			deletion.ID, deletion.Delete = rowID, true
+			evaluation := evaluateCoachWaste(t, application, deletion)
+			if !evaluation.Success || evaluation.GlobalStatus != "UNKNOWN" ||
+				evaluation.Operation != "production_waste.delete" {
+				t.Fatalf("unreadable waste delete should be UNKNOWN delete guidance: %s op=%s findings=%+v",
+					evaluation.GlobalStatus, evaluation.Operation, evaluation.Findings)
+			}
+			finding, ok := coachFindingByRule(evaluation, "G-002")
+			if !ok || finding.Decision != "UNKNOWN" || finding.ReasonCode != "FACTS_UNAVAILABLE" {
+				t.Fatalf("delete read failure should be UNKNOWN G-002: %+v", evaluation.Findings)
+			}
+			if states := coachWasteStepStates(evaluation); states != tc.wantStates {
+				t.Fatalf("delete read failure step states=%s want %s: %+v", states, tc.wantStates, evaluation.Steps)
+			}
+			if hasCoachRule(evaluation, "E-002") || hasCoachRule(evaluation, "E-011") || hasCoachRule(evaluation, "D-004") {
+				t.Fatalf("delete read failure should not masquerade as a record or form guide: %+v", evaluation.Findings)
+			}
+			if _, err := json.Marshal(evaluation); err != nil {
+				t.Fatalf("unknown delete evaluation is not JSON-safe: %v", err)
+			}
+		})
+	}
+}
+
+func TestSupervisorWasteDeleteFlagLeavesCreateAndUpdateUnchanged(t *testing.T) {
+	application, draft, _, chelleID := newCoachWasteFixture(t)
+
+	created := evaluateCoachWaste(t, application, draft)
+	if !created.Success || created.GlobalStatus != "ALLOW" || created.Operation != "production_waste.create" ||
+		len(created.Findings) != 0 || coachWasteStepStates(created) != "done,done,done,current" {
+		t.Fatalf("create without delete flag status=%s op=%s findings=%+v", created.GlobalStatus, created.Operation, created.Findings)
+	}
+	if strings.Contains(created.Steps[0].Evidence, "delete=true") ||
+		strings.Contains(created.Steps[3].Evidence, "coach_deleted=false") {
+		t.Fatalf("create must not receive delete evidence: %+v", created.Steps)
+	}
+
+	rowID := insertCoachWasteRow(t, application, draft.Machine, draft.ShomChelle, chelleID, "tar", 10)
+	edit := draft
+	edit.ID, edit.Weight = rowID, 6
+	updated := evaluateCoachWaste(t, application, edit)
+	if !updated.Success || updated.GlobalStatus != "ALLOW" || updated.Operation != "production_waste.update" ||
+		len(updated.Findings) != 0 || coachWasteStepStates(updated) != "done,done,done,current" {
+		t.Fatalf("update without delete flag status=%s op=%s findings=%+v", updated.GlobalStatus, updated.Operation, updated.Findings)
+	}
+	if strings.Contains(updated.Steps[0].Evidence, "delete=true") {
+		t.Fatalf("update must keep its edit evidence, not delete evidence: %+v", updated.Steps[0])
+	}
+	if !strings.Contains(updated.Steps[0].Evidence, "edit_id="+fmt.Sprintf("%d", rowID)) ||
+		!strings.Contains(updated.Steps[0].Evidence, "exists=true") {
+		t.Fatalf("update target evidence=%q", updated.Steps[0].Evidence)
+	}
+
+	deletion := draft
+	deletion.ID, deletion.Delete = rowID, true
+	deleted := evaluateCoachWaste(t, application, deletion)
+	if !deleted.Success || deleted.GlobalStatus != "ALLOW" || deleted.Operation != "production_waste.delete" ||
+		len(deleted.Findings) != 0 || coachWasteStepStates(deleted) != "done,done,done,current" {
+		t.Fatalf("delete flag status=%s op=%s findings=%+v", deleted.GlobalStatus, deleted.Operation, deleted.Findings)
 	}
 }
