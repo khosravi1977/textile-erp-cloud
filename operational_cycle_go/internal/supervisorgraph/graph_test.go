@@ -11,7 +11,7 @@ func TestEmbeddedGraphIsCurrentReviewedArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if graph.GraphVersion != "0.7.0" {
+	if graph.GraphVersion != "0.8.0" {
 		t.Fatalf("graph version = %q", graph.GraphVersion)
 	}
 	if len(graph.Baseline) != 40 {

@@ -313,9 +313,33 @@ type supervisorPageGuideEnvelope struct {
 	WorkflowIDs    []string            `json:"workflow_ids,omitempty"`
 }
 
+// supervisorKnowledgeSearchResponse is the response of the same page-guide
+// endpoint when a non-empty q is present. It is deliberately separate from
+// supervisorPageGuideEnvelope: a search asks the reviewed structural graph,
+// not a tenant record or a live evaluator.
+type supervisorKnowledgeSearchResponse struct {
+	Success      bool                    `json:"success"`
+	Mode         string                  `json:"mode"`
+	Query        string                  `json:"query"`
+	GraphVersion string                  `json:"graph_version"`
+	Matches      []supervisorgraph.Match `json:"matches"`
+}
+
 func (a *app) supervisorPageGuide(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	// A non-empty q is knowledge search and does not need a tab. Check the
+	// session for this branch before looking anything up. An empty (or
+	// whitespace-only) q falls through to the unchanged tab guide behavior.
+	if query := strings.TrimSpace(r.URL.Query().Get("q")); query != "" {
+		session, ok := a.currentSession(r)
+		if !ok {
+			fail(w, http.StatusUnauthorized, "نشست شما معتبر نیست. دوباره وارد شوید.")
+			return
+		}
+		a.supervisorKnowledgeSearch(w, session, query)
 		return
 	}
 	tab := strings.TrimSpace(r.URL.Query().Get("tab"))
@@ -347,6 +371,40 @@ func (a *app) supervisorPageGuide(w http.ResponseWriter, r *http.Request) {
 		envelope.WorkflowIDs = graph.WorkflowIDsForPage(tab)
 	}
 	writeJSON(w, envelope)
+}
+
+// supervisorKnowledgeSearch answers a free-text Persian question from the
+// reviewed structural knowledge graph only (Page/Workflow/Rule/Evaluator/Step).
+// It never queries tenant documents, inventory, invoices, users or secrets. A
+// Page hit is shown only when supervisorCanAccessTab grants its menu tab, so
+// search cannot reveal the name of a page the session cannot open. Page nodes
+// without a menu tab (login/loading/PWA surfaces) are left out for the same
+// reason. Non-Page hits are generic reviewed workflow/rule/step knowledge and
+// carry no tenant facts.
+func (a *app) supervisorKnowledgeSearch(w http.ResponseWriter, session sessionInfo, query string) {
+	graph, err := supervisorgraph.Load()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "دانشنامهٔ عملیاتی در دسترس نیست.")
+		return
+	}
+	matches := graph.Search(query, supervisorgraph.MaxSearchMatches, func(node supervisorgraph.Node) bool {
+		if node.Type != "Page" {
+			return true
+		}
+		tab, _ := node.Attrs["tab"].(string)
+		if tab == "" {
+			return false
+		}
+		allowed, err := a.supervisorCanAccessTab(session, tab)
+		return err == nil && allowed
+	})
+	writeJSON(w, supervisorKnowledgeSearchResponse{
+		Success:      true,
+		Mode:         "knowledge-search",
+		Query:        query,
+		GraphVersion: graph.GraphVersion,
+		Matches:      matches,
+	})
 }
 
 func (a *app) supervisorCanAccessTab(session sessionInfo, tab string) (bool, error) {

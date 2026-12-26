@@ -1,5 +1,5 @@
 {
-  "graph_version": "0.7.0",
+  "graph_version": "0.8.0",
   "generated_at": "2026-12-25T20:30:00Z",
   "language": "fa",
   "title": "گراف دانش بخش عملیاتی سیکل تولید نساجی — نمای ۳۶۰",
@@ -69,14 +69,14 @@
     "stores_in": "ماژول در این محل داده ذخیره می‌کند"
   },
   "counts": {
-    "nodes": 732,
+    "nodes": 733,
     "edges": 1303,
     "by_type": {
       "Domain": 9,
       "Module": 1,
       "Route": 68,
       "Permission": 26,
-      "Function": 255,
+      "Function": 256,
       "Table": 64,
       "Workflow": 27,
       "Page": 24,
@@ -162,7 +162,7 @@
       "label_fa": "ماژول عملیاتی سیکل تولید نساجی",
       "attrs": {
         "baseline": "2f3b980ba26d60ae5da7f5918153390a29bbde1c",
-        "graph_version": "0.7.0",
+        "graph_version": "0.8.0",
         "read_only_design": "این گراف فقط دانش طراحی است؛ هیچ mutation جدیدی ایجاد نمی‌کند."
       }
     },
@@ -3141,7 +3141,15 @@
       "type": "Function",
       "label_fa": "supervisorPageGuide",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:316"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:328"
+      }
+    },
+    {
+      "id": "function:supervisorKnowledgeSearch",
+      "type": "Function",
+      "label_fa": "supervisorKnowledgeSearch",
+      "attrs": {
+        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:384"
       }
     },
     {
@@ -3149,7 +3157,7 @@
       "type": "Function",
       "label_fa": "supervisorCanAccessTab",
       "attrs": {
-        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:352"
+        "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:410"
       }
     },
     {
@@ -7554,7 +7562,7 @@
       "type": "handled_by",
       "to": "function:supervisorPageGuide",
       "certainty": "HIGH",
-      "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:316"
+      "evidence": "operational_cycle_go/cmd/server/supervisor_pages.go:328"
     },
     {
       "from": "module:operational",
