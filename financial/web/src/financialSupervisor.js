@@ -1,6 +1,7 @@
 import { toLatinDigits } from './persianDateInput.js';
 const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
 const normalizedName = value => toLatinDigits(value || '').normalize('NFKC').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\s]+/g, ' ').trim().toLocaleLowerCase('fa');
+const persianDatePartsFormatter = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' });
 function priceDate(value) {
   const raw = toLatinDigits(value || '').trim();
   const jalali = raw.match(/^(1[34]\d{2})[/-](\d{1,2})[/-](\d{1,2})$/);
@@ -8,7 +9,7 @@ function priceDate(value) {
   if (!/^20\d{2}-\d{2}-\d{2}$/.test(raw)) return '';
   const date = new Date(raw + 'T12:00:00Z');
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== raw) return '';
-  const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }).formatToParts(date);
+  const parts = persianDatePartsFormatter.formatToParts(date);
   const part = key => parts.find(x => x.type === key)?.value;
   return `${part('year')}/${part('month')}/${part('day')}`;
 }
