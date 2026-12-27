@@ -321,6 +321,7 @@ func annotateAccountingProcessing(currentRaw, proposedRaw json.RawMessage, userI
 			proposed[field] = values
 		}
 	}
+	normalizeAccountOpeningDates(proposed, processedAt)
 	payload, err := json.Marshal(proposed)
 	if err != nil {
 		return nil, "", err
