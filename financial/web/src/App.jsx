@@ -203,6 +203,8 @@ const uid = prefix => `${prefix}-${Date.now()}-${Math.random().toString(16).slic
 
 const shortId = prefix => `${prefix}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
+const jalaliDateFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' });
+
 function toJalali(date) {
 
   if (!date) return '-';
@@ -219,7 +221,7 @@ function toJalali(date) {
 
   if (Number.isNaN(d.getTime())) return date;
 
-  return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  return jalaliDateFormatter.format(d);
 
 }
 
