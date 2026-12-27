@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCustomerStatement } from './customerStatement.js';
 const build = data => buildCustomerStatement(data, 'A');
@@ -27,5 +27,22 @@ test('an undated document is flagged and not treated as its due date', () => {
 
 test('manual journal party accounts and returned supplier checks are reflected', () => {
  const data={ journalEntries:[{number:'J1',date:'2026-01-01',lines:[{party:'A',accountCode:'1200',debit:70,credit:0},{party:'A',accountCode:'1120',debit:0,credit:70}]}], incomingInvoices:[{customer:'A',id:'I1',amount:500,payments:[{type:'check',checkNo:'p1',amount:200}]}], payableDocs:[{customer:'A',sourceIncomingInvoice:'I1',checkNo:'p1',amount:200,status:'bounced',bouncedAt:'2026-02-01'}]};
- const statement=build(data); assert.equal(statement.totalDebit,270); assert.equal(statement.totalCredit,700); assert.equal(statement.balance,-430);
+  const statement=build(data); assert.equal(statement.totalDebit,270); assert.equal(statement.totalCredit,700); assert.equal(statement.balance,-430);
+});
+
+test('a period statement shows the opening balance on the correct side and rolls it into the closing balance', () => {
+  const finance = {
+    openingBalances: [{ customer: 'A', date: '2026-03-21', type: 'receivable', amount: 500 }],
+    invoices: [{ customer: 'A', number: '1', date: '2026-04-01', total: 1000, payments: [{ type: 'cash', amount: 400 }] }],
+    incomingInvoices: [{ customer: 'A', id: 'I1', date: '2026-04-05', amount: 300, payments: [] }],
+  };
+  const statement = buildCustomerStatement(finance, 'A', { fromDate: '2026-04-01', toDate: '2026-04-30' });
+  assert.equal(statement.openingBalance, 500);
+  assert.equal(statement.entries[0].kind, 'opening');
+  assert.equal(statement.entries[0].debit, 500);
+  assert.equal(statement.entries[0].credit, 0);
+  assert.equal(statement.totalDebit, 1500);
+  assert.equal(statement.totalCredit, 700);
+  assert.equal(statement.balance, 800);
+  assert.equal(statement.entries.at(-1).balance, 800);
 });
