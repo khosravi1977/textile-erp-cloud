@@ -624,21 +624,9 @@ func deriveCheckLifecycleEntries(state map[string]any, accounts map[string]glAcc
 }
 
 func syncWorkspaceLedger(ctx context.Context, tx *sql.Tx, companyID, userID, revision int64, oldState, newState map[string]any) error {
-	var existingEntries int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM journal_vouchers WHERE company_id=$1 AND external_key LIKE 'WS:%'`, companyID).Scan(&existingEntries); err != nil {
-		return err
-	}
-	oldEntries := map[string]ledgerEntry{}
-	var err error
-	if existingEntries > 0 {
-		oldEntries, err = deriveWorkspaceLedger(oldState)
-		if err != nil {
-			return fmt.Errorf("derive previous ledger: %w", err)
-		}
-	}
-	newEntries, err := deriveWorkspaceLedger(newState)
+	oldEntries, newEntries, err := workspaceLedgerSyncEntries(ctx, tx, companyID, oldState, newState)
 	if err != nil {
-		return fmt.Errorf("derive ledger: %w", err)
+		return err
 	}
 	// Canonicalize jalali/ISO date variants so identical documents do not churn
 	// hashes. Entries whose date cannot be parsed stay in the maps: the diff
