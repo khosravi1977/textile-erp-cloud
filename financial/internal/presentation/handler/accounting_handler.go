@@ -48,7 +48,9 @@ func (h *APIHandler) GetAccountingReports(w http.ResponseWriter, r *http.Request
 			FROM journal_voucher_lines l
 			JOIN journal_vouchers v ON v.id=l.journal_voucher_id AND v.company_id=l.company_id AND v.status='Posted'
 			JOIN parties p ON p.id=l.party_id AND p.company_id=l.company_id
+			JOIN accounts a ON a.id=l.account_id AND a.company_id=l.company_id
 			WHERE l.company_id=$1
+			  AND a.code IN ('1200','1210','2100','2110')
 			GROUP BY p.id, p.name
 			HAVING ABS(COALESCE(SUM(l.debit-l.credit),0)) > 0.005
 			ORDER BY p.name

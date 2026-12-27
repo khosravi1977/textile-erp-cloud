@@ -43,42 +43,68 @@ test('every permitted finance tab renders without a JavaScript crash', async ({ 
   }
 });
 
-test('report cash and cheque totals align in filtered table, print and Excel', async ({ page }) => {
+test('party ledger report shows opening, turnover, and closing debit/credit sides', async ({ page }) => {
   const mock = await fixture(page);
-  mock.state().invoices.push(...[1000, 2000].map((total, i) => ({ id: `report-${i}`, number: `R-${i}`, customer: i ? 'شخص دوم' : 'شخص اول', date: '1405/06/24', item: 'پارچه آزمایشی', total, payments: [], paymentTerms: { cashPercent: 20, checkPercent: 80, checkMonths: 1 } })));
+  mock.state().openingBalances = [{ id: 'rep-open', customer: 'مشتری آزمایشی', date: '1405/01/01', type: 'receivable', amount: 500 }];
+  mock.state().invoices.push({ id: 'rep-sale', number: 'REP-SALE', customer: 'مشتری آزمایشی', date: '1405/01/12', item: 'پارچه', total: 1000, payments: [{ id: 'rep-pay', type: 'cash', amount: 400 }] });
+  mock.state().incomingInvoices = [{ id: 'rep-buy', customer: 'مشتری آزمایشی', date: '1405/01/16', itemName: 'نخ', inventoryType: 'yarn', quantity: 1, unitPrice: 300, amount: 300, payments: [] }];
+  mock.state().movements.push({ id: 'rep-receipt', customer: 'مشتری آزمایشی', payer: 'مشتری آزمایشی', counterpartyConfirmed: true, transactionType: 'customer_receipt', direction: 'in', accountId: 'test-bank', date: '1405/01/21', amount: 100 });
   await page.goto('/?page=reports');
-  const table = page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'نقد طبق قرار', exact: true }) });
-  const verify = async (target, cash, cheque) => {
-    const headings = await target.locator('thead th').allTextContents();
-    const cells = target.locator('tfoot td');
-    const normalized = value => value.replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[,٬\s]/g, '');
-    expect(normalized(await cells.nth(headings.indexOf('نقد طبق قرار')).innerText())).toBe(String(cash));
-    expect(normalized(await cells.nth(headings.indexOf('چک طبق قرار')).innerText())).toBe(String(cheque));
-    await expect(cells.last()).toBeEmpty();
-  };
-  await verify(table, 600, 2400);
-  await page.locator('select').filter({ has: page.locator('option[value="all"]', { hasText: 'همه مشتريان' }) }).selectOption({ label: 'شخص اول' });
-  await verify(table, 200, 800);
-  await page.context().addInitScript(() => { window.print = () => {}; });
+  await expect(page.getByRole('heading', { name: 'تراز معین اشخاص (بدهکار، بستانکار و مانده)', exact: true })).toBeVisible();
+  const table = page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'گردش دوره (بدهکار)', exact: true }) });
+  expect(await table.locator('thead th').allTextContents()).toEqual(['شخص', 'مانده ابتدای دوره (بدهکار)', 'مانده ابتدای دوره (بستانکار)', 'گردش دوره (بدهکار)', 'گردش دوره (بستانکار)', 'مانده پایان دوره (بدهکار)', 'مانده پایان دوره (بستانکار)', 'ماهیت مانده']);
+  const asNumber = value => value.replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)).replace(/[,٬\s]/g, '');
+  let cells = await table.locator('tbody tr').first().locator('td').allTextContents();
+  expect(cells[0]).toBe('مشتری آزمایشی');
+  expect(cells[1]).toBe('-');
+  expect(asNumber(cells[3])).toBe('1500');
+  expect(asNumber(cells[4])).toBe('800');
+  expect(asNumber(cells[5])).toBe('700');
+  expect(cells[6]).toBe('-');
+  expect(cells[7]).toBe('بدهکار');
+
+  const dates = page.locator('main input[placeholder="1405/06/08"]');
+  await dates.nth(0).fill('1405/01/12');
+  await dates.nth(1).fill('1405/01/31');
+  await dates.nth(1).press('Tab');
+  await expect.poll(async () => asNumber((await table.locator('tbody tr').first().locator('td').allTextContents())[1])).toBe('500');
+  cells = await table.locator('tbody tr').first().locator('td').allTextContents();
+  expect(asNumber(cells[1])).toBe('500');
+  expect(cells[2]).toBe('-');
+  expect(asNumber(cells[3])).toBe('1000');
+  expect(asNumber(cells[4])).toBe('800');
+  expect(asNumber(cells[5])).toBe('700');
+  expect(cells[6]).toBe('-');
+  expect(cells[7]).toBe('بدهکار');
+
+  await page.locator('select').filter({ has: page.locator('option[value="مشتری آزمایشی"]') }).selectOption('مشتری آزمایشی');
+  const statement = page.locator('section').filter({ hasText: 'صورت حساب کامل مشتری آزمایشی' });
+  await expect(statement).toContainText('مانده ابتدای دوره');
+  await expect(statement).toContainText(/مانده نهایی:\s*۷۰۰\s*ریال\s*بدهکار/);
+
   const popupPromise = page.waitForEvent('popup');
-  await page.getByRole('button', { name: 'چاپ ريز گزارش', exact: true }).click();
+  await page.getByRole('button', { name: 'چاپ گزارش', exact: true }).click();
   const popup = await popupPromise;
-  await verify(popup.locator('table'), 200, 800);
-  await popup.screenshot({ path: 'test-results/report-payment-totals.png', fullPage: true });
+  const printed = popup.locator('table');
+  await expect(printed).toContainText('گردش دوره (بستانکار)');
+  await expect(printed).toContainText('مانده پایان دوره (بستانکار)');
+  await expect(printed.locator('tbody')).not.toContainText('-۱۰۰');
+  const totalCells = await printed.locator('tfoot td').allTextContents();
+  expect(asNumber(totalCells[1])).toBe('500');
+  expect(asNumber(totalCells[3])).toBe('1000');
+  expect(asNumber(totalCells[4])).toBe('800');
+  expect(asNumber(totalCells[5])).toBe('700');
+
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'خروجی اکسل', exact: true }).click();
   const download = await downloadPromise;
   const stream = await download.createReadStream();
   let xml = '';
   for await (const chunk of stream) xml += chunk.toString();
-  const lastRow = [...xml.matchAll(/<Row>(.*?)<\/Row>/g)].at(-1)[1];
-  const values = [...lastRow.matchAll(/<Data[^>]*>(.*?)<\/Data>/g)].map(match => match[1]);
-  expect(values[11]).toBe('200');
-  expect(values[12]).toBe('800');
-  expect(values[13]).toBe('');
+  expect(xml).toContain('تراز معین اشخاص');
+  expect(xml).toContain('گردش دوره (بستانکار)');
   expect(mock.requests.filter(request => request.method !== 'GET')).toHaveLength(0);
 });
-
 test('incoming form uses Persian date, previews without write, then saves exact reviewed invoice', async ({ page }) => {
   const mock = await fixture(page);
   await page.goto('/?page=incomingInvoices');
@@ -313,7 +339,13 @@ test('customer overpayment is accepted and shown as a credit balance', async ({ 
   expect(state.invoices[0].total).toBe(500000);
   expect(state.invoices[0].payments[0].amount).toBe(600000);
   expect(state.movements[0].amount).toBe(600000);
-  await expect(page.getByText(/بستانکار ۱۰۰٬۰۰۰/)).toBeVisible();
+  const invoiceTable = page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'مانده بستانکار', exact: true }) });
+  const invoiceCells = await invoiceTable.locator('tbody tr').first().locator('td').allTextContents();
+  const asNumber = value => value.replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)).replace(/[,٬\s]/g, '');
+  expect(asNumber(invoiceCells[4])).toBe('500000');
+  expect(asNumber(invoiceCells[5])).toBe('600000');
+  expect(invoiceCells[6]).toBe('-');
+  expect(asNumber(invoiceCells[7])).toBe('100000');
 });
 
 test('payment plan nets customer credit against other invoices', async ({ page }) => {
@@ -329,4 +361,41 @@ test('payment plan nets customer credit against other invoices', async ({ page }
   expect(normalized).toContain('480000');
   expect(normalized).toContain('144000');
   expect(normalized).toContain('336000');
+});
+
+test('bank, purchase, and tax registers use explicit debit and credit sides', async ({ page }) => {
+  const mock = await fixture(page);
+  mock.state().incomingInvoices.push({ id: 'side-buy', customer: 'فروشنده آزمایشی', date: '1405/01/01', itemName: 'نخ', inventoryType: 'yarn', quantity: 1, unitPrice: 300, amount: 300, subtotal: 300, taxAmount: 0, taxable: false, payments: [], source_type: 'manual' });
+  mock.state().movements.push(
+    { id: 'side-in', accountId: 'test-bank', direction: 'in', transactionType: 'customer_receipt', amount: 500, payer: 'مشتری آزمایشی', customer: 'مشتری آزمایشی', counterpartyConfirmed: true, date: '1405/01/02', description: 'دریافت آزمایشی', trackingNo: 'TR-IN' },
+    { id: 'side-out', accountId: 'test-bank', direction: 'out', transactionType: 'supplier_payment', amount: 200, payer: 'فروشنده آزمایشی', customer: 'فروشنده آزمایشی', counterpartyConfirmed: true, date: '1405/01/03', description: 'پرداخت آزمایشی', trackingNo: 'TR-OUT' },
+  );
+  const asNumber = value => value.replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)).replace(/[,٬\s]/g, '');
+  await page.goto('/?page=bankCash');
+  await expect(page.getByText(/۱٬۳۰۰\s*ریال\s*بدهکار/)).toBeVisible();
+  const bankTable = page.locator('table').filter({ hasText: 'TR-IN' });
+  const bankHeaders = await bankTable.locator('thead th').allTextContents();
+  const inbound = await bankTable.locator('tbody tr').filter({ hasText: 'TR-IN' }).locator('td').allTextContents();
+  const outbound = await bankTable.locator('tbody tr').filter({ hasText: 'TR-OUT' }).locator('td').allTextContents();
+  expect(bankHeaders).toContain('دریافت (بدهکار)');
+  expect(bankHeaders).toContain('پرداخت (بستانکار)');
+  expect(asNumber(inbound[bankHeaders.indexOf('دریافت (بدهکار)')])).toBe('500');
+  expect(inbound[bankHeaders.indexOf('پرداخت (بستانکار)')]).toBe('-');
+  expect(outbound[bankHeaders.indexOf('دریافت (بدهکار)')]).toBe('-');
+  expect(asNumber(outbound[bankHeaders.indexOf('پرداخت (بستانکار)')])).toBe('200');
+
+  await page.goto('/?page=incomingInvoices');
+  const purchaseTable = page.locator('table').filter({ hasText: 'فروشنده آزمایشی' });
+  const purchaseHeaders = await purchaseTable.locator('thead th').allTextContents();
+  const purchaseCells = await purchaseTable.locator('tbody tr').first().locator('td').allTextContents();
+  expect(purchaseHeaders).toContain('مبلغ فاکتور (بستانکار)');
+  expect(purchaseHeaders).toContain('پرداخت‌شده (بدهکار)');
+  expect(asNumber(purchaseCells[purchaseHeaders.indexOf('مبلغ فاکتور (بستانکار)')])).toBe('300');
+  expect(purchaseCells[purchaseHeaders.indexOf('پرداخت‌شده (بدهکار)')]).toBe('-');
+  expect(purchaseCells[purchaseHeaders.indexOf('مانده بدهکار')]).toBe('-');
+  expect(asNumber(purchaseCells[purchaseHeaders.indexOf('مانده بستانکار')])).toBe('300');
+
+  await page.goto('/?page=taxReports');
+  await expect(page.getByRole('columnheader', { name: 'مالیات فروش (بستانکار)', exact: true })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'مالیات خرید/هزینه (بدهکار)', exact: true })).toBeVisible();
 });

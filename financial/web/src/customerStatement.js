@@ -1,9 +1,9 @@
-﻿// A party statement is derived from source records; it never changes the ledger.
+// A party statement is derived from source records; it never changes the ledger.
 const rows = (value) => Array.isArray(value) ? value : [];
 const amount = (value) => Number(value || 0);
 const text = (value) => String(value ?? '').trim();
 
-export function buildCustomerStatement(finance, customer, { dateKey = value => text(value), counterparty = row => row.payer || row.customer || '' } = {}) {
+export function buildCustomerStatement(finance, customer, { dateKey = value => text(value), counterparty = row => row.payer || row.customer || '', fromDate = '', toDate = '' } = {}) {
   const result = [];
   const add = (date, description, debit, credit, kind = '') => {
     debit = amount(debit); credit = amount(credit);
@@ -52,8 +52,24 @@ export function buildCustomerStatement(finance, customer, { dateKey = value => t
     for (const line of rows(journal.lines).filter(line => line.party === customer && ['1200', '2100'].includes(text(line.accountCode)))) add(journal.date, `سند دستی ${text(journal.number || journal.id)} - ${text(line.description || journal.description)}`, line.debit, line.credit, 'journal');
   }
   result.sort((a, b) => text(dateKey(a.date)).localeCompare(text(dateKey(b.date))));
+  const from = fromDate ? text(dateKey(fromDate)) : '';
+  const to = toDate ? text(dateKey(toDate)) : '';
+  let openingBalance = 0;
+  let visible = result;
+  if (from || to) {
+    const rangeRows = [];
+    for (const row of result) {
+      const key = text(dateKey(row.date));
+      if (from && key && key < from) { openingBalance += row.debit - row.credit; continue; }
+      if (to && key && key > to) continue;
+      rangeRows.push(row);
+    }
+    visible = [];
+    if (openingBalance) visible.push({ date: from || '', description: 'مانده ابتدای دوره', debit: openingBalance > 0 ? openingBalance : 0, credit: openingBalance < 0 ? -openingBalance : 0, kind: 'opening' });
+    visible.push(...rangeRows);
+  }
   let balance = 0;
   let totalDebit = 0, totalCredit = 0;
-  const entries = result.map(row => { totalDebit += row.debit; totalCredit += row.credit; balance += row.debit - row.credit; return { ...row, balance }; });
-  return { entries, totalDebit, totalCredit, balance, hasUndated: entries.some(row => !row.date) };
+  const entries = visible.map(row => { totalDebit += row.debit; totalCredit += row.credit; balance += row.debit - row.credit; return { ...row, balance }; });
+  return { entries, totalDebit, totalCredit, balance, openingBalance, hasUndated: entries.some(row => !row.date) };
 }
